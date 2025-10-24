@@ -19,8 +19,8 @@ export const pool = new Pool({
 (async () => {
   try {
     const res = await pool.query('SELECT NOW()');
-    console.log('🟢 Conectado a PostgreSQL:', res.rows[0].now);
+    console.log('Conectado a PostgreSQL:', res.rows[0].now);
   } catch (err) {
-    console.error('🔴 Error al conectar a la base de datos:', err.message);
+    console.error('Error al conectar a la base de datos:', err.message);
   }
 })();
