@@ -1,0 +1,171 @@
+import { randomUUID } from 'node:crypto';
+
+import { describe, beforeAll, afterAll, beforeEach, expect, it } from 'vitest';
+
+import type { PrismaClient } from '@prisma/client';
+import type { SuperTest, Test } from 'supertest';
+
+import { createTestApp, resetState, shutdown } from './helpers/test-context';
+
+interface RegisterResponse {
+  user: {
+    id: string;
+    email: string;
+    roles: string[];
+    permissions: string[];
+  };
+  tokens: {
+    accessToken: string;
+    refreshToken: string;
+  };
+}
+
+describe('Auth service flows', () => {
+  let prisma: PrismaClient;
+  let requestFn: () => SuperTest<Test>;
+
+  beforeAll(async () => {
+    const context = await createTestApp();
+    prisma = context.prisma;
+    requestFn = context.request;
+  });
+
+  beforeEach(async () => {
+    await resetState();
+  });
+
+  afterAll(async () => {
+    await shutdown();
+  });
+
+  const registerUser = async (overrides?: Partial<{ email: string; password: string; role: string }>) => {
+    const payload = {
+      email: overrides?.email ?? `user-${randomUUID()}@example.com`,
+      password: overrides?.password ?? 'Sup3rS3cret!',
+      role: overrides?.role ?? undefined
+    };
+
+    const response = await requestFn()
+      .post('/api/v1/auth/register')
+      .set('content-type', 'application/json')
+      .send(payload)
+      .expect(201);
+
+    return response.body as RegisterResponse;
+  };
+
+  it('registers and logs in a user', async () => {
+    const credentials = { email: `user-${randomUUID()}@example.com`, password: 'Sup3rS3cret!' };
+
+    const registerRes = await requestFn()
+      .post('/api/v1/auth/register')
+      .set('content-type', 'application/json')
+      .send(credentials)
+      .expect(201);
+
+    const registerBody = registerRes.body as RegisterResponse;
+    expect(registerBody.user.email).toBe(credentials.email.toLowerCase());
+    expect(registerBody.user.roles).toContain('CUSTOMER');
+    expect(registerBody.tokens.accessToken).toBeTypeOf('string');
+    expect(registerBody.tokens.refreshToken).toBeTypeOf('string');
+
+    const loginRes = await requestFn()
+      .post('/api/v1/auth/login')
+      .set('content-type', 'application/json')
+      .send(credentials)
+      .expect(200);
+
+    const loginBody = loginRes.body as RegisterResponse;
+    expect(loginBody.user.email).toBe(credentials.email.toLowerCase());
+    expect(loginBody.tokens.accessToken).not.toBe(registerBody.tokens.accessToken);
+    expect(loginBody.tokens.refreshToken).not.toBe(registerBody.tokens.refreshToken);
+
+    const events = await prisma.outboxEvent.findMany({
+      where: { type: 'auth.user.registered' }
+    });
+
+    expect(events).toHaveLength(1);
+    expect(events[0]?.aggregateId).toBe(registerBody.user.id);
+  });
+
+  it('rotates refresh tokens and detects reuse', async () => {
+    const { tokens } = await registerUser();
+
+    const firstRefresh = await requestFn()
+      .post('/api/v1/auth/refresh')
+      .set('content-type', 'application/json')
+      .send({ refreshToken: tokens.refreshToken })
+      .expect(200);
+
+    const refreshedTokens = firstRefresh.body as {
+      accessToken: string;
+      refreshToken: string;
+    };
+
+    await requestFn()
+      .post('/api/v1/auth/refresh')
+      .set('content-type', 'application/json')
+      .send({ refreshToken: tokens.refreshToken })
+      .expect(401);
+
+    await requestFn()
+      .post('/api/v1/auth/refresh')
+      .set('content-type', 'application/json')
+      .send({ refreshToken: refreshedTokens.refreshToken })
+      .expect(401);
+
+    const persisted = await prisma.refreshToken.findMany();
+    expect(persisted.every(token => token.isRevoked)).toBe(true);
+  });
+
+  it('completes password reset flow end-to-end', async () => {
+    const originalPassword = 'Sup3rS3cret!';
+    const newPassword = 'N3wSup3rS3cret!';
+    const register = await registerUser({ password: originalPassword });
+
+    await requestFn()
+      .post('/api/v1/auth/login')
+      .set('content-type', 'application/json')
+      .send({ email: register.user.email, password: originalPassword })
+      .expect(200);
+
+    await requestFn()
+      .post('/api/v1/auth/password/reset/request')
+      .set('content-type', 'application/json')
+      .send({ email: register.user.email })
+      .expect(202);
+
+    const resetEvent = await prisma.outboxEvent.findFirst({
+      where: { type: 'auth.user.password_reset_requested' },
+      orderBy: { createdAt: 'desc' }
+    });
+
+    expect(resetEvent).not.toBeNull();
+
+    const payload = resetEvent?.payload as unknown as {
+      resetToken: string;
+    };
+
+    expect(payload?.resetToken).toBeDefined();
+
+    await requestFn()
+      .post('/api/v1/auth/password/reset/confirm')
+      .set('content-type', 'application/json')
+      .send({ token: payload.resetToken, newPassword })
+      .expect(204);
+
+    await request()
+      .post('/api/v1/auth/login')
+      .set('content-type', 'application/json')
+      .send({ email: register.user.email, password: originalPassword })
+      .expect(401);
+
+    const loginAfterReset = await requestFn()
+      .post('/api/v1/auth/login')
+      .set('content-type', 'application/json')
+      .send({ email: register.user.email, password: newPassword })
+      .expect(200);
+
+    expect(loginAfterReset.body.user.email).toBe(register.user.email);
+  });
+});

@@ -1,36 +1,92 @@
-import { Prisma, PrismaClient, Role } from '@prisma/client';
+import { Prisma, PrismaClient, RoleName } from '@prisma/client';
 import bcrypt from 'bcrypt';
 import type { Logger } from 'pino';
 import { PrismaClientKnownRequestError } from '@prisma/client/runtime/library';
 
-import { HttpError, listPermissionsForRole } from '@apipedidos/shared';
+import { HttpError, listPermissionsForRoles, type Permission } from '@apipedidos/shared';
 
-interface CreateUserInput {
+import { RoleRepository } from '../roles/role-repository';
+import { UserRepository, type TransactionClient } from './user-repository';
+
+export interface CreateUserInput {
   email: string;
   password: string;
-  role: Role;
+  phone?: string | null;
+  role?: RoleName;
 }
 
-type TransactionClient = PrismaClient | Prisma.TransactionClient;
+export interface UserProfile {
+  id: string;
+  email: string;
+  phone?: string | null;
+  isActive: boolean;
+  roles: RoleName[];
+  permissions: Permission[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+type UserWithRoles = Prisma.UserGetPayload<{
+  include: {
+    roles: {
+      include: { role: true };
+    };
+  };
+}>;
+
+const mapUser = (record: UserWithRoles | null): UserProfile | null => {
+  if (!record) {
+    return null;
+  }
+
+  const roles = record.roles.map(entry => entry.role.name);
+  const permissions = listPermissionsForRoles(roles);
+
+  return {
+    id: record.id,
+    email: record.email,
+    phone: record.phone,
+    isActive: record.isActive,
+    roles,
+    permissions,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt
+  } satisfies UserProfile;
+};
 
 export class UserService {
-  constructor(private readonly prisma: PrismaClient, private readonly logger: Logger) {}
+  private readonly userRepository: UserRepository;
+  private readonly roleRepository: RoleRepository;
 
-  async registerUser({ email, password, role }: CreateUserInput, client?: TransactionClient) {
-    const db = client ?? this.prisma;
-    const passwordHash = await bcrypt.hash(password, 12);
+  constructor(private readonly prisma: PrismaClient, private readonly logger: Logger) {
+    this.userRepository = new UserRepository(prisma);
+    this.roleRepository = new RoleRepository(prisma);
+  }
+
+  private getClient(client?: TransactionClient): TransactionClient {
+    return client ?? this.prisma;
+  }
+
+  async registerUser(input: CreateUserInput, client?: TransactionClient): Promise<UserProfile> {
+    const db = this.getClient(client);
+    const passwordHash = await bcrypt.hash(input.password, 12);
+    const defaultRole = input.role ?? RoleName.CUSTOMER;
 
     try {
-      const user = await db.user.create({
-        data: {
-          email: email.toLowerCase(),
+      const user = await this.userRepository.create(
+        {
+          email: input.email,
           passwordHash,
-          role,
-          permissions: listPermissionsForRole(role)
-        }
-      });
+          phone: input.phone
+        },
+        db
+      );
 
-      return user;
+      const role = await this.roleRepository.ensureByName(defaultRole, db);
+      await this.userRepository.addRole(user.id, role.id, undefined, db);
+
+      const withRoles = await this.userRepository.findWithRolesById(user.id, db);
+      return mapUser(withRoles)!;
     } catch (error) {
       if (error instanceof PrismaClientKnownRequestError && error.code === 'P2002') {
         throw new HttpError(409, {
@@ -39,25 +95,29 @@ export class UserService {
         });
       }
 
-      this.logger.error({ error }, 'Failed to create user');
+      this.logger.error({ error }, 'Failed to register user');
       throw error;
     }
   }
 
-  async verifyCredentials(email: string, password: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { email: email.toLowerCase() }
-    });
+  async verifyCredentials(email: string, password: string): Promise<UserProfile> {
+    const record = await this.userRepository.findWithRolesByEmail(email);
 
-    if (!user) {
+    if (!record) {
       throw new HttpError(401, {
         title: 'Invalid credentials',
         detail: 'Incorrect email or password'
       });
     }
 
-    const isValid = await bcrypt.compare(password, user.passwordHash);
+    if (!record.isActive) {
+      throw new HttpError(403, {
+        title: 'Account disabled',
+        detail: 'User account is inactive'
+      });
+    }
 
+    const isValid = await bcrypt.compare(password, record.passwordHash);
     if (!isValid) {
       throw new HttpError(401, {
         title: 'Invalid credentials',
@@ -65,11 +125,36 @@ export class UserService {
       });
     }
 
-    return user;
+    return mapUser(record)!;
   }
 
-  getUserById(id: string, client?: TransactionClient) {
-    const db = client ?? this.prisma;
-    return db.user.findUnique({ where: { id } });
+  async getUserProfileById(id: string, client?: TransactionClient): Promise<UserProfile | null> {
+    const record = await this.userRepository.findWithRolesById(id, client);
+    return mapUser(record);
+  }
+
+  async getUserProfileByEmail(email: string, client?: TransactionClient): Promise<UserProfile | null> {
+    const record = await this.userRepository.findWithRolesByEmail(email, client);
+    return mapUser(record);
+  }
+
+  async ensureUserProfileById(id: string, client?: TransactionClient): Promise<UserProfile> {
+    const record = await this.userRepository.findWithRolesById(id, client);
+    if (!record) {
+      throw new HttpError(404, {
+        title: 'User not found',
+        detail: 'User no longer exists'
+      });
+    }
+
+    return mapUser(record)!;
+  }
+
+  async updatePassword(userId: string, newPassword: string, client?: TransactionClient): Promise<void> {
+    const db = this.getClient(client);
+    const passwordHash = await bcrypt.hash(newPassword, 12);
+    await this.userRepository.updatePassword(userId, passwordHash, db);
   }
 }
+
+export const mapUserProfile = mapUser;

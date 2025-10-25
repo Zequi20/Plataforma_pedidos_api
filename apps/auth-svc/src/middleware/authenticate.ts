@@ -1,14 +1,18 @@
 import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 
-import { HttpError, type AuthenticatedUser } from '@apipedidos/shared';
+import { HttpError, type AuthenticatedUser, type Permission, type RoleName } from '@apipedidos/shared';
 
 import { env } from '../env';
 
 interface AccessPayload extends jwt.JwtPayload {
   sub: string;
-  role: AuthenticatedUser['role'];
-  permissions?: AuthenticatedUser['permissions'];
+  role?: RoleName;
+  roles?: RoleName[];
+  perms?: Permission[];
+  email?: string;
+  merchantId?: string;
+  courierId?: string;
 }
 
 export const authenticate = (req: Request, _res: Response, next: NextFunction) => {
@@ -31,10 +35,18 @@ export const authenticate = (req: Request, _res: Response, next: NextFunction) =
   try {
     const payload = jwt.verify(token, env.JWT_ACCESS_SECRET) as AccessPayload;
 
+    const roles = payload.roles ?? (payload.role ? [payload.role] : []);
+    const primaryRole: RoleName = payload.role ?? roles[0] ?? 'CUSTOMER';
+    const permissions = payload.perms ?? [];
+
     req.user = {
       id: payload.sub,
-      role: payload.role,
-      permissions: payload.permissions ?? []
+      role: primaryRole,
+      roles: roles.length > 0 ? roles : [primaryRole],
+      permissions,
+      email: payload.email,
+      merchantId: payload.merchantId,
+      courierId: payload.courierId
     } satisfies AuthenticatedUser;
 
     return next();

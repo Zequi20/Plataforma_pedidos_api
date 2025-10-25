@@ -22,7 +22,7 @@ export const startOutboxDispatcher = ({ prisma, logger, intervalMs }: OutboxDisp
       const events = await prisma.$transaction(async tx => {
         const pending = await tx.outboxEvent.findMany({
           where: { status: 'PENDING' },
-          orderBy: { occurredAt: 'asc' },
+          orderBy: { createdAt: 'asc' },
           take: 10
         });
 

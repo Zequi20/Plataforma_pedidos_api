@@ -1,0 +1,12 @@
+process.env.NODE_ENV ??= 'test';
+process.env.SERVICE_NAME ??= 'auth-svc';
+process.env.PORT ??= '4000';
+process.env.JWT_ACCESS_SECRET ??= 'test-access-secret-should-be-long-1234567890';
+process.env.JWT_REFRESH_SECRET ??= 'test-refresh-secret-should-be-long-0987654321';
+process.env.JWT_ISSUER ??= 'apipedidos-test';
+process.env.JWT_AUDIENCE ??= 'apipedidos.clients.test';
+process.env.ACCESS_TOKEN_TTL_MINUTES ??= '15';
+process.env.REFRESH_TOKEN_TTL_DAYS ??= '7';
+process.env.OUTBOX_DISPATCH_INTERVAL_MS ??= '1000';
+process.env.DATABASE_URL ??= 'postgresql://postgres:postgres@localhost:5432/auth_svc_test';
+process.env.REDIS_URL ??= 'redis://localhost:6379/0';

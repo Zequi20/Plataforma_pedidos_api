@@ -8,7 +8,7 @@
     "build": "tsup",
     "start": "node dist/index.js",
     "lint": "pnpm eslint \"src/**/*.ts\" \"prisma/**/*.ts\"",
-    "test": "echo \"No auth tests yet\"",
+    "test": "vitest run",
     "migrate": "prisma migrate deploy",
     "migrate:dev": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
@@ -39,7 +39,11 @@
     "@types/compression": "^1.7.5",
     "@types/cors": "^2.8.17",
     "@types/jsonwebtoken": "^9.0.6",
+    "@types/supertest": "^2.0.16",
     "@types/swagger-ui-express": "^4.1.6",
-    "prisma": "^5.20.0"
+    "ioredis-mock": "^5.8.0",
+    "prisma": "^5.20.0",
+    "supertest": "^6.3.4",
+    "vitest": "^1.6.0"
   }
 }

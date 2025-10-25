@@ -5,9 +5,13 @@ export type OutboxStatus = 'PENDING' | 'PROCESSING' | 'PROCESSED' | 'FAILED';
 export interface OutboxEvent<TPayload = unknown> {
   id: string;
   aggregateId: string;
+  type: string;
+  /**
+   * @deprecated Use `type` instead. Kept for backward compatibility.
+   */
   eventType: string;
   payload: TPayload;
-  occurredAt: string;
+  createdAt: string;
   processedAt?: string | null;
   status: OutboxStatus;
   retries: number;
@@ -15,6 +19,7 @@ export interface OutboxEvent<TPayload = unknown> {
 
 export const AUTH_EVENT_TYPES = {
   USER_REGISTERED: 'auth.user.registered',
+  USER_ROLE_CHANGED: 'auth.user.role_changed',
   PASSWORD_RESET_REQUESTED: 'auth.user.password_reset_requested'
 } as const;
 
@@ -28,15 +33,16 @@ export type AuthEventType = (typeof AUTH_EVENT_TYPES)[keyof typeof AUTH_EVENT_TY
 export type OrderEventType = (typeof ORDER_EVENT_TYPES)[keyof typeof ORDER_EVENT_TYPES];
 
 export const createOutboxEvent = <TPayload>(
-  eventType: string,
+  type: string,
   aggregateId: string,
   payload: TPayload
 ): OutboxEvent<TPayload> => ({
   id: randomUUID(),
   aggregateId,
-  eventType,
+  type,
+  eventType: type,
   payload,
-  occurredAt: new Date().toISOString(),
+  createdAt: new Date().toISOString(),
   status: 'PENDING',
   processedAt: null,
   retries: 0

@@ -47,7 +47,7 @@ export const createApp = ({ logger, prisma, redis }: AppDependencies) => {
 
   const openApiDocument = buildOpenApiSpecification();
   registerHealthRoutes(app, { logger, prisma, metrics });
-  registerAuthRoutes(app, { logger, prisma });
+  registerAuthRoutes(app, { logger, prisma, redis });
 
   app.use('/docs', swaggerUi.serve, swaggerUi.setup(openApiDocument));
   app.get('/openapi.json', (_req, res) => {

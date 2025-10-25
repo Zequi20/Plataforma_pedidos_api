@@ -1,6 +1,6 @@
 import { HttpError } from '../http/problem';
 
-export type Role = 'ADMIN' | 'MERCHANT' | 'COURIER' | 'CUSTOMER';
+export type RoleName = 'ADMIN' | 'MERCHANT' | 'COURIER' | 'CUSTOMER';
 
 export type Permission =
   | 'auth.users:read'
@@ -16,14 +16,15 @@ export type Permission =
 
 export interface AuthenticatedUser {
   id: string;
-  role: Role;
-  permissions?: Permission[];
+  role: RoleName;
+  roles: RoleName[];
+  permissions: Permission[];
   merchantId?: string;
   courierId?: string;
   email?: string;
 }
 
-const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
+const ROLE_PERMISSIONS: Record<RoleName, Permission[]> = {
   ADMIN: [
     'auth.users:read',
     'auth.users:manage',
@@ -49,17 +50,34 @@ const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   CUSTOMER: ['orders:create', 'orders:read', 'notifications:read']
 };
 
-export const listPermissionsForRole = (role: Role): Permission[] => {
-  return ROLE_PERMISSIONS[role];
+export const listPermissionsForRole = (role: RoleName): Permission[] => {
+  return [...(ROLE_PERMISSIONS[role] ?? [])];
 };
 
-export const hasPermission = (user: AuthenticatedUser | undefined, permission: Permission): boolean => {
+export const listPermissionsForRoles = (roles: RoleName[]): Permission[] => {
+  const unique = new Set<Permission>();
+
+  for (const role of roles) {
+    const permissions = ROLE_PERMISSIONS[role];
+    if (!permissions) continue;
+    for (const permission of permissions) {
+      unique.add(permission);
+    }
+  }
+
+  return Array.from(unique);
+};
+
+export const hasPermission = (
+  user: AuthenticatedUser | undefined,
+  permission: Permission
+): boolean => {
   if (!user) {
     return false;
   }
 
-  const rolePermissions = ROLE_PERMISSIONS[user.role] ?? [];
-  if (rolePermissions.includes(permission)) {
+  const derived = listPermissionsForRoles(user.roles ?? [user.role]);
+  if (derived.includes(permission)) {
     return true;
   }
 

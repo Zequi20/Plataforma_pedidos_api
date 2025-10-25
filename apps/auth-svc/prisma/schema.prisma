@@ -7,7 +7,7 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-enum Role {
+enum RoleName {
   ADMIN
   MERCHANT
   COURIER
@@ -22,61 +22,83 @@ enum OutboxStatus {
 }
 
 model User {
-  id                String            @id @default(cuid())
-  email             String            @unique
-  passwordHash      String
-  role              Role              @default(CUSTOMER)
-  permissions       String[]          @default([])
-  createdAt         DateTime          @default(now())
-  updatedAt         DateTime          @updatedAt
-  refreshTokens     RefreshToken[]
-  passwordReset     PasswordResetToken[]
+  id                  String                @id @default(uuid())
+  email               String                @unique
+  phone               String?
+  passwordHash        String
+  isActive            Boolean               @default(true)
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+  roles               UserRole[]
+  refreshTokens       RefreshToken[]
+  passwordResetTokens PasswordResetToken[]
+}
+
+model Role {
+  id            String     @id @default(uuid())
+  name          RoleName   @unique
+  assignedUsers UserRole[]
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+}
+
+model UserRole {
+  userId     String
+  roleId     String
+  assignedAt DateTime @default(now())
+  assignedBy String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@index([roleId])
 }
 
 model RefreshToken {
-  id            String         @id @default(cuid())
-  userId        String
-  jti           String         @unique
-  tokenHash     String
-  ipAddress     String?
-  userAgent     String?
-  expiresAt     DateTime
-  revokedAt     DateTime?
-  replacedById  String?
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
+  id           String      @id @default(uuid())
+  userId       String
+  tokenId      String      @unique
+  tokenHash    String
+  ipAddress    String?
+  userAgent    String?
+  isRevoked    Boolean     @default(false)
+  createdAt    DateTime    @default(now())
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  replacedById String?
 
-  user          User           @relation(fields: [userId], references: [id])
-  replacedBy    RefreshToken?  @relation("TokenReplacement", fields: [replacedById], references: [id])
-  replacedTokens RefreshToken[] @relation("TokenReplacement")
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  replacedBy   RefreshToken? @relation("RefreshTokenReplacement", fields: [replacedById], references: [id])
+  replacements RefreshToken[] @relation("RefreshTokenReplacement")
 
   @@index([userId])
 }
 
 model PasswordResetToken {
-  id        String   @id @default(cuid())
+  id        String   @id @default(uuid())
   userId    String
   tokenHash String   @unique
   expiresAt DateTime
   usedAt    DateTime?
   createdAt DateTime @default(now())
 
-  user      User     @relation(fields: [userId], references: [id])
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
 }
 
 model OutboxEvent {
-  id          String       @id @default(cuid())
+  id          String       @id @default(uuid())
   aggregateId String
-  eventType   String
+  type        String
   payload     Json
   status      OutboxStatus @default(PENDING)
-  occurredAt  DateTime     @default(now())
+  createdAt   DateTime     @default(now())
   processedAt DateTime?
   retries     Int          @default(0)
   error       String?
 
-  @@index([status, occurredAt])
-  @@index([eventType])
+  @@index([status, createdAt])
+  @@index([type])
 }
