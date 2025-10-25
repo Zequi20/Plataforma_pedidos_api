@@ -1,28 +1,28 @@
 {
   "name": "apipedidos",
-  "version": "1.0.0",
-  "type": "module",
-  "main": "dist/server.js",
-  "scripts": {
-    "build": "tsc",
-    "dev": "tsx watch src/server.ts",
-    "prestart": "npm run build",
-    "start": "node dist/server.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+  "private": true,
+  "packageManager": "pnpm@9.12.2",
+  "engines": {
+    "node": ">=20.0.0"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "description": "",
-  "dependencies": {
-    "dotenv": "^17.2.3",
-    "express": "^5.1.0",
-    "pg": "^8.16.3"
+  "scripts": {
+    "dev": "pnpm run -r --parallel --filter ./apps/... dev",
+    "build": "pnpm run -r --filter ./apps/... build",
+    "lint": "pnpm run -r lint",
+    "test": "pnpm run -r test",
+    "migrate": "pnpm run -r --filter ./apps/... migrate",
+    "db:seed": "pnpm run -r --filter ./apps/... db:seed",
+    "format": "pnpm exec prettier --write \"**/*.{ts,tsx,js,json,md}\""
   },
   "devDependencies": {
-    "@types/node": "^22.10.1",
-    "@types/pg": "^8.11.6",
-    "ts-node": "^10.9.2",
+    "@types/express": "^4.17.21",
+    "@types/node": "^20.14.10",
+    "@typescript-eslint/eslint-plugin": "^6.21.0",
+    "@typescript-eslint/parser": "^6.21.0",
+    "eslint": "^8.57.0",
+    "eslint-config-prettier": "^9.1.0",
+    "prettier": "^3.3.3",
+    "tsup": "^8.0.2",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
   }

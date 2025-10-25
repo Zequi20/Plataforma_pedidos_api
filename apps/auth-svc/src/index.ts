@@ -1,0 +1,48 @@
+import { createLogger } from '@apipedidos/shared';
+
+import { env } from './env';
+import { getPrismaClient } from './infra/prisma';
+import { getRedisClient } from './infra/redis';
+import { createApp } from './server';
+import { startOutboxDispatcher } from './workers/outbox-dispatcher';
+
+const logger = createLogger({ serviceName: env.SERVICE_NAME });
+
+const bootstrap = async () => {
+  const prisma = getPrismaClient();
+  const redis = getRedisClient();
+  const app = createApp({ logger, prisma, redis });
+
+  const dispatcher = startOutboxDispatcher({
+    prisma,
+    logger,
+    intervalMs: env.OUTBOX_DISPATCH_INTERVAL_MS
+  });
+
+  const server = app.listen(env.PORT, () => {
+    logger.info({ port: env.PORT }, 'Auth service listening');
+  });
+
+  const shutdown = async () => {
+    logger.info('Shutting down auth service');
+
+    server.close(async error => {
+      if (error) {
+        logger.error({ error }, 'Error closing HTTP server');
+      }
+
+      dispatcher.stop();
+      await prisma.$disconnect();
+      redis.disconnect();
+      process.exit(0);
+    });
+  };
+
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+};
+
+bootstrap().catch(error => {
+  logger.error({ error }, 'Failed to start auth service');
+  process.exit(1);
+});

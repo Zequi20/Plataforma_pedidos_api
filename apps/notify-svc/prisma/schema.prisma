@@ -1,0 +1,54 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum NotificationChannel {
+  EMAIL
+  SMS
+  PUSH
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  FAILED
+}
+
+model Notification {
+  id         String              @id @default(cuid())
+  recipient  String
+  channel    NotificationChannel
+  subject    String?
+  body       String
+  status     NotificationStatus  @default(PENDING)
+  error      String?
+  sentAt     DateTime?
+  createdAt  DateTime            @default(now())
+  updatedAt  DateTime            @updatedAt
+}
+
+model OutboxEvent {
+  id          String       @id @default(cuid())
+  aggregateId String
+  eventType   String
+  payload     Json
+  status      OutboxStatus @default(PENDING)
+  occurredAt  DateTime     @default(now())
+  processedAt DateTime?
+  retries     Int          @default(0)
+  error       String?
+
+  @@index([status, occurredAt])
+}

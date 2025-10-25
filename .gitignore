@@ -1,4 +1,11 @@
 node_modules/
+.pnpm-store/
+pnpm-lock.yaml
 .env
+.env.local
+.env.development
+.env.test
 *.log
 dist/
+coverage/
+.turbo/
