@@ -1,16 +1,31 @@
-import { NotificationChannel, NotificationStatus, PrismaClient } from '@prisma/client';
+import { DevicePlatform, NotificationChannel, NotificationStatus, PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
-const seed = async () => {
-  await prisma.notification.create({
+const seed = async (): Promise<void> => {
+  await prisma.deviceToken.upsert({
+    where: { fcmToken: 'demo-token-123' },
+    update: {
+      lastSeenAt: new Date()
+    },
+    create: {
+      userId: 'demo-user',
+      platform: DevicePlatform.web,
+      fcmToken: 'demo-token-123'
+    }
+  });
+
+  await prisma.notificationLog.create({
     data: {
-      recipient: 'customer@example.com',
-      channel: NotificationChannel.EMAIL,
-      subject: 'Welcome to ApiPedidos',
-      body: 'Thanks for joining ApiPedidos!',
-      status: NotificationStatus.SENT,
-      sentAt: new Date()
+      userId: 'demo-user',
+      channel: NotificationChannel.push,
+      template: 'welcome',
+      payload: {
+        title: 'Bienvenido',
+        body: 'Gracias por unirte a ApiPedidos',
+        data: { deepLink: '/home' }
+      },
+      status: NotificationStatus.SENT
     }
   });
 };

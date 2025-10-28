@@ -19,20 +19,26 @@ import type { Logger } from 'pino';
 
 import { env } from './env';
 import { NamespacedIdempotencyStore } from './infra/idempotency-store';
+import { createAuthenticate } from './middleware/authenticate';
+import { AuthClient } from './modules/auth/auth-client';
 import { registerOrderRoutes } from './routes/orders';
 import { registerHealthRoutes } from './routes/health';
 import { buildOpenApiSpecification } from './swagger';
+import { OrdersGateway } from './ws/orders-gateway';
 
 export interface AppDependencies {
   logger: Logger;
   prisma: PrismaClient;
   redis: Redis;
+  gateway: OrdersGateway;
 }
 
-export const createApp = ({ logger, prisma, redis }: AppDependencies) => {
+export const createApp = ({ logger, prisma, redis, gateway }: AppDependencies) => {
   const app = express();
   const metrics = createHttpMetrics(env.SERVICE_NAME);
-  const idempotencyStore = new NamespacedIdempotencyStore(redis);
+  const idempotencyStore = new NamespacedIdempotencyStore(prisma, redis);
+  const authClient = new AuthClient(logger);
+  const authenticate = createAuthenticate(authClient);
 
   app.disable('x-powered-by');
   app.use(helmet());
@@ -47,7 +53,7 @@ export const createApp = ({ logger, prisma, redis }: AppDependencies) => {
 
   const document = buildOpenApiSpecification();
   registerHealthRoutes(app, { logger, prisma, metrics });
-  registerOrderRoutes(app, { logger, prisma });
+  registerOrderRoutes(app, { logger, prisma, redis, gateway, authenticate });
 
   app.use('/docs', swaggerUi.serve, swaggerUi.setup(document));
   app.get('/openapi.json', (_req, res) => res.json(document));

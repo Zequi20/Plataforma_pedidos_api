@@ -6,33 +6,28 @@ import express from 'express';
 import helmet from 'helmet';
 import swaggerUi from 'swagger-ui-express';
 
-import {
-  createErrorHandler,
-  createHttpMetrics,
-  createIdempotencyMiddleware,
-  createRequestLogger,
-  requestIdMiddleware
-} from '@apipedidos/shared';
+import { createErrorHandler, createHttpMetrics, createRequestLogger, requestIdMiddleware } from '@apipedidos/shared';
 import type { PrismaClient } from '@prisma/client';
-import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
+import type { RequestHandler } from 'express';
 
 import { env } from './env';
-import { NamespacedIdempotencyStore } from './infra/idempotency-store';
 import { registerNotificationRoutes } from './routes/notifications';
+import { registerDeviceRoutes } from './routes/devices';
 import { registerHealthRoutes } from './routes/health';
 import { buildOpenApiSpecification } from './swagger';
+import type { PushQueue } from './modules/notifications/push-queue';
 
 export interface AppDependencies {
   logger: Logger;
   prisma: PrismaClient;
-  redis: Redis;
+  authenticate: RequestHandler;
+  pushQueue: PushQueue;
 }
 
-export const createApp = ({ logger, prisma, redis }: AppDependencies) => {
+export const createApp = ({ logger, prisma, authenticate, pushQueue }: AppDependencies) => {
   const app = express();
   const metrics = createHttpMetrics(env.SERVICE_NAME);
-  const idempotencyStore = new NamespacedIdempotencyStore(redis);
 
   app.disable('x-powered-by');
   app.use(helmet());
@@ -43,11 +38,15 @@ export const createApp = ({ logger, prisma, redis }: AppDependencies) => {
   app.use(requestIdMiddleware);
   app.use(createRequestLogger(logger));
   app.use(metrics.middleware);
-  app.use(createIdempotencyMiddleware(idempotencyStore));
 
   const document = buildOpenApiSpecification();
   registerHealthRoutes(app, { logger, prisma, metrics });
-  registerNotificationRoutes(app, { logger, prisma });
+  registerDeviceRoutes(app, { logger, prisma, authenticate });
+  registerNotificationRoutes(app, { logger, prisma, authenticate, pushQueue });
+
+  app.post('/api/v1/ws/ping', (_req, res) => {
+    res.status(200).json({ status: 'ok' });
+  });
 
   app.use('/docs', swaggerUi.serve, swaggerUi.setup(document));
   app.get('/openapi.json', (_req, res) => res.json(document));

@@ -1,73 +1,48 @@
-import type { Express } from 'express';
+import type { Express, RequestHandler } from 'express';
 import { Router } from 'express';
-import { NotificationChannel, PrismaClient } from '@prisma/client';
+import type { PrismaClient } from '@prisma/client';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 
-import { HttpError, type AuthenticatedUser } from '@apipedidos/shared';
+import { authorize } from '../middleware/authorize';
+import type { PushQueue } from '../modules/notifications/push-queue';
 
-import { NotificationService } from '../modules/notifications/notification-service';
-import { authenticate } from '../middleware/authenticate';
-import { ensurePermission } from '../middleware/ensure-permission';
-
-interface NotificationDependencies {
-  logger: Logger;
-  prisma: PrismaClient;
-}
-
-const createNotificationSchema = z.object({
-  recipient: z.string().min(3),
-  channel: z.nativeEnum(NotificationChannel),
-  subject: z.string().max(200).optional(),
-  body: z.string().min(1)
+const testNotificationSchema = z.object({
+  userId: z.string().min(1),
+  title: z.string().min(1),
+  body: z.string().min(1),
+  data: z.record(z.string(), z.string()).optional()
 });
 
-export const registerNotificationRoutes = (app: Express, deps: NotificationDependencies) => {
+interface NotificationRoutesDependencies {
+  logger: Logger;
+  prisma: PrismaClient;
+  authenticate: RequestHandler;
+  pushQueue: PushQueue;
+}
+
+export const registerNotificationRoutes = (app: Express, deps: NotificationRoutesDependencies) => {
   const router = Router();
-  const service = new NotificationService(deps.prisma, deps.logger);
 
   router.post(
-    '/notifications',
-    authenticate,
-    ensurePermission('notifications:send'),
+    '/notify/test',
+    deps.authenticate,
+    authorize('notifications:send'),
     async (req, res) => {
-      const actor = req.user as AuthenticatedUser | undefined;
-      if (!actor) {
-        throw new HttpError(401, {
-          title: 'Unauthorized',
-          detail: 'User session missing'
-        });
-      }
+      const body = testNotificationSchema.parse(req.body);
 
-      const body = createNotificationSchema.parse(req.body);
-      const notification = await service.createNotification(body);
-      res.status(202).json({
-        id: notification.id,
-        status: notification.status,
-        recipient: notification.recipient,
-        channel: notification.channel,
-        createdAt: notification.createdAt
+      await deps.pushQueue.enqueue({
+        jobId: `test:${Date.now()}:${body.userId}`,
+        userId: body.userId,
+        template: 'manual.test',
+        payload: {
+          title: body.title,
+          body: body.body,
+          data: body.data
+        }
       });
-    }
-  );
 
-  router.get(
-    '/notifications',
-    authenticate,
-    ensurePermission('notifications:read'),
-    async (_req, res) => {
-      const notifications = await service.listNotifications();
-      res.status(200).json(
-        notifications.map(notification => ({
-          id: notification.id,
-          recipient: notification.recipient,
-          channel: notification.channel,
-          status: notification.status,
-          subject: notification.subject,
-          sentAt: notification.sentAt,
-          createdAt: notification.createdAt
-        }))
-      );
+      res.status(202).json({ status: 'queued' });
     }
   );
 

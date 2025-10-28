@@ -8,12 +8,12 @@ datasource db {
 }
 
 enum OrderStatus {
-  PENDING
-  ACCEPTED
+  PLACED
+  CONFIRMED
   ASSIGNED
-  IN_TRANSIT
+  PICKED_UP
   DELIVERED
-  CANCELLED
+  CANCELED
 }
 
 enum OutboxStatus {
@@ -24,72 +24,66 @@ enum OutboxStatus {
 }
 
 model Order {
-  id             String            @id @default(cuid())
-  merchantId     String
-  customerId     String
-  status         OrderStatus       @default(PENDING)
-  totalAmount    Decimal           @db.Decimal(10, 2)
-  currency       String            @default("USD")
-  notes          String?
-  version        Int               @default(0)
-  createdAt      DateTime          @default(now())
-  updatedAt      DateTime          @updatedAt
+  id          String      @id @default(uuid())
+  customerId  String
+  merchantId  String
+  courierId   String?
+  status      OrderStatus @default(PLACED)
+  items       Json
+  total       Decimal     @db.Decimal(12, 2)
+  currency    String      @db.VarChar(3)
+  address     String
+  notes       String?
+  version     Int         @default(0)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
 
-  items          OrderItem[]
-  assignments    OrderAssignment[]
-  statusHistory  OrderStatusHistory[]
+  statusHistory OrderStatusHistory[]
 
-  @@index([merchantId])
-  @@index([customerId])
   @@unique([id, version])
-}
-
-model OrderItem {
-  id        String @id @default(cuid())
-  orderId   String
-  sku       String?
-  name      String
-  quantity  Int
-  price     Decimal @db.Decimal(10, 2)
-
-  order     Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
-}
-
-model OrderAssignment {
-  id         String   @id @default(cuid())
-  orderId    String
-  courierId  String
-  assignedAt DateTime  @default(now())
-
-  order      Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-
-  @@unique([orderId])
+  @@index([customerId])
+  @@index([merchantId])
   @@index([courierId])
+  @@index([status])
 }
 
 model OrderStatusHistory {
-  id         String       @id @default(cuid())
+  id         String       @id @default(uuid())
   orderId    String
-  status     OrderStatus
+  fromStatus OrderStatus?
+  toStatus   OrderStatus
   changedBy  String
   changedAt  DateTime     @default(now())
+  metadata   Json?
 
-  order      Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@index([orderId, changedAt])
 }
 
 model OutboxEvent {
-  id          String       @id @default(cuid())
+  id          String       @id @default(uuid())
   aggregateId String
-  eventType   String
+  type        String
   payload     Json
   status      OutboxStatus @default(PENDING)
-  occurredAt  DateTime     @default(now())
+  createdAt   DateTime     @default(now())
   processedAt DateTime?
   retries     Int          @default(0)
   error       String?
 
-  @@index([status, occurredAt])
-  @@index([eventType])
+  @@index([status, createdAt])
+  @@index([type])
+}
+
+model IdempotencyKey {
+  key          String   @id
+  requestHash  String
+  responseBody Json?
+  responseHeaders Json?
+  isBase64Encoded Boolean @default(false)
+  statusCode   Int
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  expiresAt    DateTime?
 }

@@ -1,9 +1,12 @@
+import { createServer } from 'node:http';
+
 import { createLogger } from '@apipedidos/shared';
 
 import { env } from './env';
 import { getPrismaClient } from './infra/prisma';
 import { getRedisClient } from './infra/redis';
 import { createApp } from './server';
+import { OrdersGateway } from './ws/orders-gateway';
 import { startOutboxDispatcher } from './workers/outbox-dispatcher';
 
 const logger = createLogger({ serviceName: env.SERVICE_NAME });
@@ -11,15 +14,20 @@ const logger = createLogger({ serviceName: env.SERVICE_NAME });
 const bootstrap = async () => {
   const prisma = getPrismaClient();
   const redis = getRedisClient();
-  const app = createApp({ logger, prisma, redis });
+  const gateway = new OrdersGateway(logger);
+  const app = createApp({ logger, prisma, redis, gateway });
+
+  const httpServer = createServer(app);
+  gateway.initialize(httpServer);
 
   const dispatcher = startOutboxDispatcher({
     prisma,
     logger,
+    redis,
     intervalMs: env.OUTBOX_DISPATCH_INTERVAL_MS
   });
 
-  const server = app.listen(env.PORT, () => {
+  const server = httpServer.listen(env.PORT, () => {
     logger.info({ port: env.PORT }, 'Orders service listening');
   });
 

@@ -7,14 +7,18 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum DevicePlatform {
+  android
+  ios
+  web
+}
+
 enum NotificationChannel {
-  EMAIL
-  SMS
-  PUSH
+  push
+  ws
 }
 
 enum NotificationStatus {
-  PENDING
   SENT
   FAILED
 }
@@ -26,29 +30,49 @@ enum OutboxStatus {
   FAILED
 }
 
-model Notification {
-  id         String              @id @default(cuid())
-  recipient  String
-  channel    NotificationChannel
-  subject    String?
-  body       String
-  status     NotificationStatus  @default(PENDING)
-  error      String?
-  sentAt     DateTime?
-  createdAt  DateTime            @default(now())
-  updatedAt  DateTime            @updatedAt
+model DeviceToken {
+  id         String         @id @default(uuid())
+  userId     String
+  platform   DevicePlatform
+  fcmToken   String         @unique
+  lastSeenAt DateTime       @default(now())
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  @@index([userId])
+}
+
+model NotificationLog {
+  id          String              @id @default(uuid())
+  userId      String
+  channel     NotificationChannel
+  template    String
+  payload     Json
+  status      NotificationStatus
+  error       String?
+  retryCount  Int                 @default(0)
+  createdAt   DateTime            @default(now())
+}
+
+model NotificationDedup {
+  eventId   String
+  userId    String
+  createdAt DateTime @default(now())
+
+  @@id([eventId, userId])
 }
 
 model OutboxEvent {
-  id          String       @id @default(cuid())
+  id          String       @id @default(uuid())
   aggregateId String
-  eventType   String
+  type        String
   payload     Json
   status      OutboxStatus @default(PENDING)
-  occurredAt  DateTime     @default(now())
+  createdAt   DateTime     @default(now())
   processedAt DateTime?
   retries     Int          @default(0)
   error       String?
 
-  @@index([status, occurredAt])
+  @@index([status, createdAt])
+  @@index([type])
 }

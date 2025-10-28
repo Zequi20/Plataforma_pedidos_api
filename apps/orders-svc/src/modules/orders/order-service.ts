@@ -1,13 +1,23 @@
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 
-import {
-  OrderStatus,
-  Prisma,
-  PrismaClient
-} from '@prisma/client';
+import { OrderStatus, Prisma, PrismaClient } from '@prisma/client';
 import type { Logger } from 'pino';
 
-import { HttpError, ORDER_EVENT_TYPES, createOutboxEvent } from '@apipedidos/shared';
+import { HttpError, ORDER_EVENT_TYPES, createOutboxEvent, type RoleName } from '@apipedidos/shared';
+
+import { OrdersGateway, type OrderRealtimePayload } from '../../ws/orders-gateway';
+import { OrderRepository } from './order-repository';
+
+const ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
+  PLACED: [OrderStatus.CONFIRMED, OrderStatus.CANCELED],
+  CONFIRMED: [OrderStatus.ASSIGNED, OrderStatus.CANCELED],
+  ASSIGNED: [OrderStatus.PICKED_UP, OrderStatus.CANCELED],
+  PICKED_UP: [OrderStatus.DELIVERED],
+  DELIVERED: [],
+  CANCELED: []
+};
+
+const ASSIGNMENT_ALLOWED_STATUSES: OrderStatus[] = [OrderStatus.CONFIRMED];
 
 const advisoryKey = (orderId: string): bigint => {
   const hash = createHash('sha256').update(orderId).digest('hex');
@@ -15,118 +25,144 @@ const advisoryKey = (orderId: string): bigint => {
   return BigInt(`0x${truncated}`);
 };
 
-interface OrderItemInput {
+export type OrderWithHistory = Prisma.OrderGetPayload<{
+  include: {
+    statusHistory: {
+      orderBy: {
+        changedAt: 'asc';
+      };
+    };
+  };
+}>;
+
+export interface OrderItemInput {
   sku?: string;
   name: string;
   quantity: number;
-  price: number;
+  unitPrice: number;
 }
 
-interface CreateOrderInput {
+export interface CreateOrderInput {
   merchantId: string;
   customerId: string;
-  currency?: string;
-  notes?: string;
+  address: string;
   items: OrderItemInput[];
+  currency?: string;
+  notes?: string | null;
   createdBy: string;
 }
 
-interface AssignCourierInput {
+export interface AssignCourierInput {
   orderId: string;
   courierId: string;
   assignedBy: string;
+  expectedVersion: number;
+  actorRoles: RoleName[];
+  merchantId?: string | null;
+  actorId: string;
 }
 
-interface UpdateStatusInput {
+export interface UpdateStatusInput {
   orderId: string;
+  toStatus: OrderStatus;
   expectedVersion: number;
-  status: OrderStatus;
-  changedBy: string;
+  actorId: string;
+  actorRoles: RoleName[];
+  merchantId?: string | null;
+  courierId?: string | null;
+}
+
+export interface ListOrdersFilters {
+  customerId?: string;
+  merchantId?: string;
+  courierId?: string;
+  statuses?: OrderStatus[];
+  limit?: number;
+  cursor?: string;
 }
 
 export class OrderService {
-  constructor(private readonly prisma: PrismaClient, private readonly logger: Logger) {}
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly logger: Logger,
+    private readonly gateway: OrdersGateway
+  ) {
+    this.repository = new OrderRepository(prisma);
+  }
 
-  async createOrder(input: CreateOrderInput) {
+  private readonly repository: OrderRepository;
+
+  async createOrder(input: CreateOrderInput): Promise<OrderWithHistory> {
     const total = input.items.reduce((sum, item) => {
-      const price = new Prisma.Decimal(item.price);
+      const price = new Prisma.Decimal(item.unitPrice);
       const line = price.mul(item.quantity);
       return sum.add(line);
     }, new Prisma.Decimal(0));
 
-    return this.prisma.$transaction(async tx => {
-      const order = await tx.order.create({
-        data: {
-          merchantId: input.merchantId,
+    const orderId = await this.prisma.$transaction(async tx => {
+      const order = await this.repository.create(
+        {
           customerId: input.customerId,
+          merchantId: input.merchantId,
+          courierId: null,
+          status: OrderStatus.PLACED,
+          items: input.items,
+          total,
           currency: input.currency ?? 'USD',
+          address: input.address,
           notes: input.notes ?? null,
-          totalAmount: total,
           statusHistory: {
             create: {
-              status: OrderStatus.PENDING,
+              fromStatus: null,
+              toStatus: OrderStatus.PLACED,
               changedBy: input.createdBy
             }
-          },
-          items: {
-            create: input.items.map(item => ({
-              sku: item.sku ?? null,
-              name: item.name,
-              quantity: item.quantity,
-              price: new Prisma.Decimal(item.price)
-            }))
           }
         },
-        include: {
-          items: true
-        }
-      });
+        tx
+      );
 
       const outbox = createOutboxEvent(ORDER_EVENT_TYPES.ORDER_CREATED, order.id, {
         orderId: order.id,
-        merchantId: order.merchantId,
         customerId: order.customerId,
+        merchantId: order.merchantId,
         status: order.status,
-        totalAmount: order.totalAmount.toString(),
-        currency: order.currency
+        total: total.toString(),
+        currency: order.currency,
+        createdAt: order.createdAt.toISOString()
       });
 
       await tx.outboxEvent.create({
         data: {
           id: outbox.id,
           aggregateId: outbox.aggregateId,
-          eventType: outbox.eventType,
+          type: outbox.type,
           payload: outbox.payload,
           status: outbox.status,
-          occurredAt: outbox.occurredAt,
+          createdAt: outbox.createdAt,
           processedAt: outbox.processedAt,
           retries: outbox.retries
         }
       });
 
       this.logger.info({ orderId: order.id }, 'Order created');
-      return order;
+      return order.id;
     }, {
       isolationLevel: Prisma.TransactionIsolationLevel.Serializable
     });
+
+    const order = await this.getOrderByIdOrThrow(orderId);
+    this.publishRealtimeSnapshot(order, 'order.created');
+    return order;
   }
 
-  async assignCourier({ orderId, courierId, assignedBy }: AssignCourierInput) {
-    return this.prisma.$transaction(async tx => {
+  async assignCourier(input: AssignCourierInput): Promise<OrderWithHistory> {
+    const orderId = input.orderId;
+
+    await this.prisma.$transaction(async tx => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${advisoryKey(orderId)})`;
 
-      const existingAssignment = await tx.orderAssignment.findUnique({
-        where: { orderId }
-      });
-
-      if (existingAssignment) {
-        throw new HttpError(409, {
-          title: 'Order already assigned',
-          detail: 'The order has already been assigned to a courier'
-        });
-      }
-
-      const order = await tx.order.findUnique({ where: { id: orderId } });
+      const order = await this.repository.findById(orderId, tx);
       if (!order) {
         throw new HttpError(404, {
           title: 'Order not found',
@@ -134,39 +170,56 @@ export class OrderService {
         });
       }
 
-      if (order.status === OrderStatus.CANCELLED || order.status === OrderStatus.DELIVERED) {
+      this.ensureAssignmentAllowed(order, input);
+
+      if (!ASSIGNMENT_ALLOWED_STATUSES.includes(order.status)) {
         throw new HttpError(409, {
           title: 'Order cannot be assigned',
-          detail: `Order is ${order.status}`
+          detail: `Order status ${order.status} does not allow assignment`
         });
       }
 
-      const updated = await tx.order.update({
-        where: { id_version: { id: orderId, version: order.version } },
-        data: {
-          status: OrderStatus.ASSIGNED,
-          version: { increment: 1 },
-          statusHistory: {
-            create: {
-              status: OrderStatus.ASSIGNED,
-              changedBy: assignedBy
+      if (order.courierId) {
+        throw new HttpError(409, {
+          title: 'Order already assigned',
+          detail: 'Courier is already assigned to this order'
+        });
+      }
+
+      try {
+        await this.repository.updateByIdAndVersion(
+          orderId,
+          input.expectedVersion,
+          {
+            courierId: input.courierId,
+            status: OrderStatus.ASSIGNED,
+            version: { increment: 1 },
+            statusHistory: {
+              create: {
+                fromStatus: order.status,
+                toStatus: OrderStatus.ASSIGNED,
+                changedBy: input.assignedBy
+              }
             }
           },
-          assignments: {
-            create: {
-              courierId
-            }
-          }
-        },
-        include: {
-          assignments: true
+          tx
+        );
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+          throw new HttpError(409, {
+            title: 'Version conflict',
+            detail: 'Order has been modified, please reload'
+          });
         }
-      });
+        throw error;
+      }
 
       const outbox = createOutboxEvent(ORDER_EVENT_TYPES.ORDER_ASSIGNED, orderId, {
         orderId,
-        courierId,
-        assignedBy,
+        courierId: input.courierId,
+        customerId: order.customerId,
+        merchantId: order.merchantId,
+        assignedBy: input.assignedBy,
         assignedAt: new Date().toISOString()
       });
 
@@ -174,25 +227,30 @@ export class OrderService {
         data: {
           id: outbox.id,
           aggregateId: outbox.aggregateId,
-          eventType: outbox.eventType,
+          type: outbox.type,
           payload: outbox.payload,
           status: outbox.status,
-          occurredAt: outbox.occurredAt,
+          createdAt: outbox.createdAt,
           processedAt: outbox.processedAt,
           retries: outbox.retries
         }
       });
 
-      this.logger.info({ orderId, courierId }, 'Courier assigned to order');
-      return updated;
+      this.logger.info({ orderId, courierId: input.courierId }, 'Courier assigned to order');
     }, {
-      isolationLevel: Prisma.TransactionIsolationLevel.Serializable
+      isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead
     });
+
+    const order = await this.getOrderByIdOrThrow(orderId);
+    this.publishRealtimeSnapshot(order, 'order.assigned');
+    return order;
   }
 
-  async updateStatus({ orderId, expectedVersion, status, changedBy }: UpdateStatusInput) {
-    return this.prisma.$transaction(async tx => {
-      const order = await tx.order.findUnique({ where: { id: orderId } });
+  async updateStatus(input: UpdateStatusInput): Promise<OrderWithHistory> {
+    const orderId = input.orderId;
+
+    await this.prisma.$transaction(async tx => {
+      const order = await this.repository.findById(orderId, tx);
       if (!order) {
         throw new HttpError(404, {
           title: 'Order not found',
@@ -200,63 +258,188 @@ export class OrderService {
         });
       }
 
-      if (order.version !== expectedVersion) {
+      if (order.status === input.toStatus) {
+        return;
+      }
+
+      const allowedStatuses = ORDER_TRANSITIONS[order.status] ?? [];
+      if (!allowedStatuses.includes(input.toStatus)) {
         throw new HttpError(409, {
-          title: 'Version conflict',
-          detail: 'Order has been modified by another process'
+          title: 'Invalid transition',
+          detail: `Cannot transition order from ${order.status} to ${input.toStatus}`
         });
       }
 
-      const updated = await tx.order.update({
-        where: { id_version: { id: orderId, version: expectedVersion } },
-        data: {
-          status,
-          version: { increment: 1 },
-          statusHistory: {
-            create: {
-              status,
-              changedBy
+      this.ensureActorCanMutate(order, input);
+
+      try {
+        await this.repository.updateByIdAndVersion(
+          orderId,
+          input.expectedVersion,
+          {
+            status: input.toStatus,
+            version: { increment: 1 },
+            statusHistory: {
+              create: {
+                fromStatus: order.status,
+                toStatus: input.toStatus,
+                changedBy: input.actorId
+              }
             }
-          }
+          },
+          tx
+        );
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+          throw new HttpError(409, {
+            title: 'Version conflict',
+            detail: 'Order has been modified, please reload'
+          });
         }
-      });
+        throw error;
+      }
 
       const outbox = createOutboxEvent(ORDER_EVENT_TYPES.ORDER_STATUS_CHANGED, orderId, {
         orderId,
-        previousStatus: order.status,
-        status,
-        changedBy,
-        changedAt: new Date().toISOString()
+        fromStatus: order.status,
+        toStatus: input.toStatus,
+        changedBy: input.actorId,
+        changedAt: new Date().toISOString(),
+        customerId: order.customerId,
+        merchantId: order.merchantId,
+        courierId: order.courierId
       });
 
       await tx.outboxEvent.create({
         data: {
           id: outbox.id,
           aggregateId: outbox.aggregateId,
-          eventType: outbox.eventType,
+          type: outbox.type,
           payload: outbox.payload,
           status: outbox.status,
-          occurredAt: outbox.occurredAt,
+          createdAt: outbox.createdAt,
           processedAt: outbox.processedAt,
           retries: outbox.retries
         }
       });
 
-      this.logger.info({ orderId, status }, 'Order status changed');
-      return updated;
+      this.logger.info({ orderId, status: input.toStatus }, 'Order status updated');
     }, {
       isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead
     });
+
+    const order = await this.getOrderByIdOrThrow(orderId);
+    this.publishRealtimeSnapshot(order, 'order.updated');
+    return order;
   }
 
-  getOrderById(orderId: string) {
-    return this.prisma.order.findUnique({
-      where: { id: orderId },
-      include: {
-        items: true,
-        assignments: true,
-        statusHistory: true
+  async getOrderById(orderId: string): Promise<OrderWithHistory | null> {
+    return this.repository.findDetailedById(orderId);
+  }
+
+  async getOrderByIdOrThrow(orderId: string): Promise<OrderWithHistory> {
+    const order = await this.repository.findDetailedById(orderId);
+    if (!order) {
+      throw new HttpError(404, {
+        title: 'Order not found',
+        detail: 'Order does not exist'
+      });
+    }
+    return order;
+  }
+
+  async listOrders(filters: ListOrdersFilters): Promise<OrderWithHistory[]> {
+    const where: Prisma.OrderWhereInput = {};
+    if (filters.customerId) {
+      where.customerId = filters.customerId;
+    }
+    if (filters.merchantId) {
+      where.merchantId = filters.merchantId;
+    }
+    if (filters.courierId) {
+      where.courierId = filters.courierId;
+    }
+    if (filters.statuses && filters.statuses.length > 0) {
+      where.status = { in: filters.statuses };
+    }
+
+    const take = Math.min(filters.limit ?? 25, 100);
+
+    return this.repository.list(where, { take, cursor: filters.cursor });
+  }
+
+  private ensureActorCanMutate(order: { merchantId: string; courierId: string | null }, input: UpdateStatusInput) {
+    if (input.actorRoles.includes('ADMIN')) {
+      return;
+    }
+
+    if (input.actorRoles.includes('MERCHANT')) {
+      if (!input.merchantId || order.merchantId !== input.merchantId) {
+        throw new HttpError(403, {
+          title: 'Forbidden',
+          detail: 'Merchant cannot mutate orders for another merchant'
+        });
       }
+      return;
+    }
+
+    if (input.actorRoles.includes('COURIER')) {
+      if (!input.courierId || order.courierId !== input.courierId) {
+        throw new HttpError(403, {
+          title: 'Forbidden',
+          detail: 'Courier cannot mutate orders not assigned to them'
+        });
+      }
+      return;
+    }
+
+    throw new HttpError(403, {
+      title: 'Forbidden',
+      detail: 'Actor cannot mutate order status'
     });
+  }
+
+  private ensureAssignmentAllowed(order: { merchantId: string }, input: AssignCourierInput) {
+    if (input.actorRoles.includes('ADMIN')) {
+      return;
+    }
+
+    if (input.actorRoles.includes('MERCHANT')) {
+      if (!input.merchantId || order.merchantId !== input.merchantId) {
+        throw new HttpError(403, {
+          title: 'Forbidden',
+          detail: 'Merchant cannot assign orders for another merchant'
+        });
+      }
+      return;
+    }
+
+    throw new HttpError(403, {
+      title: 'Forbidden',
+      detail: 'Only merchants or admins can assign orders'
+    });
+  }
+
+  private publishRealtimeSnapshot(order: OrderWithHistory, event: string) {
+    const payload: OrderRealtimePayload = {
+      id: order.id,
+      status: order.status,
+      customerId: order.customerId,
+      merchantId: order.merchantId,
+      courierId: order.courierId,
+      version: order.version,
+      updatedAt: order.updatedAt.toISOString(),
+      snapshot: {
+        order,
+        history: order.statusHistory
+      }
+    };
+
+    this.gateway.emitToOrder(order.id, 'orders.updated', payload);
+    this.gateway.emitToUser(order.customerId, event, payload);
+    this.gateway.emitToUser(order.merchantId, event, payload);
+    if (order.courierId) {
+      this.gateway.emitToUser(order.courierId, event, payload);
+    }
   }
 }

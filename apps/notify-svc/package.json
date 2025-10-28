@@ -8,7 +8,7 @@
     "build": "tsup",
     "start": "node dist/index.js",
     "lint": "pnpm eslint \"src/**/*.ts\" \"prisma/**/*.ts\"",
-    "test": "echo \"No notify tests yet\"",
+    "test": "vitest run",
     "migrate": "prisma migrate deploy",
     "migrate:dev": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
@@ -17,17 +17,20 @@
   "dependencies": {
     "@apipedidos/shared": "workspace:*",
     "@prisma/client": "^5.20.0",
+    "bullmq": "^5.10.3",
     "compression": "^1.7.4",
     "cors": "^2.8.5",
     "dotenv-safe": "^9.0.0",
     "express": "^4.19.2",
     "express-async-errors": "^3.1.1",
+    "firebase-admin": "^12.6.0",
     "helmet": "^7.1.0",
-    "jsonwebtoken": "^9.0.2",
+    "ioredis": "^5.4.1",
     "pg": "^8.11.5",
     "pino": "^9.3.2",
     "pino-http": "^9.0.0",
     "prom-client": "^15.1.2",
+    "socket.io": "^4.7.5",
     "swagger-jsdoc": "^6.2.8",
     "swagger-ui-express": "^5.0.0",
     "zod": "^3.23.8"
@@ -35,8 +38,12 @@
   "devDependencies": {
     "@types/compression": "^1.7.5",
     "@types/cors": "^2.8.17",
-    "@types/jsonwebtoken": "^9.0.6",
+    "@types/socket.io": "^3.0.2",
+    "@types/supertest": "^2.0.16",
     "@types/swagger-ui-express": "^4.1.6",
-    "prisma": "^5.20.0"
+    "ioredis-mock": "^5.8.0",
+    "prisma": "^5.20.0",
+    "supertest": "^6.3.4",
+    "vitest": "^1.6.0"
   }
 }

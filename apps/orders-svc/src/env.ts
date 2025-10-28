@@ -13,12 +13,22 @@ const envSchema = z.object({
   DATABASE_URL: z
     .string()
     .min(1)
-    .refine(value => value.startsWith('postgres://') || value.startsWith('postgresql://'), {
-      message: 'DATABASE_URL must be a valid postgres connection string'
-    }),
+    .refine(
+      value =>
+        value.startsWith('postgres://') ||
+        value.startsWith('postgresql://') ||
+        value.startsWith('file:'),
+      {
+        message: 'DATABASE_URL must be a valid postgres connection string or file path'
+      }
+    ),
   REDIS_URL: z.string().min(1),
-  JWT_ACCESS_SECRET: z.string().min(32),
-  OUTBOX_DISPATCH_INTERVAL_MS: z.coerce.number().int().positive().default(5000)
+  AUTH_SVC_INTROSPECT_URL: z.string().url(),
+  AUTH_SVC_TIMEOUT_MS: z.coerce.number().int().positive().default(2000),
+  AUTH_SVC_API_KEY: z.string().optional(),
+  OUTBOX_DISPATCH_INTERVAL_MS: z.coerce.number().int().positive().default(5000),
+  SOCKET_PATH: z.string().min(1).default('/ws'),
+  SOCKET_CORS_ORIGIN: z.string().optional()
 });
 
 export const env = envSchema.parse(process.env);

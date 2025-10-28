@@ -1,4 +1,5 @@
 import { Prisma, PrismaClient } from '@prisma/client';
+import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 
 import type { OutboxEvent } from '@apipedidos/shared';
@@ -6,10 +7,12 @@ import type { OutboxEvent } from '@apipedidos/shared';
 interface OutboxDispatcherOptions {
   prisma: PrismaClient;
   logger: Logger;
+  redis: Redis;
   intervalMs: number;
+  streamName?: string;
 }
 
-export const startOutboxDispatcher = ({ prisma, logger, intervalMs }: OutboxDispatcherOptions) => {
+export const startOutboxDispatcher = ({ prisma, logger, redis, intervalMs, streamName = 'orders.events' }: OutboxDispatcherOptions) => {
   let timer: NodeJS.Timeout | undefined;
   let stopped = false;
 
@@ -22,7 +25,7 @@ export const startOutboxDispatcher = ({ prisma, logger, intervalMs }: OutboxDisp
       const events = await prisma.$transaction(async tx => {
         const pending = await tx.outboxEvent.findMany({
           where: { status: 'PENDING' },
-          orderBy: { occurredAt: 'asc' },
+          orderBy: { createdAt: 'asc' },
           take: 10
         });
 
@@ -60,6 +63,22 @@ export const startOutboxDispatcher = ({ prisma, logger, intervalMs }: OutboxDisp
       for (const event of events) {
         try {
           logger.info({ event }, 'Dispatching outbox event');
+
+          await redis.xadd(
+            streamName,
+            '*',
+            'id',
+            event.id,
+            'type',
+            event.type,
+            'aggregateId',
+            event.aggregateId,
+            'payload',
+            JSON.stringify(event.payload),
+            'createdAt',
+            event.createdAt
+          );
+
           await prisma.outboxEvent.update({
             where: { id: event.id },
             data: {

@@ -1,0 +1,86 @@
+import { randomUUID } from 'node:crypto';
+
+import { vi } from 'vitest';
+
+process.env.NODE_ENV ??= 'test';
+process.env.SERVICE_NAME ??= 'orders-svc';
+process.env.PORT ??= '0';
+process.env.DATABASE_URL ??= 'postgresql://postgres:postgres@localhost:5432/orders_svc_test';
+process.env.REDIS_URL ??= 'redis://localhost:6379/1';
+process.env.AUTH_SVC_INTROSPECT_URL ??= 'http://auth-svc.test/api/v1/introspect';
+process.env.AUTH_SVC_TIMEOUT_MS ??= '500';
+process.env.OUTBOX_DISPATCH_INTERVAL_MS ??= '1000';
+process.env.SOCKET_PATH ??= '/ws-tests';
+
+const defaultResponses = new Map<string, unknown>([
+  [
+    'customer-token',
+    {
+      active: true,
+      sub: 'customer-test',
+      roles: ['CUSTOMER'],
+      perms: ['orders:create', 'orders:read']
+    }
+  ],
+  [
+    'merchant-token',
+    {
+      active: true,
+      sub: 'merchant-user-test',
+      roles: ['MERCHANT'],
+      perms: ['orders:read', 'orders:assign', 'orders:update-status', 'orders:manage'],
+      merchantId: 'merchant-demo'
+    }
+  ],
+  [
+    'courier-token',
+    {
+      active: true,
+      sub: 'courier-user-test',
+      roles: ['COURIER'],
+      perms: ['orders:read', 'orders:update-status'],
+      courierId: 'courier-demo'
+    }
+  ],
+  [
+    'admin-token',
+    {
+      active: true,
+      sub: 'admin-user-test',
+      roles: ['ADMIN'],
+      perms: ['orders:manage', 'orders:read', 'orders:update-status', 'orders:assign']
+    }
+  ]
+]);
+
+vi.stubGlobal('fetch', async (_input: RequestInfo | URL, init?: RequestInit) => {
+  const token = (() => {
+    if (!init?.body) return undefined;
+    try {
+      const parsed = JSON.parse(init.body.toString()) as { token?: string };
+      return parsed.token;
+    } catch (error) {
+      return undefined;
+    }
+  })();
+
+  const response = token ? defaultResponses.get(token) : undefined;
+
+  if (!response) {
+    return new Response(JSON.stringify({ active: false }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' }
+    });
+  }
+
+  return new Response(JSON.stringify(response), {
+    status: 200,
+    headers: { 'content-type': 'application/json' }
+  });
+});
+
+export const makeCustomerToken = () => 'customer-token';
+export const makeMerchantToken = () => 'merchant-token';
+export const makeCourierToken = () => 'courier-token';
+export const makeAdminToken = () => 'admin-token';
+export const makeIdempotencyKey = () => randomUUID();

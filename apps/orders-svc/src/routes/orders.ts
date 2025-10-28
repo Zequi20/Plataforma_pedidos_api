@@ -1,95 +1,273 @@
-import type { Express } from 'express';
+import { createHash } from 'node:crypto';
+
+import type { Express, RequestHandler } from 'express';
 import { Router } from 'express';
-import type { PrismaClient } from '@prisma/client';
+import { OrderStatus, PrismaClient } from '@prisma/client';
+import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 
 import { HttpError, type AuthenticatedUser } from '@apipedidos/shared';
 
-import { OrderService } from '../modules/orders/order-service';
-import { authenticate } from '../middleware/authenticate';
+import { env } from '../env';
+import { namespacedIdempotencyKey } from '../infra/idempotency-store';
 import { ensurePermission } from '../middleware/ensure-permission';
+import { createRateLimiter } from '../middleware/rate-limit';
+import { presentOrder, presentOrders } from '../modules/orders/order-presenter';
+import {
+  OrderService,
+  type AssignCourierInput,
+  type CreateOrderInput,
+  type ListOrdersFilters,
+  type OrderItemInput,
+  type UpdateStatusInput
+} from '../modules/orders/order-service';
+import { OrdersGateway } from '../ws/orders-gateway';
 
 interface OrdersDependencies {
   logger: Logger;
   prisma: PrismaClient;
+  redis: Redis;
+  gateway: OrdersGateway;
+  authenticate: RequestHandler;
 }
 
+const orderItemSchema = z.object({
+  sku: z.string().min(1).max(120).optional(),
+  name: z.string().min(1).max(255),
+  quantity: z.number().int().positive(),
+  unitPrice: z.number().positive()
+});
+
 const createOrderSchema = z.object({
-  merchantId: z.string().min(1),
-  customerId: z.string().min(1),
-  currency: z.string().min(3).max(3).optional(),
-  notes: z.string().max(500).optional(),
-  items: z
-    .array(
-      z.object({
-        sku: z.string().optional(),
-        name: z.string().min(1),
-        quantity: z.number().int().positive(),
-        price: z.number().positive()
-      })
-    )
-    .min(1)
+  merchantId: z.string().uuid(),
+  address: z.string().min(1).max(1024),
+  items: z.array(orderItemSchema).min(1),
+  currency: z.string().length(3).optional(),
+  notes: z.string().max(1000).optional()
 });
 
 const assignCourierSchema = z.object({
-  courierId: z.string().min(1)
-});
-
-const updateStatusSchema = z.object({
-  status: z.enum(['PENDING', 'ACCEPTED', 'ASSIGNED', 'IN_TRANSIT', 'DELIVERED', 'CANCELLED']),
+  courierId: z.string().uuid(),
   expectedVersion: z.number().int().nonnegative()
 });
 
-const serializeOrder = (order: Awaited<ReturnType<OrderService['getOrderById']>>) => {
-  if (!order) {
-    return null;
+const updateStatusSchema = z.object({
+  toStatus: z.nativeEnum(OrderStatus),
+  expectedVersion: z.number().int().nonnegative()
+});
+
+const listOrdersQuerySchema = z.object({
+  status: z
+    .union([z.string(), z.array(z.string())])
+    .optional()
+    .transform(value => {
+      if (!value) return undefined;
+      const list = Array.isArray(value) ? value : value.split(',');
+      const normalized = list
+        .map(status => status.trim().toUpperCase())
+        .filter(Boolean);
+
+      const valid = normalized.filter(status =>
+        Object.values(OrderStatus).includes(status as OrderStatus)
+      ) as OrderStatus[];
+
+      if (valid.length === 0) {
+        return undefined;
+      }
+      return valid;
+    }),
+  limit: z.coerce.number().int().positive().max(100).optional(),
+  cursor: z.string().uuid().optional(),
+  roleScope: z.enum(['customer', 'merchant', 'courier', 'admin']).optional()
+});
+
+const persistIdempotencyRecord = async (
+  prisma: PrismaClient,
+  key: string | undefined,
+  requestBody: unknown,
+  responseBody: unknown,
+  statusCode: number
+) => {
+  if (!key) {
+    return;
   }
 
-  return {
-    id: order.id,
-    merchantId: order.merchantId,
-    customerId: order.customerId,
-    status: order.status,
-    version: order.version,
-    totalAmount: order.totalAmount.toString(),
-    currency: order.currency,
-    notes: order.notes,
-    createdAt: order.createdAt,
-    updatedAt: order.updatedAt,
-    items: order.items.map(item => ({
-      id: item.id,
-      sku: item.sku,
-      name: item.name,
-      quantity: item.quantity,
-      price: item.price.toString()
-    })),
-    assignments: order.assignments.map(assignment => ({
-      id: assignment.id,
-      courierId: assignment.courierId,
-      assignedAt: assignment.assignedAt
-    })),
-    history: order.statusHistory
-      .map(history => ({
-        id: history.id,
-        status: history.status,
-        changedBy: history.changedBy,
-        changedAt: history.changedAt
-      }))
-      .sort((a, b) => a.changedAt.getTime() - b.changedAt.getTime())
-  };
+  const sanitized = key.trim();
+  if (!sanitized) {
+    return;
+  }
+
+  const namespacedKey = namespacedIdempotencyKey(sanitized);
+  const requestHash = createHash('sha256').update(JSON.stringify(requestBody ?? {})).digest('hex');
+  const bodyString = JSON.stringify(responseBody);
+  const headers = {
+    'content-type': 'application/json; charset=utf-8'
+  } satisfies Record<string, string>;
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
+  await prisma.idempotencyKey.upsert({
+    where: { key: namespacedKey },
+    update: {
+      requestHash,
+      responseBody: bodyString,
+      responseHeaders: headers,
+      isBase64Encoded: false,
+      statusCode,
+      expiresAt
+    },
+    create: {
+      key: namespacedKey,
+      requestHash,
+      responseBody: bodyString,
+      responseHeaders: headers,
+      isBase64Encoded: false,
+      statusCode,
+      expiresAt
+    }
+  });
+};
+
+const toCreateOrderInput = (body: z.infer<typeof createOrderSchema>, actor: AuthenticatedUser): CreateOrderInput => ({
+  merchantId: body.merchantId,
+  customerId: actor.id,
+  address: body.address,
+  items: body.items.map(item => ({
+    sku: item.sku,
+    name: item.name,
+    quantity: item.quantity,
+    unitPrice: item.unitPrice
+  })) as OrderItemInput[],
+  currency: body.currency?.toUpperCase(),
+  notes: body.notes ?? null,
+  createdBy: actor.id
+});
+
+const toAssignCourierInput = (
+  params: { orderId: string },
+  body: z.infer<typeof assignCourierSchema>,
+  actor: AuthenticatedUser
+): AssignCourierInput => ({
+  orderId: params.orderId,
+  courierId: body.courierId,
+  assignedBy: actor.id,
+  expectedVersion: body.expectedVersion,
+  actorRoles: actor.roles,
+  merchantId: actor.merchantId,
+  actorId: actor.id
+});
+
+const toUpdateStatusInput = (
+  params: { orderId: string },
+  body: z.infer<typeof updateStatusSchema>,
+  actor: AuthenticatedUser
+): UpdateStatusInput => ({
+  orderId: params.orderId,
+  toStatus: body.toStatus,
+  expectedVersion: body.expectedVersion,
+  actorId: actor.id,
+  actorRoles: actor.roles,
+  merchantId: actor.merchantId,
+  courierId: actor.courierId
+});
+
+const resolveListFilters = (
+  query: z.infer<typeof listOrdersQuerySchema>,
+  actor: AuthenticatedUser
+): ListOrdersFilters => {
+  const filters: ListOrdersFilters = {};
+  const roleScope = query.roleScope ?? actor.role.toLowerCase();
+
+  switch (roleScope) {
+    case 'admin':
+      if (!actor.roles.includes('ADMIN')) {
+        throw new HttpError(403, {
+          title: 'Forbidden',
+          detail: 'Only admins can query all orders'
+        });
+      }
+      break;
+    case 'customer':
+      if (!actor.roles.includes('CUSTOMER') && !actor.roles.includes('ADMIN')) {
+        throw new HttpError(403, {
+          title: 'Forbidden',
+          detail: 'Not authorized to query customer orders'
+        });
+      }
+      filters.customerId = actor.id;
+      break;
+    case 'merchant':
+      if (!actor.roles.includes('MERCHANT') && !actor.roles.includes('ADMIN')) {
+        throw new HttpError(403, {
+          title: 'Forbidden',
+          detail: 'Not authorized to query merchant orders'
+        });
+      }
+      if (!actor.merchantId) {
+        throw new HttpError(400, {
+          title: 'Merchant scope unavailable',
+          detail: 'Merchant identifier missing from session'
+        });
+      }
+      filters.merchantId = actor.merchantId;
+      break;
+    case 'courier':
+      if (!actor.roles.includes('COURIER') && !actor.roles.includes('ADMIN')) {
+        throw new HttpError(403, {
+          title: 'Forbidden',
+          detail: 'Not authorized to query courier orders'
+        });
+      }
+      if (!actor.courierId) {
+        throw new HttpError(400, {
+          title: 'Courier scope unavailable',
+          detail: 'Courier identifier missing from session'
+        });
+      }
+      filters.courierId = actor.courierId;
+      break;
+    default:
+      filters.customerId = actor.id;
+      break;
+  }
+
+  if (query.status) {
+    filters.statuses = query.status;
+  }
+
+  if (query.limit) {
+    filters.limit = query.limit;
+  }
+
+  if (query.cursor) {
+    filters.cursor = query.cursor;
+  }
+
+  return filters;
 };
 
 export const registerOrderRoutes = (app: Express, deps: OrdersDependencies) => {
   const router = Router();
-  const orderService = new OrderService(deps.prisma, deps.logger);
+  const orderService = new OrderService(deps.prisma, deps.logger, deps.gateway);
+
+  const createOrderLimiter = createRateLimiter(deps.redis, {
+    keyPrefix: `${env.SERVICE_NAME}:orders:create`,
+    limit: 20,
+    windowMs: 60_000
+  });
+
+  const mutateOrderLimiter = createRateLimiter(deps.redis, {
+    keyPrefix: `${env.SERVICE_NAME}:orders:mutate`,
+    limit: 60,
+    windowMs: 60_000
+  });
 
   router.post(
     '/orders',
-    authenticate,
+    deps.authenticate,
     ensurePermission('orders:create'),
+    createOrderLimiter,
     async (req, res) => {
-      const body = createOrderSchema.parse(req.body);
       const actor = req.user as AuthenticatedUser | undefined;
       if (!actor) {
         throw new HttpError(401, {
@@ -98,22 +276,22 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies) => {
         });
       }
 
-      const order = await orderService.createOrder({
-        ...body,
-        createdBy: actor.id
-      });
+      const body = createOrderSchema.parse(req.body);
+      const order = await orderService.createOrder(toCreateOrderInput(body, actor));
+      const response = presentOrder(order);
 
-      res.status(201).json(serializeOrder(await orderService.getOrderById(order.id)));
+      await persistIdempotencyRecord(deps.prisma, req.header('idempotency-key'), req.body, response, 201);
+
+      res.status(201).json(response);
     }
   );
 
-  router.patch(
+  router.post(
     '/orders/:orderId/assign',
-    authenticate,
+    deps.authenticate,
     ensurePermission('orders:assign'),
+    mutateOrderLimiter,
     async (req, res) => {
-      const { orderId } = req.params;
-      const body = assignCourierSchema.parse(req.body);
       const actor = req.user as AuthenticatedUser | undefined;
       if (!actor) {
         throw new HttpError(401, {
@@ -122,24 +300,18 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies) => {
         });
       }
 
-      await orderService.assignCourier({
-        orderId,
-        courierId: body.courierId,
-        assignedBy: actor.id
-      });
-
-      const updated = await orderService.getOrderById(orderId);
-      res.status(200).json(serializeOrder(updated));
+      const body = assignCourierSchema.parse(req.body);
+      const order = await orderService.assignCourier(toAssignCourierInput(req.params, body, actor));
+      res.status(200).json(presentOrder(order));
     }
   );
 
   router.patch(
     '/orders/:orderId/status',
-    authenticate,
+    deps.authenticate,
     ensurePermission('orders:update-status'),
+    mutateOrderLimiter,
     async (req, res) => {
-      const { orderId } = req.params;
-      const body = updateStatusSchema.parse(req.body);
       const actor = req.user as AuthenticatedUser | undefined;
       if (!actor) {
         throw new HttpError(401, {
@@ -148,25 +320,49 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies) => {
         });
       }
 
-      await orderService.updateStatus({
-        orderId,
-        status: body.status,
-        expectedVersion: body.expectedVersion,
-        changedBy: actor.id
-      });
+      const body = updateStatusSchema.parse(req.body);
+      const order = await orderService.updateStatus(toUpdateStatusInput(req.params, body, actor));
+      res.status(200).json(presentOrder(order));
+    }
+  );
 
-      const updated = await orderService.getOrderById(orderId);
-      res.status(200).json(serializeOrder(updated));
+  router.get(
+    '/orders',
+    deps.authenticate,
+    ensurePermission('orders:read'),
+    async (req, res) => {
+      const actor = req.user as AuthenticatedUser | undefined;
+      if (!actor) {
+        throw new HttpError(401, {
+          title: 'Unauthorized',
+          detail: 'User session missing'
+        });
+      }
+
+      const query = listOrdersQuerySchema.parse(req.query);
+      const filters = resolveListFilters(query, actor);
+      const orders = await orderService.listOrders(filters);
+      res.status(200).json({
+        data: presentOrders(orders),
+        cursor: orders.length > 0 ? orders[orders.length - 1]?.id : null
+      });
     }
   );
 
   router.get(
     '/orders/:orderId',
-    authenticate,
+    deps.authenticate,
     ensurePermission('orders:read'),
     async (req, res) => {
-      const { orderId } = req.params;
-      const order = await orderService.getOrderById(orderId);
+      const actor = req.user as AuthenticatedUser | undefined;
+      if (!actor) {
+        throw new HttpError(401, {
+          title: 'Unauthorized',
+          detail: 'User session missing'
+        });
+      }
+
+      const order = await orderService.getOrderById(req.params.orderId);
       if (!order) {
         throw new HttpError(404, {
           title: 'Order not found',
@@ -174,7 +370,22 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies) => {
         });
       }
 
-      res.status(200).json(serializeOrder(order));
+      if (!actor.roles.includes('ADMIN')) {
+        if (actor.merchantId && order.merchantId === actor.merchantId) {
+          // allowed
+        } else if (actor.courierId && order.courierId === actor.courierId) {
+          // allowed
+        } else if (order.customerId === actor.id) {
+          // allowed
+        } else {
+          throw new HttpError(403, {
+            title: 'Forbidden',
+            detail: 'Order not accessible with current role'
+          });
+        }
+      }
+
+      res.status(200).json(presentOrder(order));
     }
   );
 

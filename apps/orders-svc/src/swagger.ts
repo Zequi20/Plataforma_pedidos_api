@@ -9,11 +9,11 @@ export const buildOpenApiSpecification = () =>
       info: {
         title: 'Orders Service API',
         version: '1.0.0',
-        description: 'Orders domain service for ApiPedidos'
+        description: 'Gestión de pedidos, asignaciones y seguimiento en ApiPedidos'
       },
       servers: [
         {
-          url: `http://localhost:${env.PORT}`,
+          url: `http://localhost:${env.PORT}/api/v1`,
           description: 'Local development'
         }
       ],
@@ -24,8 +24,284 @@ export const buildOpenApiSpecification = () =>
             scheme: 'bearer',
             bearerFormat: 'JWT'
           }
+        },
+        schemas: {
+          OrderItem: {
+            type: 'object',
+            properties: {
+              sku: { type: 'string' },
+              name: { type: 'string' },
+              quantity: { type: 'integer' },
+              unitPrice: { type: 'number' }
+            },
+            required: ['name', 'quantity', 'unitPrice']
+          },
+          OrderHistoryEntry: {
+            type: 'object',
+            properties: {
+              id: { type: 'string', format: 'uuid' },
+              fromStatus: { type: 'string', nullable: true },
+              toStatus: {
+                type: 'string',
+                enum: ['PLACED', 'CONFIRMED', 'ASSIGNED', 'PICKED_UP', 'DELIVERED', 'CANCELED']
+              },
+              changedBy: { type: 'string' },
+              changedAt: { type: 'string', format: 'date-time' }
+            },
+            required: ['id', 'toStatus', 'changedBy', 'changedAt']
+          },
+          Order: {
+            type: 'object',
+            properties: {
+              id: { type: 'string', format: 'uuid' },
+              customerId: { type: 'string', format: 'uuid' },
+              merchantId: { type: 'string', format: 'uuid' },
+              courierId: { type: 'string', format: 'uuid', nullable: true },
+              status: {
+                type: 'string',
+                enum: ['PLACED', 'CONFIRMED', 'ASSIGNED', 'PICKED_UP', 'DELIVERED', 'CANCELED']
+              },
+              items: {
+                type: 'array',
+                items: { $ref: '#/components/schemas/OrderItem' }
+              },
+              total: { type: 'string' },
+              currency: { type: 'string' },
+              address: { type: 'string' },
+              notes: { type: 'string', nullable: true },
+              version: { type: 'integer' },
+              createdAt: { type: 'string', format: 'date-time' },
+              updatedAt: { type: 'string', format: 'date-time' },
+              history: {
+                type: 'array',
+                items: { $ref: '#/components/schemas/OrderHistoryEntry' }
+              }
+            },
+            required: [
+              'id',
+              'customerId',
+              'merchantId',
+              'status',
+              'items',
+              'total',
+              'currency',
+              'address',
+              'version',
+              'createdAt',
+              'updatedAt',
+              'history'
+            ]
+          },
+          CreateOrderRequest: {
+            type: 'object',
+            properties: {
+              merchantId: { type: 'string', format: 'uuid' },
+              address: { type: 'string' },
+              currency: { type: 'string', minLength: 3, maxLength: 3 },
+              notes: { type: 'string' },
+              items: {
+                type: 'array',
+                items: { $ref: '#/components/schemas/OrderItem' }
+              }
+            },
+            required: ['merchantId', 'address', 'items']
+          },
+          AssignCourierRequest: {
+            type: 'object',
+            properties: {
+              courierId: { type: 'string', format: 'uuid' },
+              expectedVersion: { type: 'integer' }
+            },
+            required: ['courierId', 'expectedVersion']
+          },
+          UpdateStatusRequest: {
+            type: 'object',
+            properties: {
+              toStatus: {
+                type: 'string',
+                enum: ['PLACED', 'CONFIRMED', 'ASSIGNED', 'PICKED_UP', 'DELIVERED', 'CANCELED']
+              },
+              expectedVersion: { type: 'integer' }
+            },
+            required: ['toStatus', 'expectedVersion']
+          },
+          OrdersListResponse: {
+            type: 'object',
+            properties: {
+              data: {
+                type: 'array',
+                items: { $ref: '#/components/schemas/Order' }
+              },
+              cursor: { type: 'string', nullable: true }
+            },
+            required: ['data', 'cursor']
+          }
         }
       }
     },
-    apis: []
+    paths: {
+      '/orders': {
+        post: {
+          summary: 'Create order',
+          security: [{ bearerAuth: [] }],
+          tags: ['Orders'],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/CreateOrderRequest' }
+              }
+            }
+          },
+          responses: {
+            '201': {
+              description: 'Order created',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Order' }
+                }
+              }
+            }
+          }
+        },
+        get: {
+          summary: 'List orders by role scope',
+          security: [{ bearerAuth: [] }],
+          tags: ['Orders'],
+          parameters: [
+            {
+              name: 'status',
+              in: 'query',
+              schema: { type: 'string' },
+              description: 'Comma-separated statuses'
+            },
+            {
+              name: 'roleScope',
+              in: 'query',
+              schema: { type: 'string', enum: ['customer', 'merchant', 'courier', 'admin'] }
+            },
+            {
+              name: 'limit',
+              in: 'query',
+              schema: { type: 'integer', minimum: 1, maximum: 100 }
+            },
+            {
+              name: 'cursor',
+              in: 'query',
+              schema: { type: 'string', format: 'uuid' }
+            }
+          ],
+          responses: {
+            '200': {
+              description: 'Orders collection',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/OrdersListResponse' }
+                }
+              }
+            }
+          }
+        }
+      },
+      '/orders/{orderId}': {
+        get: {
+          summary: 'Retrieve order with history',
+          security: [{ bearerAuth: [] }],
+          tags: ['Orders'],
+          parameters: [
+            {
+              name: 'orderId',
+              in: 'path',
+              required: true,
+              schema: { type: 'string', format: 'uuid' }
+            }
+          ],
+          responses: {
+            '200': {
+              description: 'Order found',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Order' }
+                }
+              }
+            },
+            '404': {
+              description: 'Order not found'
+            }
+          }
+        }
+      },
+      '/orders/{orderId}/status': {
+        patch: {
+          summary: 'Update order status',
+          security: [{ bearerAuth: [] }],
+          tags: ['Orders'],
+          parameters: [
+            {
+              name: 'orderId',
+              in: 'path',
+              required: true,
+              schema: { type: 'string', format: 'uuid' }
+            }
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/UpdateStatusRequest' }
+              }
+            }
+          },
+          responses: {
+            '200': {
+              description: 'Status updated',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Order' }
+                }
+              }
+            },
+            '409': {
+              description: 'Version conflict'
+            }
+          }
+        }
+      },
+      '/orders/{orderId}/assign': {
+        post: {
+          summary: 'Assign courier to order',
+          security: [{ bearerAuth: [] }],
+          tags: ['Orders'],
+          parameters: [
+            {
+              name: 'orderId',
+              in: 'path',
+              required: true,
+              schema: { type: 'string', format: 'uuid' }
+            }
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/AssignCourierRequest' }
+              }
+            }
+          },
+          responses: {
+            '200': {
+              description: 'Courier assigned',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Order' }
+                }
+              }
+            },
+            '409': {
+              description: 'Order already assigned or version conflict'
+            }
+          }
+        }
+      }
+    }
   });

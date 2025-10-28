@@ -1,82 +1,45 @@
 import { NotificationChannel, NotificationStatus, Prisma, PrismaClient } from '@prisma/client';
-import type { Logger } from 'pino';
 
-import { createOutboxEvent } from '@apipedidos/shared';
-
-const EVENT_TYPE = 'notifications.notification.created';
-
-interface CreateNotificationInput {
-  recipient: string;
+export interface NotificationLogInput {
+  userId: string;
   channel: NotificationChannel;
-  subject?: string;
-  body: string;
+  template: string;
+  payload: Prisma.JsonValue;
+  status: NotificationStatus;
+  retryCount?: number;
+  error?: string | null;
 }
 
 export class NotificationService {
-  constructor(private readonly prisma: PrismaClient, private readonly logger: Logger) {}
+  constructor(private readonly prisma: PrismaClient) {}
 
-  async createNotification(input: CreateNotificationInput) {
-    return this.prisma.$transaction(async tx => {
-      const notification = await tx.notification.create({
+  async ensureDedup(eventId: string, userId: string): Promise<boolean> {
+    try {
+      await this.prisma.notificationDedup.create({
         data: {
-          recipient: input.recipient,
-          channel: input.channel,
-          subject: input.subject ?? null,
-          body: input.body,
-          status: NotificationStatus.PENDING
+          eventId,
+          userId
         }
       });
-
-      const outbox = createOutboxEvent(EVENT_TYPE, notification.id, {
-        notificationId: notification.id,
-        channel: notification.channel,
-        recipient: notification.recipient
-      });
-
-      await tx.outboxEvent.create({
-        data: {
-          id: outbox.id,
-          aggregateId: outbox.aggregateId,
-          eventType: outbox.eventType,
-          payload: outbox.payload,
-          status: outbox.status,
-          occurredAt: outbox.occurredAt,
-          processedAt: outbox.processedAt,
-          retries: outbox.retries
-        }
-      });
-
-      this.logger.info({ notificationId: notification.id }, 'Notification enqueued');
-      return notification;
-    }, {
-      isolationLevel: Prisma.TransactionIsolationLevel.Serializable
-    });
-  }
-
-  listNotifications(limit = 50) {
-    return this.prisma.notification.findMany({
-      orderBy: { createdAt: 'desc' },
-      take: limit
-    });
-  }
-
-  async markSent(notificationId: string) {
-    await this.prisma.notification.update({
-      where: { id: notificationId },
-      data: {
-        status: NotificationStatus.SENT,
-        sentAt: new Date(),
-        error: null
+      return true;
+    } catch (error) {
+      if ((error as { code?: string }).code === 'P2002') {
+        return false;
       }
-    });
+      throw error;
+    }
   }
 
-  async markFailed(notificationId: string, error: string) {
-    await this.prisma.notification.update({
-      where: { id: notificationId },
+  async log(input: NotificationLogInput) {
+    return this.prisma.notificationLog.create({
       data: {
-        status: NotificationStatus.FAILED,
-        error
+        userId: input.userId,
+        channel: input.channel,
+        template: input.template,
+        payload: input.payload,
+        status: input.status,
+        error: input.error ?? null,
+        retryCount: input.retryCount ?? 0
       }
     });
   }

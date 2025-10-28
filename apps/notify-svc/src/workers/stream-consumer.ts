@@ -1,0 +1,146 @@
+import type { Redis } from 'ioredis';
+import type { Logger } from 'pino';
+
+import { NotificationChannel } from '@prisma/client';
+
+import { env } from '../env';
+import { NotificationService } from '../modules/notifications/notification-service';
+import { PushQueue } from '../modules/notifications/push-queue';
+import { buildNotificationsForEvent, type StreamEvent } from '../modules/notifications/template-builder';
+import { NotifyGateway } from '../ws/notify-gateway';
+
+const STREAM_GROUP = `${env.SERVICE_NAME}:cg`;
+const CONSUMER_NAME = `${env.SERVICE_NAME}:consumer:${process.pid}`;
+
+interface RawEntry {
+  id: string;
+  values: Record<string, string>;
+}
+
+export class StreamConsumer {
+  private stopped = false;
+  private readonly streams = [env.ORDERS_STREAM, env.AUTH_STREAM];
+
+  constructor(
+    private readonly redis: Redis,
+    private readonly notificationService: NotificationService,
+    private readonly pushQueue: PushQueue,
+    private readonly gateway: NotifyGateway,
+    private readonly logger: Logger
+  ) {}
+
+  async start(): Promise<void> {
+    await Promise.all(
+      this.streams.map(stream =>
+        this.redis.xgroup('CREATE', stream, STREAM_GROUP, '0-0', 'MKSTREAM').catch(error => {
+          if (!String(error?.message ?? '').includes('BUSYGROUP')) {
+            throw error;
+          }
+        })
+      )
+    );
+
+    this.loop().catch(error => {
+      this.logger.error({ error }, 'Stream consumer loop failed');
+    });
+  }
+
+  stop(): void {
+    this.stopped = true;
+  }
+
+  private async loop(): Promise<void> {
+    while (!this.stopped) {
+      const result = await this.redis.xreadgroup(
+        'GROUP',
+        STREAM_GROUP,
+        CONSUMER_NAME,
+        'BLOCK',
+        5000,
+        'COUNT',
+        20,
+        'STREAMS',
+        ...this.streams,
+        ...this.streams.map(() => '>')
+      );
+
+      if (!result) {
+        continue;
+      }
+
+      for (const [stream, entries] of result as [string, [string, string[]][]][]) {
+        for (const entry of entries) {
+          const [id, keyValues] = entry;
+          const values = this.parseEntry(keyValues);
+
+          try {
+            await this.handleEvent(stream, { id, values });
+            await this.redis.xack(stream, STREAM_GROUP, id);
+          } catch (error) {
+            this.logger.error({ error, stream, entryId: id }, 'Failed processing stream event');
+          }
+        }
+      }
+    }
+  }
+
+  private parseEntry(keyValues: string[]): Record<string, string> {
+    const values: Record<string, string> = {};
+    for (let i = 0; i < keyValues.length; i += 2) {
+      const key = keyValues[i];
+      const value = keyValues[i + 1];
+      values[key] = value;
+    }
+    return values;
+  }
+
+  private async handleEvent(stream: string, entry: RawEntry): Promise<void> {
+    const type = entry.values.type ?? entry.values.eventType;
+    const payloadRaw = entry.values.payload;
+
+    if (!type || !payloadRaw) {
+      this.logger.warn({ entry }, 'Skipping malformed stream event');
+      return;
+    }
+
+    const payload = JSON.parse(payloadRaw);
+    const event: StreamEvent = {
+      id: entry.values.id ?? entry.id,
+      type,
+      payload,
+      createdAt: entry.values.createdAt
+    };
+
+    const jobs = buildNotificationsForEvent(event);
+
+    for (const job of jobs) {
+      const dedupKey = `${event.id}:${job.userId}`;
+      const shouldNotify = await this.notificationService.ensureDedup(event.id, job.userId);
+      if (!shouldNotify) {
+        this.logger.debug({ dedupKey }, 'Skipping duplicate notification');
+        continue;
+      }
+
+      await this.pushQueue.enqueue({
+        jobId: dedupKey,
+        userId: job.userId,
+        template: job.template,
+        payload: {
+          title: job.title,
+          body: job.body,
+          data: job.data
+        }
+      });
+
+      if (job.channel === NotificationChannel.push) {
+        this.gateway.emitToUser(job.userId, 'notifications.push', {
+          template: job.template,
+          title: job.title,
+          body: job.body,
+          data: job.data,
+          source: event.type
+        });
+      }
+    }
+  }
+}

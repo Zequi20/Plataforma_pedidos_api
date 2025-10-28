@@ -1,28 +1,30 @@
-import { PrismaClient, OrderStatus } from '@prisma/client';
+import { PrismaClient, OrderStatus, Prisma } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
-const seed = async () => {
+const seed = async (): Promise<void> => {
   await prisma.order.create({
     data: {
-      merchantId: 'merchant-1',
-      customerId: 'customer-1',
-      status: OrderStatus.PENDING,
-      totalAmount: 42.5,
+      customerId: 'customer-demo',
+      merchantId: 'merchant-demo',
+      courierId: null,
+      status: OrderStatus.PLACED,
+      items: [
+        {
+          sku: 'SKU-123',
+          name: 'Demo Item',
+          quantity: 2,
+          unitPrice: 19.95
+        }
+      ],
+      total: new Prisma.Decimal(39.9),
       currency: 'USD',
-      notes: 'Sample order',
-      items: {
-        create: [
-          {
-            name: 'Sample Item',
-            quantity: 1,
-            price: 42.5
-          }
-        ]
-      },
+      address: '123 Main St, Springfield',
+      notes: 'Seeded order',
       statusHistory: {
         create: {
-          status: OrderStatus.PENDING,
+          fromStatus: null,
+          toStatus: OrderStatus.PLACED,
           changedBy: 'system'
         }
       }
