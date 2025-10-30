@@ -2,7 +2,9 @@
   "extends": "./tsconfig.base.json",
   "include": [
     "apps/**/*.ts",
+    "apps/**/*.d.ts",
     "packages/**/*.ts",
+    "packages/**/*.d.ts",
     "scripts/**/*.ts"
   ]
 }
