@@ -1,4 +1,5 @@
-import { Prisma, PrismaClient, RoleName } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import type { PrismaClient, Role } from '@prisma/client';
 import type { Logger } from 'pino';
 
 import { AUTH_EVENT_TYPES, createOutboxEvent, HttpError } from '@apipedidos/shared';
@@ -6,6 +7,8 @@ import { AUTH_EVENT_TYPES, createOutboxEvent, HttpError } from '@apipedidos/shar
 import { mapUserProfile, type UserProfile } from '../users/user-service';
 import { UserRepository, type TransactionClient } from '../users/user-repository';
 import { RoleRepository } from './role-repository';
+import type { RoleName } from '@apipedidos/shared';
+
 
 interface RoleChangeResult {
   user: UserProfile;
@@ -25,7 +28,7 @@ export class RoleService {
     return client ?? this.prisma;
   }
 
-  async listRoles() {
+  async listRoles(): Promise<Role[]> {
     return this.roleRepository.list();
   }
 

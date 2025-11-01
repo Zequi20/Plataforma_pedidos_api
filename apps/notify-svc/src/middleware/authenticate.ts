@@ -16,7 +16,9 @@ const resolveRoles = (payload: { roles?: string[]; role?: string }): RoleName[] 
   return ['CUSTOMER'];
 };
 
-export const createAuthenticate = (authClient: AuthClient) => {
+type AuthenticateMiddleware = (req: Request, res: Response, next: NextFunction) => Promise<void>;
+
+export const createAuthenticate = (authClient: AuthClient): AuthenticateMiddleware => {
   return async (req: Request, _res: Response, next: NextFunction) => {
     const header = req.header('authorization');
     if (!header) {

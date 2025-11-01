@@ -1,7 +1,11 @@
-import type { ErrorRequestHandler } from 'express';
+import type { ErrorRequestHandler, Request } from 'express';
 import type { Logger } from 'pino';
 
 import { HttpError, problemFromUnknown } from './problem';
+
+type RequestContext = Request & {
+  requestId?: string;
+};
 
 export const createErrorHandler = (logger: Logger): ErrorRequestHandler => {
   return (err, req, res, next) => {
@@ -9,18 +13,21 @@ export const createErrorHandler = (logger: Logger): ErrorRequestHandler => {
       return next(err);
     }
 
-    const problem = problemFromUnknown(err, req);
+    const request = req as RequestContext;
+    const problem = problemFromUnknown(err as unknown, req);
     const log = logger.child({
-      requestId: (req as Record<string, unknown>).requestId,
+      requestId: request.requestId,
       problem
     });
 
+    const errorForLog = err as unknown;
+
     if (problem.status >= 500) {
-      log.error({ err }, 'Unhandled application error');
+      log.error({ err: errorForLog }, 'Unhandled application error');
     } else if (err instanceof HttpError) {
-      log.warn({ err }, 'Handled HTTP error');
+      log.warn({ err: errorForLog }, 'Handled HTTP error');
     } else {
-      log.warn({ err }, 'Handled error');
+      log.warn({ err: errorForLog }, 'Handled error');
     }
 
     res.status(problem.status);

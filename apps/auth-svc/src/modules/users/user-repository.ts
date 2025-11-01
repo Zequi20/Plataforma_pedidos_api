@@ -1,4 +1,5 @@
-import type { Prisma, PrismaClient, User } from '@prisma/client';
+import type { Prisma, PrismaClient, User, UserRole, Role } from '@prisma/client';
+
 
 export type TransactionClient = PrismaClient | Prisma.TransactionClient;
 
@@ -9,6 +10,19 @@ interface CreateUserData {
   isActive?: boolean;
 }
 
+export type UserWithRoles = Prisma.UserGetPayload<{
+  include: {
+    roles: {
+      include: {
+        role: true;
+      };
+      orderBy: {
+        assignedAt: 'asc';
+      };
+    };
+  };
+}>;
+
 export class UserRepository {
   constructor(private readonly prisma: PrismaClient) {}
 
@@ -16,7 +30,7 @@ export class UserRepository {
     return client ?? this.prisma;
   }
 
-  create(data: CreateUserData, client?: TransactionClient) {
+  create(data: CreateUserData, client?: TransactionClient): Promise<User> {
     const db = this.getClient(client);
     return db.user.create({
       data: {
@@ -28,17 +42,17 @@ export class UserRepository {
     });
   }
 
-  findByEmail(email: string, client?: TransactionClient) {
+  findByEmail(email: string, client?: TransactionClient): Promise<User | null> {
     const db = this.getClient(client);
     return db.user.findUnique({ where: { email: email.toLowerCase() } });
   }
 
-  findById(id: string, client?: TransactionClient) {
+  findById(id: string, client?: TransactionClient): Promise<User | null> {
     const db = this.getClient(client);
     return db.user.findUnique({ where: { id } });
   }
 
-  findWithRolesById(id: string, client?: TransactionClient) {
+  findWithRolesById(id: string, client?: TransactionClient): Promise<UserWithRoles | null> {
     const db = this.getClient(client);
 
     return db.user.findUnique({
@@ -54,7 +68,7 @@ export class UserRepository {
     });
   }
 
-  findWithRolesByEmail(email: string, client?: TransactionClient) {
+  findWithRolesByEmail(email: string, client?: TransactionClient): Promise<UserWithRoles | null> {
     const db = this.getClient(client);
 
     return db.user.findUnique({
@@ -70,7 +84,7 @@ export class UserRepository {
     });
   }
 
-  addRole(userId: string, roleId: string, assignedBy?: string, client?: TransactionClient) {
+  addRole(userId: string, roleId: string, assignedBy?: string, client?: TransactionClient): Promise<UserRole> {
     const db = this.getClient(client);
 
     return db.userRole.upsert({
@@ -89,7 +103,7 @@ export class UserRepository {
     });
   }
 
-  removeRole(userId: string, roleId: string, client?: TransactionClient) {
+  removeRole(userId: string, roleId: string, client?: TransactionClient): Promise<UserRole> {
     const db = this.getClient(client);
 
     return db.userRole.delete({
@@ -102,7 +116,10 @@ export class UserRepository {
     });
   }
 
-  listRoleIds(userId: string, client?: TransactionClient) {
+  listRoleIds(
+    userId: string,
+    client?: TransactionClient
+  ): Promise<Array<{ roleId: string; role: Role }>> {
     const db = this.getClient(client);
 
     return db.userRole.findMany({
@@ -115,7 +132,7 @@ export class UserRepository {
     });
   }
 
-  updatePassword(userId: string, passwordHash: string, client?: TransactionClient) {
+  updatePassword(userId: string, passwordHash: string, client?: TransactionClient): Promise<User> {
     const db = this.getClient(client);
 
     return db.user.update({
@@ -124,7 +141,7 @@ export class UserRepository {
     });
   }
 
-  deactivateUser(userId: string, client?: TransactionClient) {
+  deactivateUser(userId: string, client?: TransactionClient): Promise<User> {
     const db = this.getClient(client);
 
     return db.user.update({

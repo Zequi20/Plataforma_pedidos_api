@@ -2,7 +2,7 @@ import type { Request, Response } from 'express';
 import { RoleName } from '@prisma/client';
 import { z } from 'zod';
 
-import { RoleService } from './role-service';
+import type { RoleService } from './role-service';
 
 const assignSchema = z.object({
   userId: z.string().uuid(),
@@ -12,7 +12,7 @@ const assignSchema = z.object({
 export class RoleController {
   constructor(private readonly roleService: RoleService) {}
 
-  list = async (_req: Request, res: Response) => {
+  list = async (_req: Request, res: Response): Promise<void> => {
     const roles = await this.roleService.listRoles();
     res.status(200).json(
       roles.map(role => ({
@@ -24,7 +24,7 @@ export class RoleController {
     );
   };
 
-  assign = async (req: Request, res: Response) => {
+  assign = async (req: Request, res: Response): Promise<void> => {
     const body = assignSchema.parse(req.body);
     const actorId = req.user?.id;
     const result = await this.roleService.assignRole(body.userId, body.role, actorId);
@@ -40,7 +40,7 @@ export class RoleController {
     });
   };
 
-  remove = async (req: Request, res: Response) => {
+  remove = async (req: Request, res: Response): Promise<void> => {
     const body = assignSchema.parse(req.body);
     const actorId = req.user?.id;
     const result = await this.roleService.removeRole(body.userId, body.role, actorId);

@@ -43,7 +43,7 @@ export class RedisIdempotencyStore implements IdempotencyStore {
   }
 
   async acquireLock(key: string, ttlSeconds: number = this.ttlSeconds): Promise<boolean> {
-    const result = await this.redis.set(lockKey(key), '1', 'NX', 'EX', ttlSeconds);
+    const result = await this.redis.set(lockKey(key), '1', 'EX', ttlSeconds, 'NX');
     return result === 'OK';
   }
 

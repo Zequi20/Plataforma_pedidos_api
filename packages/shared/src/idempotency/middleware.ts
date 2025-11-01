@@ -1,5 +1,6 @@
-import type { NextFunction, Request, Response } from 'express';
+import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { Buffer } from 'node:buffer';
+import type { OutgoingHttpHeaders } from 'node:http';
 
 import { HttpError } from '../http/problem';
 import { IDEMPOTENCY_HEADER, IDEMPOTENCY_TTL_SECONDS, type IdempotencyStore } from './types';
@@ -47,7 +48,7 @@ const restoreBody = (body: string, isBase64Encoded?: boolean, contentType?: stri
   return body;
 };
 
-const normalizeHeaders = (headers: Record<string, number | string | string[]>): Record<string, string> => {
+const normalizeHeaders = (headers: OutgoingHttpHeaders): Record<string, string> => {
   return Object.entries(headers).reduce<Record<string, string>>((acc, [key, value]) => {
     if (value === undefined) {
       return acc;
@@ -63,8 +64,8 @@ const normalizeHeaders = (headers: Record<string, number | string | string[]>): 
   }, {});
 };
 
-export const createIdempotencyMiddleware = (store: IdempotencyStore) => {
-  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+export const createIdempotencyMiddleware = (store: IdempotencyStore): RequestHandler => {
+  const handler = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (!MUTATING_METHODS.has(req.method.toUpperCase())) {
       return next();
     }
@@ -122,61 +123,75 @@ export const createIdempotencyMiddleware = (store: IdempotencyStore) => {
 
     let serializedBody: NormalizedBody = { payload: '', isBase64Encoded: false };
     let shouldPersist = false;
-    const release = async () => {
+    const release = async (): Promise<void> => {
       await store.releaseLock(sanitizedKey);
     };
 
     const originalJson = res.json.bind(res);
     const originalSend = res.send.bind(res);
 
-    res.json = body => {
+    const patchedJson: typeof res.json = (body): ReturnType<typeof originalJson> => {
       serializedBody = normalizeBody(body);
       shouldPersist = true;
       return originalJson(body);
     };
 
-    res.send = body => {
+    const patchedSend: typeof res.send = (body): ReturnType<typeof originalSend> => {
       serializedBody = normalizeBody(body);
       shouldPersist = true;
       return originalSend(body);
     };
 
-    const cleanup = async () => {
-      res.off('finish', onFinish);
-      res.off('close', onClose);
+    res.json = patchedJson;
+    res.send = patchedSend;
+
+    const cleanup = async (): Promise<void> => {
+      res.json = originalJson;
+      res.send = originalSend;
+      res.removeListener('finish', finishListener);
+      res.removeListener('close', closeListener);
       await release();
     };
 
-    const onFinish = async () => {
-      try {
-        if (!shouldPersist || res.statusCode >= 500) {
-          return;
+    const finishListener = (): void => {
+      void (async () => {
+        try {
+          if (!shouldPersist || res.statusCode >= 500) {
+            return;
+          }
+
+          const rawHeaders = res.getHeaders();
+          const headers = normalizeHeaders(rawHeaders);
+          await store.set(
+            sanitizedKey,
+            {
+              statusCode: res.statusCode,
+              headers,
+              body: serializedBody.payload,
+              createdAt: new Date().toISOString(),
+              isBase64Encoded: serializedBody.isBase64Encoded
+            },
+            IDEMPOTENCY_TTL_SECONDS
+          );
+        } finally {
+          await cleanup();
         }
-
-        const headers = normalizeHeaders(res.getHeaders());
-        await store.set(
-          sanitizedKey,
-          {
-            statusCode: res.statusCode,
-            headers,
-            body: serializedBody.payload,
-            createdAt: new Date().toISOString(),
-            isBase64Encoded: serializedBody.isBase64Encoded
-          },
-          IDEMPOTENCY_TTL_SECONDS
-        );
-      } finally {
-        await cleanup();
-      }
+      })().catch(next);
     };
 
-    const onClose = async () => {
-      await cleanup();
+    const closeListener = (): void => {
+      void cleanup().catch(next);
     };
 
-    res.on('finish', onFinish);
-    res.on('close', onClose);
+    res.on('finish', finishListener);
+    res.on('close', closeListener);
 
     return next();
   };
+
+  const middleware: RequestHandler = (req, res, next): void => {
+    void handler(req, res, next).catch(next);
+  };
+
+  return middleware;
 };

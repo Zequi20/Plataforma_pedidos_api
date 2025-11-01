@@ -1,4 +1,4 @@
-import type { Express } from 'express';
+import type { Express, NextFunction, Request, RequestHandler, Response } from 'express';
 import { Router } from 'express';
 import type { PrismaClient } from '@prisma/client';
 import type { Redis } from 'ioredis';
@@ -21,7 +21,22 @@ interface AuthDependencies {
   redis: Redis;
 }
 
-export const registerAuthRoutes = (app: Express, deps: AuthDependencies) => {
+type AsyncLikeHandler = (req: Request, res: Response, next: NextFunction) => void | Promise<void>;
+
+const asRequestHandler = (handler: AsyncLikeHandler): RequestHandler => {
+  return (req, res, next) => {
+    try {
+      const maybePromise = handler(req, res, next);
+      if (maybePromise instanceof Promise) {
+        void maybePromise.catch(next);
+      }
+    } catch (error) {
+      next(error);
+    }
+  };
+};
+
+export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void => {
   const router = Router();
   const userService = new UserService(deps.prisma, deps.logger);
   const tokenService = new TokenService(deps.prisma, deps.logger);
@@ -38,48 +53,48 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies) => {
 
   const namespace = env.SERVICE_NAME;
 
-  const loginRateLimiter = createRateLimiter(deps.redis, {
+  const loginRateLimiter = asRequestHandler(createRateLimiter(deps.redis, {
     keyPrefix: `${namespace}:login`,
     limit: 10,
     windowMs: 5 * 60 * 1000
-  });
+  }));
 
-  const passwordResetLimiter = createRateLimiter(deps.redis, {
+  const passwordResetLimiter = asRequestHandler(createRateLimiter(deps.redis, {
     keyPrefix: `${namespace}:password_reset`,
     limit: 5,
     windowMs: 15 * 60 * 1000
-  });
+  }));
 
-  router.post('/auth/register', authController.register);
-  router.post('/auth/login', loginRateLimiter, authController.login);
-  router.post('/auth/refresh', authController.refresh);
-  router.post('/auth/logout', authController.logout);
-  router.post('/auth/password/reset/request', passwordResetLimiter, authController.requestPasswordReset);
-  router.post('/auth/password/reset/confirm', authController.confirmPasswordReset);
-  router.get('/auth/me', authenticate, authController.me);
+  router.post('/auth/register', asRequestHandler(authController.register));
+  router.post('/auth/login', loginRateLimiter, asRequestHandler(authController.login));
+  router.post('/auth/refresh', asRequestHandler(authController.refresh));
+  router.post('/auth/logout', asRequestHandler(authController.logout));
+  router.post('/auth/password/reset/request', passwordResetLimiter, asRequestHandler(authController.requestPasswordReset));
+  router.post('/auth/password/reset/confirm', asRequestHandler(authController.confirmPasswordReset));
+  router.get('/auth/me', authenticate, asRequestHandler(authController.me));
 
   router.post(
     '/roles/assign',
     authenticate,
     authorize('auth.users:manage'),
-    roleController.assign
+    asRequestHandler(roleController.assign)
   );
 
   router.get(
     '/roles',
     authenticate,
     authorize('auth.users:manage'),
-    roleController.list
+    asRequestHandler(roleController.list)
   );
 
   router.delete(
     '/roles/assign',
     authenticate,
     authorize('auth.users:manage'),
-    roleController.remove
+    asRequestHandler(roleController.remove)
   );
 
-  router.post('/introspect', authController.introspect);
+  router.post('/introspect', asRequestHandler(authController.introspect));
 
   app.use('/api/v1', router);
 };

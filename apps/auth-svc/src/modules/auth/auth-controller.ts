@@ -43,7 +43,7 @@ const isAuthenticatedUser = (value: unknown): value is AuthenticatedUser => {
 
 interface HttpRequest<TBody = unknown> {
   body: TBody;
-  ip: string;
+  ip?: string;
   get(name: string): string | undefined;
   user?: AuthenticatedUser;
 }
@@ -276,12 +276,12 @@ export class AuthController {
     res.status(200).json(toResponseUser(user));
   };
 
-  introspect = async (
+  introspect = (
     req: IntrospectionRequest,
     res: IntrospectionResponseType
-  ): Promise<void> => {
+  ): void => {
     const { token } = introspectSchema.parse(req.body);
-    const result = await this.tokenService.verifyAccessToken(token);
+    const result = this.tokenService.verifyAccessToken(token);
 
     if (!result.active || !result.payload) {
       res.status(200).json({ active: false });

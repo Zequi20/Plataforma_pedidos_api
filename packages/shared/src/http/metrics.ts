@@ -1,4 +1,4 @@
-import type { RequestHandler } from 'express';
+import type { Request, RequestHandler, Response } from 'express';
 import { collectDefaultMetrics, Counter, Histogram, Registry } from 'prom-client';
 
 export type MetricsLabels = Record<string, string | number>;
@@ -32,17 +32,52 @@ export const createHttpMetrics = (serviceName: string): MetricsFeature => {
     registers: [register]
   });
 
+  const extractRouteFromRequest = (req: Request): string | undefined => {
+    const candidate = (req as { route?: unknown }).route;
+
+    if (typeof candidate !== 'object' || candidate === null) {
+      return undefined;
+    }
+
+    const routeLike = candidate as { path?: unknown };
+    return typeof routeLike.path === 'string' ? routeLike.path : undefined;
+  };
+
+  const extractRouteFromLocals = (locals: unknown): string | undefined => {
+    if (typeof locals !== 'object' || locals === null) {
+      return undefined;
+    }
+
+    const container = locals as { metricsLabels?: unknown };
+    const metricsLabels = container.metricsLabels;
+
+    if (typeof metricsLabels !== 'object' || metricsLabels === null) {
+      return undefined;
+    }
+
+    const routeMatch = metricsLabels as { route?: unknown };
+    return typeof routeMatch.route === 'string' ? routeMatch.route : undefined;
+  };
+
+  interface CollectedLabels {
+    method: string;
+    route: string;
+    status_code: string;
+  }
+
   const middleware: RequestHandler = (req, res, next) => {
     const stopTimer = requestDuration.startTimer();
 
     res.on('finish', () => {
+      const localizedRoute = extractRouteFromLocals(res.locals);
+      const matchedRoute = extractRouteFromRequest(req);
       const route =
-        (res.locals.metricsLabels?.route as string | undefined) ??
-        req.route?.path ??
+        localizedRoute ??
+        matchedRoute ??
         req.path ??
         'unknown';
 
-      const labels = {
+      const labels: CollectedLabels = {
         method: req.method,
         route,
         status_code: res.statusCode.toString()
@@ -55,9 +90,22 @@ export const createHttpMetrics = (serviceName: string): MetricsFeature => {
     next();
   };
 
-  const endpoint: RequestHandler = async (_req, res) => {
+  const serveMetrics = async (_req: Request, res: Response): Promise<void> => {
     res.setHeader('Content-Type', register.contentType);
-    res.send(await register.metrics());
+    const metrics = await register.metrics();
+    res.send(metrics);
+  };
+
+  const endpoint: RequestHandler = (req, res, next) => {
+    void serveMetrics(req, res).catch(error => {
+      if (typeof next === 'function') {
+        next(error);
+        return;
+      }
+
+      // Re-throw so unhandled rejections surface during tests.
+      throw error;
+    });
   };
 
   return {

@@ -11,7 +11,9 @@ interface RateLimitOptions {
 
 const WINDOW_BUFFER_MS = 1000;
 
-export const createRateLimiter = (redis: Redis, options: RateLimitOptions) => {
+type RateLimiter = (req: Request, res: Response, next: NextFunction) => Promise<void>;
+
+export const createRateLimiter = (redis: Redis, options: RateLimitOptions): RateLimiter => {
   const windowMs = options.windowMs;
   const limit = options.limit;
   const prefix = options.keyPrefix;

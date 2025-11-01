@@ -1,4 +1,5 @@
-import { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import type { PrismaClient } from '@prisma/client';
 import type { Logger } from 'pino';
 
 import type { OutboxEvent } from '@apipedidos/shared';
@@ -9,11 +10,15 @@ interface OutboxDispatcherOptions {
   intervalMs: number;
 }
 
-export const startOutboxDispatcher = ({ prisma, logger, intervalMs }: OutboxDispatcherOptions) => {
+interface OutboxDispatcherHandle {
+  stop: () => void;
+}
+
+export const startOutboxDispatcher = ({ prisma, logger, intervalMs }: OutboxDispatcherOptions): OutboxDispatcherHandle => {
   let timer: NodeJS.Timeout | undefined;
   let stopped = false;
 
-  const tick = async () => {
+  const tick = async (): Promise<void> => {
     if (stopped) {
       return;
     }
@@ -85,14 +90,18 @@ export const startOutboxDispatcher = ({ prisma, logger, intervalMs }: OutboxDisp
       logger.error({ error }, 'Outbox dispatcher tick failed');
     } finally {
       if (!stopped) {
-        timer = setTimeout(tick, intervalMs);
+        timer = setTimeout(() => {
+          void tick();
+        }, intervalMs);
       }
     }
   };
 
-  timer = setTimeout(tick, intervalMs);
+  timer = setTimeout(() => {
+    void tick();
+  }, intervalMs);
 
-  const stop = () => {
+  const stop = (): void => {
     stopped = true;
     if (timer) {
       clearTimeout(timer);

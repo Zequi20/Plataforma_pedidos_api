@@ -3,6 +3,7 @@ import 'express-async-errors';
 import compression from 'compression';
 import cors from 'cors';
 import express from 'express';
+import type { Express } from 'express';
 import helmet from 'helmet';
 import swaggerUi from 'swagger-ui-express';
 
@@ -29,7 +30,7 @@ export interface AppDependencies {
   redis: Redis;
 }
 
-export const createApp = ({ logger, prisma, redis }: AppDependencies) => {
+export const createApp = ({ logger, prisma, redis }: AppDependencies): Express => {
   const app = express();
   const metrics = createHttpMetrics(env.SERVICE_NAME);
   const idempotencyStore = new NamespacedIdempotencyStore(redis);
@@ -49,7 +50,13 @@ export const createApp = ({ logger, prisma, redis }: AppDependencies) => {
   registerHealthRoutes(app, { logger, prisma, metrics });
   registerAuthRoutes(app, { logger, prisma, redis });
 
-  app.use('/docs', swaggerUi.serve, swaggerUi.setup(openApiDocument));
+  app.use(
+    '/docs',
+    swaggerUi.serve,
+    swaggerUi.setup(undefined, {
+      swaggerOptions: { url: '/openapi.json' }
+    })
+  );
   app.get('/openapi.json', (_req, res) => {
     res.json(openApiDocument);
   });

@@ -1,4 +1,6 @@
-import { Prisma, PrismaClient, RoleName } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import type { PrismaClient, RefreshToken } from '@prisma/client';
+import type { RoleName } from '@apipedidos/shared';
 import bcrypt from 'bcrypt';
 import { randomUUID } from 'crypto';
 import jwt from 'jsonwebtoken';
@@ -20,11 +22,18 @@ interface RefreshPayload extends jwt.JwtPayload {
   roles: RoleName[];
 }
 
-interface AccessPayload extends jwt.JwtPayload {
+interface AccessPayload {
   sub: string;
   roles: RoleName[];
   perms: Permission[];
   email?: string;
+  role?: RoleName;
+  iss?: string;
+  aud?: string | string[];
+  exp?: number;
+  nbf?: number;
+  iat?: number;
+  [claim: string]: unknown;
 }
 
 export interface TokenPair {
@@ -46,7 +55,7 @@ export class TokenService {
     };
 
     if (user.roles.length > 0) {
-      (payload as Record<string, unknown>).role = user.roles[0];
+      payload.role = user.roles[0];
     }
 
     return jwt.sign(payload, env.JWT_ACCESS_SECRET, {
@@ -62,7 +71,7 @@ export class TokenService {
     token: string,
     tokenId: string,
     ctx: TokenContext
-  ) {
+  ): Promise<RefreshToken> {
     const tokenHash = await bcrypt.hash(token, 12);
     const expiresAt = new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000);
 
@@ -233,7 +242,7 @@ export class TokenService {
     });
   }
 
-  async verifyAccessToken(token: string): Promise<{ active: boolean; payload?: AccessPayload }> {
+  verifyAccessToken(token: string): { active: boolean; payload?: AccessPayload } {
     try {
       const payload = jwt.verify(token, env.JWT_ACCESS_SECRET) as AccessPayload;
       return { active: true, payload };

@@ -1,4 +1,5 @@
-import { Prisma, PrismaClient, RoleName } from '@prisma/client';
+import { RoleName } from '@prisma/client';
+import type { Prisma, PrismaClient, } from '@prisma/client';
 import bcrypt from 'bcrypt';
 import type { Logger } from 'pino';
 import { PrismaClientKnownRequestError } from '@prisma/client/runtime/library';

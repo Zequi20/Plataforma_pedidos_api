@@ -9,14 +9,14 @@ export class RoleRepository {
     return client ?? this.prisma;
   }
 
-  list(client?: TransactionClient) {
+  list(client?: TransactionClient): Promise<Role[]> {
     const db = this.getClient(client);
     return db.role.findMany({
       orderBy: { name: 'asc' }
     });
   }
 
-  findByName(name: RoleName, client?: TransactionClient) {
+  findByName(name: RoleName, client?: TransactionClient): Promise<Role | null> {
     const db = this.getClient(client);
     return db.role.findUnique({ where: { name } });
   }

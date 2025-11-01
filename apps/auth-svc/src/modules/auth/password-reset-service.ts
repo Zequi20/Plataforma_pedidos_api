@@ -1,11 +1,11 @@
-import { PrismaClient } from '@prisma/client';
+import type { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcrypt';
 import { createHash, randomUUID } from 'crypto';
 import type { Logger } from 'pino';
 
 import { AUTH_EVENT_TYPES, createOutboxEvent, HttpError } from '@apipedidos/shared';
 
-import { TokenService } from './token-service';
+import type { TokenService } from './token-service';
 
 export class PasswordResetService {
   constructor(

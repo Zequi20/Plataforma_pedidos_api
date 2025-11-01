@@ -1,4 +1,4 @@
-import type { NextFunction, Request, Response } from 'express';
+import type { RequestHandler } from 'express';
 import jwt from 'jsonwebtoken';
 
 import { HttpError, type AuthenticatedUser, type Permission, type RoleName } from '@apipedidos/shared';
@@ -15,7 +15,7 @@ interface AccessPayload extends jwt.JwtPayload {
   courierId?: string;
 }
 
-export const authenticate = (req: Request, _res: Response, next: NextFunction) => {
+export const authenticate: RequestHandler = (req, _res, next) => {
   const header = req.header('authorization');
   if (!header) {
     throw new HttpError(401, {

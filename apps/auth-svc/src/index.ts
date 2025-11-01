@@ -8,7 +8,7 @@ import { startOutboxDispatcher } from './workers/outbox-dispatcher';
 
 const logger = createLogger({ serviceName: env.SERVICE_NAME });
 
-const bootstrap = async () => {
+const bootstrap =  (): void => {
   const prisma = getPrismaClient();
   const redis = getRedisClient();
   const app = createApp({ logger, prisma, redis });
@@ -23,26 +23,41 @@ const bootstrap = async () => {
     logger.info({ port: env.PORT }, 'Auth service listening');
   });
 
-  const shutdown = async () => {
+  const shutdown = async (): Promise<void> => {
     logger.info('Shutting down auth service');
 
-    server.close(async error => {
-      if (error) {
-        logger.error({ error }, 'Error closing HTTP server');
-      }
-
-      dispatcher.stop();
-      await prisma.$disconnect();
-      redis.disconnect();
-      process.exit(0);
+    await new Promise<void>(resolve => {
+      server.close(error => {
+        if (error) {
+          logger.error({ error }, 'Error closing HTTP server');
+        }
+        resolve();
+      });
     });
+
+    dispatcher.stop();
+
+    try {
+      await prisma.$disconnect();
+    } catch (disconnectError) {
+      logger.error({ error: disconnectError }, 'Error disconnecting Prisma client');
+    }
+
+    redis.disconnect();
+    process.exit(0);
   };
 
-  process.on('SIGINT', shutdown);
-  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', () => {
+    void shutdown();
+  });
+  process.on('SIGTERM', () => {
+    void shutdown();
+  });
 };
 
-bootstrap().catch(error => {
+try {
+  bootstrap();
+} catch (error) {
   logger.error({ error }, 'Failed to start auth service');
   process.exit(1);
-});
+}
