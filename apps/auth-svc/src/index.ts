@@ -1,5 +1,4 @@
 import { createLogger } from '@apipedidos/shared';
-
 import { env } from './env';
 import { getPrismaClient } from './infra/prisma';
 import { getRedisClient } from './infra/redis';
