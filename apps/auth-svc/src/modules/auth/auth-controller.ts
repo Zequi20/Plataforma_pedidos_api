@@ -151,13 +151,12 @@ const persistOutboxEvent = async (
 ): Promise<void> => {
   await tx.outboxEvent.create({
     data: {
-      id: event.id,
-      aggregateId: event.aggregateId,
+      aggregateId: String(event.aggregateId),
       type: event.type,
       payload: event.payload,
       status: event.status,
-      createdAt: event.createdAt,
-      processedAt: event.processedAt,
+      createdAt: new Date(event.createdAt),
+      processedAt: event.processedAt ? new Date(event.processedAt) : null,
       retries: event.retries,
       error: null
     }

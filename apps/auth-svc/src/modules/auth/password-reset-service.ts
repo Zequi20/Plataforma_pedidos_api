@@ -34,22 +34,25 @@ export class PasswordResetService {
         }
       });
 
-      const event = createOutboxEvent(AUTH_EVENT_TYPES.PASSWORD_RESET_REQUESTED, user.id, {
-        userId: user.id,
-        email: user.email,
-        resetToken: rawToken,
-        expiresAt: expiresAt.toISOString()
-      });
+      const event = createOutboxEvent(
+        AUTH_EVENT_TYPES.PASSWORD_RESET_REQUESTED,
+        String(user.id),
+        {
+          userId: user.id,
+          email: user.email,
+          resetToken: rawToken,
+          expiresAt: expiresAt.toISOString()
+        }
+      );
 
       await tx.outboxEvent.create({
         data: {
-          id: event.id,
-          aggregateId: event.aggregateId,
+          aggregateId: String(event.aggregateId),
           type: event.type,
           payload: event.payload,
           status: event.status,
-          createdAt: event.createdAt,
-          processedAt: event.processedAt,
+          createdAt: new Date(event.createdAt),
+          processedAt: event.processedAt ? new Date(event.processedAt) : null,
           retries: event.retries,
           error: null
         }
