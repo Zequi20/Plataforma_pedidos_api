@@ -29,7 +29,14 @@ const bootstrap = async (): Promise<void> => {
   const pushQueue = new PushQueue(redis, deviceService, notificationService, pushProvider, logger);
   pushQueue.start();
 
-  const app = createApp({ logger, prisma, authenticate, pushQueue });
+  const app = createApp({
+    logger,
+    prisma,
+    authenticate: (req, res, next) => {
+      void authenticate(req, res, next);
+    },
+    pushQueue
+  });
   const httpServer = createServer(app);
   gateway.initialize(httpServer);
 
