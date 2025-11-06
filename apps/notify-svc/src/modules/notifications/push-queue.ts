@@ -1,13 +1,16 @@
-import { Queue, QueueEvents, QueueScheduler, Worker, type JobsOptions, type Processor } from 'bullmq';
+import { Queue, QueueEvents, Worker, type JobsOptions, type Processor } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 
-import { NotificationChannel, NotificationStatus } from '@prisma/client';
-
 import { env } from '../../env';
-import { DeviceService } from '../devices/device-service';
-import { NotificationService } from './notification-service';
-import { PushProvider, type PushPayload } from './push-provider';
+import type { DeviceService } from '../devices/device-service';
+import {
+  NOTIFICATION_CHANNEL,
+  NOTIFICATION_STATUS,
+  type NotificationService,
+  type JsonObject
+} from './notification-service';
+import type { PushProvider, PushPayload } from './push-provider';
 
 export interface PushJobData {
   jobId: string;
@@ -19,7 +22,6 @@ export interface PushJobData {
 
 export class PushQueue {
   private readonly queue: Queue<PushJobData>;
-  private readonly scheduler: QueueScheduler;
   private readonly events: QueueEvents;
   private worker: Worker<PushJobData> | undefined;
 
@@ -32,7 +34,6 @@ export class PushQueue {
   ) {
     const connection = this.redis.duplicate({ maxRetriesPerRequest: null, enableOfflineQueue: false });
     this.queue = new Queue<PushJobData>(env.PUSH_QUEUE_NAME, { connection });
-    this.scheduler = new QueueScheduler(env.PUSH_QUEUE_NAME, { connection: this.redis.duplicate() });
     this.events = new QueueEvents(env.PUSH_QUEUE_NAME, { connection: this.redis.duplicate() });
     this.events.on('failed', ({ jobId, failedReason }) => {
       this.logger.error({ jobId, failedReason }, 'Push job failed');
@@ -61,14 +62,19 @@ export class PushQueue {
       const { userId, template, payload } = job.data;
 
       const tokens = await this.deviceService.findTokensByUser(userId);
+      const payloadForLog: JsonObject = {
+        title: payload.title,
+        body: payload.body,
+        ...(payload.data ? { data: payload.data } : {})
+      };
 
       if (tokens.length === 0) {
         await this.notificationService.log({
           userId,
           template,
-          channel: NotificationChannel.push,
-          payload,
-          status: NotificationStatus.FAILED,
+          channel: NOTIFICATION_CHANNEL.push,
+          payload: payloadForLog,
+          status: NOTIFICATION_STATUS.FAILED,
           retryCount: job.attemptsMade,
           error: 'No device tokens registered'
         });
@@ -87,9 +93,12 @@ export class PushQueue {
       await this.notificationService.log({
         userId,
         template,
-        channel: NotificationChannel.push,
-        payload,
-        status: result.failureCount > 0 && result.successCount === 0 ? NotificationStatus.FAILED : NotificationStatus.SENT,
+        channel: NOTIFICATION_CHANNEL.push,
+        payload: payloadForLog,
+        status:
+          result.failureCount > 0 && result.successCount === 0
+            ? NOTIFICATION_STATUS.FAILED
+            : NOTIFICATION_STATUS.SENT,
         retryCount: job.attemptsMade,
         error: errorMessage
       });
@@ -110,7 +119,6 @@ export class PushQueue {
   async shutdown(): Promise<void> {
     await this.worker?.close();
     await this.queue.close();
-    await this.scheduler.close();
     await this.events.close();
   }
 }

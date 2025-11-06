@@ -1,4 +1,4 @@
-import { NotificationChannel } from '@prisma/client';
+import { NOTIFICATION_CHANNEL, type NotificationChannel } from './notification-service';
 
 export interface StreamEvent<TPayload = unknown> {
   id: string;
@@ -85,7 +85,7 @@ const buildAuthNotifications = (event: StreamEvent): NotificationJob[] => {
       {
         userId: payload.userId,
         template: 'auth.password_reset',
-        channel: NotificationChannel.push,
+        channel: NOTIFICATION_CHANNEL.push,
         title: 'Restablecer contraseña',
         body: 'Solicitaste un enlace para restablecer tu contraseña. Úsalo antes de que expire.',
         data: {
@@ -108,7 +108,7 @@ const buildOrderCreated = ({ payload }: StreamEvent<OrderCreatedPayload>): Notif
     {
       userId: payload.merchantId,
       template: 'order.created.merchant',
-      channel: NotificationChannel.push,
+      channel: NOTIFICATION_CHANNEL.push,
       title,
       body: bodyMerchant,
       data: {
@@ -119,7 +119,7 @@ const buildOrderCreated = ({ payload }: StreamEvent<OrderCreatedPayload>): Notif
     {
       userId: payload.customerId,
       template: 'order.created.customer',
-      channel: NotificationChannel.push,
+      channel: NOTIFICATION_CHANNEL.push,
       title: 'Pedido recibido',
       body: bodyCustomer,
       data: {
@@ -136,7 +136,7 @@ const buildOrderAssigned = ({ payload }: StreamEvent<OrderAssignedPayload>): Not
   jobs.push({
     userId: payload.courierId,
     template: 'order.assigned.courier',
-    channel: NotificationChannel.push,
+    channel: NOTIFICATION_CHANNEL.push,
     title: 'Nuevo pedido asignado',
     body: 'Se te asignó un pedido. Confirma la recogida cuando estés listo.',
     data: {
@@ -148,7 +148,7 @@ const buildOrderAssigned = ({ payload }: StreamEvent<OrderAssignedPayload>): Not
     jobs.push({
       userId: payload.customerId,
       template: 'order.assigned.customer',
-      channel: NotificationChannel.push,
+      channel: NOTIFICATION_CHANNEL.push,
       title: 'Pedido en camino',
       body: 'Tu pedido fue asignado a un repartidor. Te avisaremos cuando se recoja.',
       data: {
@@ -162,7 +162,7 @@ const buildOrderAssigned = ({ payload }: StreamEvent<OrderAssignedPayload>): Not
     jobs.push({
       userId: payload.merchantId,
       template: 'order.assigned.merchant',
-      channel: NotificationChannel.push,
+      channel: NOTIFICATION_CHANNEL.push,
       title: 'Pedido asignado',
       body: 'El pedido fue asignado a un repartidor.',
       data: {
@@ -186,7 +186,7 @@ const buildOrderStatusChanged = ({ payload }: StreamEvent<OrderStatusChangedPayl
   return targets.map(userId => ({
     userId,
     template: 'order.status_changed',
-    channel: NotificationChannel.push,
+    channel: NOTIFICATION_CHANNEL.push,
     title,
     body,
     data: {

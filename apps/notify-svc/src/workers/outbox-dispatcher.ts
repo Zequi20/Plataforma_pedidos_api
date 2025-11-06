@@ -1,9 +1,7 @@
-import { NotificationStatus, Prisma, PrismaClient } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 import type { Logger } from 'pino';
 
-import type { OutboxEvent } from '@apipedidos/shared';
-
-import { NotificationService } from '../modules/notifications/notification-service';
+import type { OutboxEvent, OutboxStatus } from '@apipedidos/shared';
 
 interface OutboxDispatcherOptions {
   prisma: PrismaClient;
@@ -11,14 +9,33 @@ interface OutboxDispatcherOptions {
   intervalMs: number;
 }
 
-const EVENT_TYPE = 'notifications.notification.created';
+interface OutboxDispatcherHandle {
+  stop: () => void;
+}
 
-export const startOutboxDispatcher = ({ prisma, logger, intervalMs }: OutboxDispatcherOptions) => {
-  const notificationService = new NotificationService(prisma, logger);
+type DbOutboxEvent = Awaited<ReturnType<PrismaClient['outboxEvent']['findMany']>>[number];
+
+const toOutboxEvent = (event: DbOutboxEvent): OutboxEvent<Prisma.JsonValue> => ({
+  id: event.id.toString(),
+  aggregateId: event.aggregateId,
+  type: event.type,
+  eventType: event.type,
+  payload: event.payload,
+  createdAt: event.createdAt.toISOString(),
+  processedAt: event.processedAt ? event.processedAt.toISOString() : null,
+  status: event.status as OutboxStatus,
+  retries: event.retries
+});
+
+export const startOutboxDispatcher = ({
+  prisma,
+  logger,
+  intervalMs
+}: OutboxDispatcherOptions): OutboxDispatcherHandle => {
   let timer: NodeJS.Timeout | undefined;
   let stopped = false;
 
-  const tick = async () => {
+  const tick = async (): Promise<void> => {
     if (stopped) {
       return;
     }
@@ -27,12 +44,12 @@ export const startOutboxDispatcher = ({ prisma, logger, intervalMs }: OutboxDisp
       const events = await prisma.$transaction(async tx => {
         const pending = await tx.outboxEvent.findMany({
           where: { status: 'PENDING' },
-          orderBy: { occurredAt: 'asc' },
+          orderBy: { createdAt: 'asc' },
           take: 10
         });
 
         if (pending.length === 0) {
-          return [] as OutboxEvent[];
+          return [] as OutboxEvent<Prisma.JsonValue>[];
         }
 
         const ids = pending.map(event => event.id);
@@ -47,7 +64,7 @@ export const startOutboxDispatcher = ({ prisma, logger, intervalMs }: OutboxDisp
         });
 
         if (claimed.count === 0) {
-          return [] as OutboxEvent[];
+          return [] as OutboxEvent<Prisma.JsonValue>[];
         }
 
         const locked = await tx.outboxEvent.findMany({
@@ -57,38 +74,17 @@ export const startOutboxDispatcher = ({ prisma, logger, intervalMs }: OutboxDisp
           }
         });
 
-        return locked as unknown as OutboxEvent[];
+        return locked.map(toOutboxEvent);
       }, {
         isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead
       });
 
       for (const event of events) {
         try {
-          if (event.eventType === EVENT_TYPE) {
-            const notification = await prisma.notification.findUnique({
-              where: { id: event.aggregateId }
-            });
-
-            if (!notification) {
-              logger.warn({ eventId: event.id }, 'Notification not found for outbox event');
-              await prisma.outboxEvent.update({
-                where: { id: event.id },
-                data: {
-                  status: 'PROCESSED',
-                  processedAt: new Date(),
-                  error: null
-                }
-              });
-              continue;
-            }
-
-            logger.info({ notificationId: notification.id }, 'Dispatching notification');
-            // Simulate sending notification
-            await notificationService.markSent(notification.id);
-          }
+          logger.info({ event }, 'Dispatching notification outbox event');
 
           await prisma.outboxEvent.update({
-            where: { id: event.id },
+            where: { id: Number(event.id) },
             data: {
               status: 'PROCESSED',
               processedAt: new Date(),
@@ -97,14 +93,8 @@ export const startOutboxDispatcher = ({ prisma, logger, intervalMs }: OutboxDisp
           });
         } catch (error) {
           logger.error({ error, eventId: event.id }, 'Failed to process notification outbox event');
-          if (event.eventType === EVENT_TYPE) {
-            await notificationService.markFailed(
-              event.aggregateId,
-              error instanceof Error ? error.message : 'Unknown error'
-            );
-          }
           await prisma.outboxEvent.update({
-            where: { id: event.id },
+            where: { id: Number(event.id) },
             data: {
               status: 'FAILED',
               retries: { increment: 1 },
@@ -117,14 +107,18 @@ export const startOutboxDispatcher = ({ prisma, logger, intervalMs }: OutboxDisp
       logger.error({ error }, 'Notification outbox dispatcher tick failed');
     } finally {
       if (!stopped) {
-        timer = setTimeout(tick, intervalMs);
+        timer = setTimeout(() => {
+          void tick();
+        }, intervalMs);
       }
     }
   };
 
-  timer = setTimeout(tick, intervalMs);
+  timer = setTimeout(() => {
+    void tick();
+  }, intervalMs);
 
-  const stop = () => {
+  const stop = (): void => {
     stopped = true;
     if (timer) {
       clearTimeout(timer);

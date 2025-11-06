@@ -26,12 +26,12 @@ export class NotifyGateway {
 
       socket.on('notifications.join', ({ userId }: { userId?: string }) => {
         if (!userId) return;
-        socket.join(this.room(userId));
+        void socket.join(this.room(userId));
       });
 
       socket.on('notifications.leave', ({ userId }: { userId?: string }) => {
         if (!userId) return;
-        socket.leave(this.room(userId));
+        void socket.leave(this.room(userId));
       });
 
       socket.on('disconnect', reason => {

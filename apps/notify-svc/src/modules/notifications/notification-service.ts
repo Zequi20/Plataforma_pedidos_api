@@ -1,21 +1,97 @@
-import { NotificationChannel, NotificationStatus, Prisma, PrismaClient } from '@prisma/client';
+import type { PrismaClient } from '@prisma/client';
+
+export const NOTIFICATION_CHANNEL = {
+  push: 'push',
+  ws: 'ws'
+} as const;
+
+export type NotificationChannel = (typeof NOTIFICATION_CHANNEL)[keyof typeof NOTIFICATION_CHANNEL];
+
+export const NOTIFICATION_STATUS = {
+  SENT: 'SENT',
+  FAILED: 'FAILED'
+} as const;
+
+export type NotificationStatus = (typeof NOTIFICATION_STATUS)[keyof typeof NOTIFICATION_STATUS];
+
+export type JsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | JsonObject
+  | JsonArray;
+
+export interface JsonObject {
+  [key: string]: JsonValue;
+}
+
+type JsonArray = JsonValue[];
 
 export interface NotificationLogInput {
   userId: string;
   channel: NotificationChannel;
   template: string;
-  payload: Prisma.JsonValue;
+  payload: JsonValue;
   status: NotificationStatus;
   retryCount?: number;
   error?: string | null;
 }
 
+interface NotificationDedup {
+  eventId: string;
+  userId: string;
+  createdAt: Date;
+}
+
+interface NotificationLog {
+  id: number;
+  userId: string;
+  channel: NotificationChannel;
+  template: string;
+  payload: JsonValue;
+  status: NotificationStatus;
+  error: string | null;
+  retryCount: number;
+  createdAt: Date;
+}
+
+interface NotificationDedupDelegate {
+  create(args: { data: { eventId: string; userId: string } }): Promise<NotificationDedup>;
+}
+
+interface NotificationLogDelegate {
+  create(args: {
+    data: {
+      userId: string;
+      channel: NotificationChannel;
+      template: string;
+      payload: JsonValue;
+      status: NotificationStatus;
+      error: string | null;
+      retryCount: number;
+    };
+  }): Promise<NotificationLog>;
+}
+
+interface NotificationPrismaClient {
+  notificationDedup: NotificationDedupDelegate;
+  notificationLog: NotificationLogDelegate;
+}
+
 export class NotificationService {
-  constructor(private readonly prisma: PrismaClient) {}
+  private readonly notificationDedup: NotificationDedupDelegate;
+  private readonly notificationLog: NotificationLogDelegate;
+
+  constructor(private readonly prisma: PrismaClient) {
+    const client = prisma as unknown as NotificationPrismaClient;
+    this.notificationDedup = client.notificationDedup;
+    this.notificationLog = client.notificationLog;
+  }
 
   async ensureDedup(eventId: string, userId: string): Promise<boolean> {
     try {
-      await this.prisma.notificationDedup.create({
+      await this.notificationDedup.create({
         data: {
           eventId,
           userId
@@ -30,8 +106,8 @@ export class NotificationService {
     }
   }
 
-  async log(input: NotificationLogInput) {
-    return this.prisma.notificationLog.create({
+  log(input: NotificationLogInput): Promise<NotificationLog> {
+    return this.notificationLog.create({
       data: {
         userId: input.userId,
         channel: input.channel,

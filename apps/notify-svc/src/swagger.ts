@@ -1,63 +1,62 @@
 import swaggerJsdoc from 'swagger-jsdoc';
+import type { OpenAPIV3_1 } from 'openapi-types';
 
 import { env } from './env';
 
-export const buildOpenApiSpecification = () =>
-  swaggerJsdoc({
-    definition: {
-      openapi: '3.1.0',
-      info: {
-        title: 'Notify Service API',
-        version: '1.0.0',
-        description: 'Push notifications and realtime delivery for ApiPedidos'
-      },
-      servers: [
-        {
-          url: `http://localhost:${env.PORT}/api/v1`,
-          description: 'Local development'
+export const buildOpenApiSpecification = (): OpenAPIV3_1.Document => {
+  const definition: OpenAPIV3_1.Document = {
+    openapi: '3.1.0',
+    info: {
+      title: 'Notify Service API',
+      version: '1.0.0',
+      description: 'Push notifications and realtime delivery for ApiPedidos'
+    },
+    servers: [
+      {
+        url: `http://localhost:${env.PORT}/api/v1`,
+        description: 'Local development'
+      }
+    ],
+    components: {
+      securitySchemes: {
+        bearerAuth: {
+          type: 'http',
+          scheme: 'bearer',
+          bearerFormat: 'JWT'
         }
-      ],
-      components: {
-        securitySchemes: {
-          bearerAuth: {
-            type: 'http',
-            scheme: 'bearer',
-            bearerFormat: 'JWT'
-          }
-        },
-        schemas: {
-          DeviceRegisterRequest: {
-            type: 'object',
-            properties: {
-              fcmToken: { type: 'string' },
-              platform: {
-                type: 'string',
-                enum: ['android', 'ios', 'web']
-              }
-            },
-            required: ['fcmToken', 'platform']
-          },
-          DeviceRegisterResponse: {
-            type: 'object',
-            properties: {
-              id: { type: 'string', format: 'uuid' },
-              platform: { type: 'string' },
-              lastSeenAt: { type: 'string', format: 'date-time' }
+      },
+      schemas: {
+        DeviceRegisterRequest: {
+          type: 'object',
+          properties: {
+            fcmToken: { type: 'string' },
+            platform: {
+              type: 'string',
+              enum: ['android', 'ios', 'web']
             }
           },
-          NotificationTestRequest: {
-            type: 'object',
-            properties: {
-              userId: { type: 'string' },
-              title: { type: 'string' },
-              body: { type: 'string' },
-              data: {
-                type: 'object',
-                additionalProperties: { type: 'string' }
-              }
-            },
-            required: ['userId', 'title', 'body']
+          required: ['fcmToken', 'platform']
+        },
+        DeviceRegisterResponse: {
+          type: 'object',
+          properties: {
+            id: { type: 'string', format: 'uuid' },
+            platform: { type: 'string' },
+            lastSeenAt: { type: 'string', format: 'date-time' }
           }
+        },
+        NotificationTestRequest: {
+          type: 'object',
+          properties: {
+            userId: { type: 'string' },
+            title: { type: 'string' },
+            body: { type: 'string' },
+            data: {
+              type: 'object',
+              additionalProperties: { type: 'string' }
+            }
+          },
+          required: ['userId', 'title', 'body']
         }
       }
     },
@@ -138,4 +137,7 @@ export const buildOpenApiSpecification = () =>
         }
       }
     }
-  });
+  };
+
+  return swaggerJsdoc({ definition }) as OpenAPIV3_1.Document;
+};

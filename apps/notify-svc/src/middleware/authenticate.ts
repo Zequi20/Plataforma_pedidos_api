@@ -1,6 +1,12 @@
 import type { NextFunction, Request, Response } from 'express';
 
-import { HttpError, type AuthenticatedUser, type RoleName } from '@apipedidos/shared';
+import {
+  HttpError,
+  type AuthenticatedUser,
+  type Permission,
+  type RoleName,
+  listPermissionsForRoles
+} from '@apipedidos/shared';
 
 import type { AuthClient } from '../modules/auth/auth-client';
 
@@ -16,6 +22,20 @@ const resolveRoles = (payload: { roles?: string[]; role?: string }): RoleName[] 
   return ['CUSTOMER'];
 };
 
+const ALL_ROLES: RoleName[] = ['ADMIN', 'MERCHANT', 'COURIER', 'CUSTOMER'];
+const KNOWN_PERMISSIONS = new Set<Permission>(listPermissionsForRoles(ALL_ROLES));
+
+const resolvePermissions = (perms?: string[]): Permission[] => {
+  if (!perms) {
+    return [];
+  }
+
+  return perms.filter((permission): permission is Permission =>
+    KNOWN_PERMISSIONS.has(permission as Permission)
+  );
+};
+
+type RequestWithUser = Request & { user?: AuthenticatedUser };
 type AuthenticateMiddleware = (req: Request, res: Response, next: NextFunction) => Promise<void>;
 
 export const createAuthenticate = (authClient: AuthClient): AuthenticateMiddleware => {
@@ -47,11 +67,13 @@ export const createAuthenticate = (authClient: AuthClient): AuthenticateMiddlewa
     const roles = resolveRoles(result);
     const primaryRole = roles[0] ?? 'CUSTOMER';
 
-    req.user = {
+    const request = req as RequestWithUser;
+
+    request.user = {
       id: result.sub,
       role: primaryRole,
       roles,
-      permissions: result.perms ?? [],
+      permissions: resolvePermissions(result.perms),
       email: result.email,
       merchantId: result.merchantId,
       courierId: result.courierId

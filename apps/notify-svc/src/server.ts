@@ -9,7 +9,8 @@ import swaggerUi from 'swagger-ui-express';
 import { createErrorHandler, createHttpMetrics, createRequestLogger, requestIdMiddleware } from '@apipedidos/shared';
 import type { PrismaClient } from '@prisma/client';
 import type { Logger } from 'pino';
-import type { RequestHandler } from 'express';
+import type { Express, RequestHandler } from 'express';
+import type { OpenAPIV3_1 } from 'openapi-types';
 
 import { env } from './env';
 import { registerNotificationRoutes } from './routes/notifications';
@@ -25,7 +26,7 @@ export interface AppDependencies {
   pushQueue: PushQueue;
 }
 
-export const createApp = ({ logger, prisma, authenticate, pushQueue }: AppDependencies) => {
+export const createApp = ({ logger, prisma, authenticate, pushQueue }: AppDependencies): Express => {
   const app = express();
   const metrics = createHttpMetrics(env.SERVICE_NAME);
 
@@ -39,7 +40,7 @@ export const createApp = ({ logger, prisma, authenticate, pushQueue }: AppDepend
   app.use(createRequestLogger(logger));
   app.use(metrics.middleware);
 
-  const document = buildOpenApiSpecification();
+  const document: OpenAPIV3_1.Document = buildOpenApiSpecification();
   registerHealthRoutes(app, { logger, prisma, metrics });
   registerDeviceRoutes(app, { logger, prisma, authenticate });
   registerNotificationRoutes(app, { logger, prisma, authenticate, pushQueue });
@@ -48,7 +49,11 @@ export const createApp = ({ logger, prisma, authenticate, pushQueue }: AppDepend
     res.status(200).json({ status: 'ok' });
   });
 
-  app.use('/docs', swaggerUi.serve, swaggerUi.setup(document));
+  app.use(
+    '/docs',
+    swaggerUi.serve,
+    swaggerUi.setup(document as unknown as Parameters<typeof swaggerUi.setup>[0])
+  );
   app.get('/openapi.json', (_req, res) => res.json(document));
 
   app.use(createErrorHandler(logger));

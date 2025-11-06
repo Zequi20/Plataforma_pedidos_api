@@ -1,14 +1,18 @@
-import type { Express } from 'express';
+import type {
+  Express,
+  NextFunction,
+  Request,
+  RequestHandler,
+  Response
+} from 'express';
 import { Router } from 'express';
-import { DevicePlatform, PrismaClient } from '@prisma/client';
+import type { PrismaClient } from '@prisma/client';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 
-import { HttpError, type AuthenticatedUser } from '@apipedidos/shared';
+import { HttpError } from '@apipedidos/shared';
 
-import type { RequestHandler } from 'express';
-
-import { DeviceService } from '../modules/devices/device-service';
+import { DeviceService, DEVICE_PLATFORM } from '../modules/devices/device-service';
 
 interface DeviceRoutesDependencies {
   logger: Logger;
@@ -18,15 +22,25 @@ interface DeviceRoutesDependencies {
 
 const registerSchema = z.object({
   fcmToken: z.string().min(10),
-  platform: z.nativeEnum(DevicePlatform)
+  platform: z.nativeEnum(DEVICE_PLATFORM)
 });
 
-export const registerDeviceRoutes = (app: Express, deps: DeviceRoutesDependencies) => {
+type AsyncRouteHandler = (req: Request, res: Response) => Promise<void>;
+
+const asyncHandler = (handler: AsyncRouteHandler): RequestHandler => (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  void handler(req, res).catch(next);
+};
+
+export const registerDeviceRoutes = (app: Express, deps: DeviceRoutesDependencies): void => {
   const router = Router();
   const deviceService = new DeviceService(deps.prisma);
 
-  router.post('/devices/register', deps.authenticate, async (req, res) => {
-    const actor = req.user as AuthenticatedUser | undefined;
+  const handleRegister: AsyncRouteHandler = async (req, res) => {
+    const actor = req.user;
     if (!actor) {
       throw new HttpError(401, {
         title: 'Unauthorized',
@@ -46,9 +60,9 @@ export const registerDeviceRoutes = (app: Express, deps: DeviceRoutesDependencie
       platform: device.platform,
       lastSeenAt: device.lastSeenAt
     });
-  });
+  };
 
-  router.delete('/devices/:token', deps.authenticate, async (req, res) => {
+  const handleUnregister: AsyncRouteHandler = async (req, res) => {
     const { token } = req.params;
     if (!token) {
       throw new HttpError(400, {
@@ -59,7 +73,10 @@ export const registerDeviceRoutes = (app: Express, deps: DeviceRoutesDependencie
 
     await deviceService.unregisterDevice(token);
     res.status(204).send();
-  });
+  };
+
+  router.post('/devices/register', deps.authenticate, asyncHandler(handleRegister));
+  router.delete('/devices/:token', deps.authenticate, asyncHandler(handleUnregister));
 
   app.use('/api/v1', router);
 };

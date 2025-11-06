@@ -1,4 +1,10 @@
-import type { Express, RequestHandler } from 'express';
+import type {
+  Express,
+  NextFunction,
+  Request,
+  RequestHandler,
+  Response
+} from 'express';
 import { Router } from 'express';
 import type { PrismaClient } from '@prisma/client';
 import type { Logger } from 'pino';
@@ -21,14 +27,27 @@ interface NotificationRoutesDependencies {
   pushQueue: PushQueue;
 }
 
-export const registerNotificationRoutes = (app: Express, deps: NotificationRoutesDependencies) => {
+type AsyncRouteHandler = (req: Request, res: Response) => Promise<void>;
+
+const asyncHandler = (handler: AsyncRouteHandler): RequestHandler => (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  void handler(req, res).catch(next);
+};
+
+export const registerNotificationRoutes = (
+  app: Express,
+  deps: NotificationRoutesDependencies
+): void => {
   const router = Router();
 
   router.post(
     '/notify/test',
     deps.authenticate,
     authorize('notifications:send'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       const body = testNotificationSchema.parse(req.body);
 
       await deps.pushQueue.enqueue({
@@ -43,7 +62,7 @@ export const registerNotificationRoutes = (app: Express, deps: NotificationRoute
       });
 
       res.status(202).json({ status: 'queued' });
-    }
+    })
   );
 
   app.use('/api/v1', router);

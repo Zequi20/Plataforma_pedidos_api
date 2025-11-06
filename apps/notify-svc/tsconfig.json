@@ -9,7 +9,8 @@
     "noEmit": false,
     "baseUrl": ".",
     "paths": {
-      "dotenv-safe": ["./src/types/dotenv-safe"]
+      "dotenv-safe": ["./src/types/dotenv-safe"],
+      "swagger-jsdoc": ["./src/types/swagger-jsdoc"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.d.ts", "scripts/**/*.ts", "prisma/**/*.ts", "tests/**/*.ts"],

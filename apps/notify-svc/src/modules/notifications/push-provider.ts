@@ -1,7 +1,5 @@
 import admin from 'firebase-admin';
 
-import type { DeviceToken } from '@prisma/client';
-
 import { env } from '../../env';
 
 let firebaseApp: admin.app.App | undefined;
@@ -33,10 +31,14 @@ export interface PushResult {
   rawResponse: unknown;
 }
 
+export interface PushTarget {
+  fcmToken: string;
+}
+
 export class PushProvider {
   private readonly messaging = getFirebaseApp().messaging();
 
-  async sendToDevices(tokens: DeviceToken[], payload: PushPayload): Promise<PushResult> {
+  async sendToDevices(tokens: PushTarget[], payload: PushPayload): Promise<PushResult> {
     if (tokens.length === 0) {
       return {
         successCount: 0,
