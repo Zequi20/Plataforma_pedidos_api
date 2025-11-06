@@ -17,7 +17,7 @@ import { StreamConsumer } from './workers/stream-consumer';
 
 const logger = createLogger({ serviceName: env.SERVICE_NAME });
 
-const bootstrap = async () => {
+const bootstrap = async (): Promise<void> => {
   const prisma = getPrismaClient();
   const redis = getRedisClient();
   const gateway = new NotifyGateway(logger);
@@ -40,27 +40,44 @@ const bootstrap = async () => {
     logger.info({ port: env.PORT }, 'Notify service listening');
   });
 
-  const shutdown = async () => {
+  const shutdown = async (): Promise<void> => {
     logger.info('Shutting down notify service');
     consumer.stop();
-    await pushQueue.shutdown().catch(error => {
+    try {
+      await pushQueue.shutdown();
+    } catch (error: unknown) {
       logger.error({ error }, 'Failed to shutdown push queue');
+    }
+
+    const closeError = await new Promise<Error | undefined>(resolve => {
+      server.close((error?: Error) => {
+        resolve(error);
+      });
     });
-    server.close(async error => {
-      if (error) {
-        logger.error({ error }, 'Error closing HTTP server');
-      }
+
+    if (closeError) {
+      logger.error({ error: closeError }, 'Error closing HTTP server');
+    }
+
+    try {
       await prisma.$disconnect();
-      redis.disconnect();
-      process.exit(0);
-    });
+    } catch (error: unknown) {
+      logger.error({ error }, 'Error disconnecting Prisma');
+    }
+
+    redis.disconnect();
+    process.exit(closeError ? 1 : 0);
   };
 
-  process.on('SIGINT', shutdown);
-  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', () => {
+    void shutdown();
+  });
+  process.on('SIGTERM', () => {
+    void shutdown();
+  });
 };
 
-bootstrap().catch(error => {
+bootstrap().catch((error: unknown) => {
   logger.error({ error }, 'Failed to start notify service');
   process.exit(1);
 });
