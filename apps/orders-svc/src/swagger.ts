@@ -305,7 +305,8 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
           }
         }
       }
-    }
+    },
+    apis: []
   }) as unknown;
 
   return document as OpenApiSpecification;
