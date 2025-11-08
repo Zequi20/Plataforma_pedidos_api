@@ -1,10 +1,13 @@
-import { PrismaClient } from '@prisma/client';
+import type { PrismaClient as PrismaClientType } from '@prisma/client';
+import prismaPkg from '@prisma/client';
 
 import { env, isProduction } from '../env';
 
-let prisma: PrismaClient | undefined;
+const { PrismaClient } = prismaPkg;
 
-export const getPrismaClient = (): PrismaClient => {
+let prisma: PrismaClientType | undefined;
+
+export const getPrismaClient = (): PrismaClientType => {
   if (!prisma) {
     prisma = new PrismaClient({
       datasources: {

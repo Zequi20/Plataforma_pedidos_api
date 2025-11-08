@@ -12,6 +12,7 @@ export const createLogger = (opts: LoggerFactoryOptions): Logger => {
     base: {
       service: opts.serviceName
     },
+    errorKey: 'error',
     ...(opts.options ?? {})
   };
 

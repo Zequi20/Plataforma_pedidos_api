@@ -9,13 +9,23 @@ export interface MetricsFeature {
   register: Registry;
 }
 
+const sanitizeMetricPrefix = (name: string): string => {
+  const cleaned = name.replace(/[^a-zA-Z0-9_]/g, '_');
+  if (/^[a-zA-Z_]/.test(cleaned)) {
+    return cleaned;
+  }
+
+  return `svc_${cleaned}`;
+};
+
 export const createHttpMetrics = (serviceName: string): MetricsFeature => {
   const register = new Registry();
   register.setDefaultLabels({
     service: serviceName
   });
 
-  collectDefaultMetrics({ register, prefix: `${serviceName}_` });
+  const prefix = `${sanitizeMetricPrefix(serviceName)}_`;
+  collectDefaultMetrics({ register, prefix });
 
   const requestCounter = new Counter({
     name: 'http_requests_total',

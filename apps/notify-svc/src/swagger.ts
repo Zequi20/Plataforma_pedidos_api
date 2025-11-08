@@ -139,5 +139,5 @@ export const buildOpenApiSpecification = (): OpenAPIV3_1.Document => {
     }
   };
 
-  return swaggerJsdoc({ definition }) as OpenAPIV3_1.Document;
+  return swaggerJsdoc({ definition, apis: [] }) as OpenAPIV3_1.Document;
 };

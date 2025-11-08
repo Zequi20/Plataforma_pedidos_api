@@ -11,6 +11,7 @@ import type { Logger } from 'pino';
 import { z } from 'zod';
 
 import { HttpError } from '@apipedidos/shared';
+import type { AuthenticatedUser } from '@apipedidos/shared';
 
 import { DeviceService, DEVICE_PLATFORM } from '../modules/devices/device-service';
 
@@ -25,7 +26,9 @@ const registerSchema = z.object({
   platform: z.nativeEnum(DEVICE_PLATFORM)
 });
 
-type AsyncRouteHandler = (req: Request, res: Response) => Promise<void>;
+type RequestWithUser = Request & { user?: AuthenticatedUser };
+
+type AsyncRouteHandler = (req: RequestWithUser, res: Response) => Promise<void>;
 
 const asyncHandler = (handler: AsyncRouteHandler): RequestHandler => (
   req: Request,

@@ -25,6 +25,13 @@ export class PushQueue {
   private readonly events: QueueEvents;
   private worker: Worker<PushJobData> | undefined;
 
+  private createQueueConnection(): Redis {
+    return this.redis.duplicate({
+      maxRetriesPerRequest: null,
+      enableOfflineQueue: false
+    });
+  }
+
   constructor(
     private readonly redis: Redis,
     private readonly deviceService: DeviceService,
@@ -32,9 +39,9 @@ export class PushQueue {
     private readonly pushProvider: PushProvider,
     private readonly logger: Logger
   ) {
-    const connection = this.redis.duplicate({ maxRetriesPerRequest: null, enableOfflineQueue: false });
+    const connection = this.createQueueConnection();
     this.queue = new Queue<PushJobData>(env.PUSH_QUEUE_NAME, { connection });
-    this.events = new QueueEvents(env.PUSH_QUEUE_NAME, { connection: this.redis.duplicate() });
+    this.events = new QueueEvents(env.PUSH_QUEUE_NAME, { connection: this.createQueueConnection() });
     this.events.on('failed', ({ jobId, failedReason }) => {
       this.logger.error({ jobId, failedReason }, 'Push job failed');
     });
@@ -111,7 +118,7 @@ export class PushQueue {
     };
 
     this.worker = new Worker(env.PUSH_QUEUE_NAME, processor, {
-      connection: this.redis.duplicate(),
+      connection: this.createQueueConnection(),
       concurrency: 5
     });
   }
