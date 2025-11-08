@@ -1,4 +1,6 @@
-import pino, { Logger, LoggerOptions } from 'pino';
+import pino, { type Logger, type LoggerOptions } from 'pino';
+
+export type { Logger } from 'pino';
 
 export interface LoggerFactoryOptions {
   serviceName: string;

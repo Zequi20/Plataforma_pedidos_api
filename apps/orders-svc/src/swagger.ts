@@ -2,8 +2,10 @@ import swaggerJsdoc from 'swagger-jsdoc';
 
 import { env } from './env';
 
-export const buildOpenApiSpecification = () =>
-  swaggerJsdoc({
+export type OpenApiSpecification = Record<string, unknown>;
+
+export const buildOpenApiSpecification = (): OpenApiSpecification => {
+  const document = swaggerJsdoc({
     definition: {
       openapi: '3.1.0',
       info: {
@@ -137,19 +139,19 @@ export const buildOpenApiSpecification = () =>
             required: ['data', 'cursor']
           }
         }
-      }
-    },
-    paths: {
-      '/orders': {
-        post: {
-          summary: 'Create order',
-          security: [{ bearerAuth: [] }],
-          tags: ['Orders'],
-          requestBody: {
-            required: true,
-            content: {
-              'application/json': {
-                schema: { $ref: '#/components/schemas/CreateOrderRequest' }
+      },
+      paths: {
+        '/orders': {
+          post: {
+            summary: 'Create order',
+            security: [{ bearerAuth: [] }],
+            tags: ['Orders'],
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/CreateOrderRequest' }
+                }
               }
             }
           },
@@ -304,4 +306,7 @@ export const buildOpenApiSpecification = () =>
         }
       }
     }
-  });
+  }) as unknown;
+
+  return document as OpenApiSpecification;
+};

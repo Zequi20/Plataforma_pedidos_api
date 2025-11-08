@@ -1,7 +1,7 @@
 import type { Server as HttpServer } from 'node:http';
 
 import { Server } from 'socket.io';
-import type { Logger } from 'pino';
+import type { Logger } from '@apipedidos/shared';
 
 import { env } from '../env';
 
@@ -39,28 +39,28 @@ export class OrdersGateway {
         if (!orderId) {
           return;
         }
-        socket.join(`room:order:${orderId}`);
+        void socket.join(`room:order:${orderId}`);
       });
 
       socket.on('users.join', ({ userId }: { userId?: string }) => {
         if (!userId) {
           return;
         }
-        socket.join(`room:user:${userId}`);
+        void socket.join(`room:user:${userId}`);
       });
 
       socket.on('orders.leave', ({ orderId }: { orderId?: string }) => {
         if (!orderId) {
           return;
         }
-        socket.leave(`room:order:${orderId}`);
+        void socket.leave(`room:order:${orderId}`);
       });
 
       socket.on('users.leave', ({ userId }: { userId?: string }) => {
         if (!userId) {
           return;
         }
-        socket.leave(`room:user:${userId}`);
+        void socket.leave(`room:user:${userId}`);
       });
 
       socket.on('disconnect', reason => {

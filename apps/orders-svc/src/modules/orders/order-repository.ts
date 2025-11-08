@@ -1,6 +1,18 @@
-import { Prisma, PrismaClient, type OrderStatus } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import type { PrismaClient } from '@prisma/client';
 
 export type TransactionClient = PrismaClient | Prisma.TransactionClient;
+
+const orderWithHistoryArgs = Prisma.validator<Prisma.OrderDefaultArgs>()({
+  include: {
+    statusHistory: {
+      orderBy: { changedAt: 'asc' as const }
+    }
+  }
+});
+
+type OrderEntity = Prisma.OrderGetPayload<Prisma.OrderDefaultArgs>;
+type OrderWithHistoryEntity = Prisma.OrderGetPayload<typeof orderWithHistoryArgs>;
 
 export class OrderRepository {
   constructor(private readonly prisma: PrismaClient) {}
@@ -9,24 +21,35 @@ export class OrderRepository {
     return client ?? this.prisma;
   }
 
-  create(data: Prisma.OrderCreateArgs['data'], client?: TransactionClient) {
+  private normalizeOrderId(orderId: string | number): number {
+    if (typeof orderId === 'number') {
+      return orderId;
+    }
+
+    const parsed = Number(orderId);
+    if (Number.isNaN(parsed)) {
+      throw new TypeError(`Invalid order id: ${orderId}`);
+    }
+
+    return parsed;
+  }
+
+  create(data: Prisma.OrderCreateArgs['data'], client?: TransactionClient): Prisma.PrismaPromise<OrderEntity> {
     return this.getClient(client).order.create({
       data
     });
   }
 
-  findById(orderId: string, client?: TransactionClient) {
-    return this.getClient(client).order.findUnique({ where: { id: orderId } });
+  findById(orderId: string, client?: TransactionClient): Prisma.PrismaPromise<OrderEntity | null> {
+    const id = this.normalizeOrderId(orderId);
+    return this.getClient(client).order.findUnique({ where: { id } });
   }
 
-  findDetailedById(orderId: string, client?: TransactionClient) {
+  findDetailedById(orderId: string, client?: TransactionClient): Prisma.PrismaPromise<OrderWithHistoryEntity | null> {
+    const id = this.normalizeOrderId(orderId);
     return this.getClient(client).order.findUnique({
-      where: { id: orderId },
-      include: {
-        statusHistory: {
-          orderBy: { changedAt: 'asc' }
-        }
-      }
+      where: { id },
+      include: orderWithHistoryArgs.include
     });
   }
 
@@ -35,11 +58,12 @@ export class OrderRepository {
     version: number,
     data: Prisma.OrderUpdateArgs['data'],
     client?: TransactionClient
-  ) {
+  ): Prisma.PrismaPromise<OrderEntity> {
+    const id = this.normalizeOrderId(orderId);
     return this.getClient(client).order.update({
       where: {
         id_version: {
-          id: orderId,
+          id,
           version
         }
       },
@@ -47,23 +71,24 @@ export class OrderRepository {
     });
   }
 
-  list(where: Prisma.OrderWhereInput, options: { take: number; cursor?: string }, client?: TransactionClient) {
+  list(
+    where: Prisma.OrderWhereInput,
+    options: { take: number; cursor?: string },
+    client?: TransactionClient
+  ): Prisma.PrismaPromise<OrderWithHistoryEntity[]> {
     const db = this.getClient(client);
+    const cursor = options.cursor ? { id: this.normalizeOrderId(options.cursor) } : undefined;
     return db.order.findMany({
       where,
       take: options.take,
       orderBy: { createdAt: 'desc' },
-      ...(options.cursor
+      ...(cursor
         ? {
             skip: 1,
-            cursor: { id: options.cursor }
+            cursor
           }
         : {}),
-      include: {
-        statusHistory: {
-          orderBy: { changedAt: 'asc' }
-        }
-      }
+      include: orderWithHistoryArgs.include
     });
   }
 }

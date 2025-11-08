@@ -1,6 +1,6 @@
 import { setTimeout as setTimer } from 'node:timers/promises';
 
-import type { Logger } from 'pino';
+import type { Logger } from '@apipedidos/shared';
 
 import { env } from '../../env';
 

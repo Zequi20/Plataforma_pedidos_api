@@ -1,8 +1,18 @@
-import { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 import type { Redis } from 'ioredis';
-import type { Logger } from 'pino';
+import type { Logger } from '@apipedidos/shared';
 
-import type { OutboxEvent } from '@apipedidos/shared';
+type PrismaOutboxEvent = Prisma.OutboxEventGetPayload<Prisma.OutboxEventDefaultArgs>;
+
+type SerializedOutboxEvent = Pick<
+  PrismaOutboxEvent,
+  'aggregateId' | 'type' | 'payload' | 'status' | 'retries'
+> & {
+  id: string;
+  eventType: string;
+  createdAt: string;
+  processedAt: string | null;
+};
 
 interface OutboxDispatcherOptions {
   prisma: PrismaClient;
@@ -12,11 +22,11 @@ interface OutboxDispatcherOptions {
   streamName?: string;
 }
 
-export const startOutboxDispatcher = ({ prisma, logger, redis, intervalMs, streamName = 'orders.events' }: OutboxDispatcherOptions) => {
+export const startOutboxDispatcher = ({ prisma, logger, redis, intervalMs, streamName = 'orders.events' }: OutboxDispatcherOptions): { stop: () => void } => {
   let timer: NodeJS.Timeout | undefined;
   let stopped = false;
 
-  const tick = async () => {
+  const tick = async (): Promise<void> => {
     if (stopped) {
       return;
     }
@@ -30,7 +40,7 @@ export const startOutboxDispatcher = ({ prisma, logger, redis, intervalMs, strea
         });
 
         if (pending.length === 0) {
-          return [] as OutboxEvent[];
+          return [] as SerializedOutboxEvent[];
         }
 
         const ids = pending.map(event => event.id);
@@ -45,7 +55,7 @@ export const startOutboxDispatcher = ({ prisma, logger, redis, intervalMs, strea
         });
 
         if (claimed.count === 0) {
-          return [] as OutboxEvent[];
+          return [] as SerializedOutboxEvent[];
         }
 
         const locked = await tx.outboxEvent.findMany({
@@ -55,7 +65,19 @@ export const startOutboxDispatcher = ({ prisma, logger, redis, intervalMs, strea
           }
         });
 
-        return locked as unknown as OutboxEvent[];
+        return locked.map(
+          (event): SerializedOutboxEvent => ({
+            id: String(event.id),
+            aggregateId: event.aggregateId,
+            type: event.type,
+            payload: event.payload,
+            status: event.status,
+            retries: event.retries,
+            eventType: event.type,
+            createdAt: event.createdAt.toISOString(),
+            processedAt: event.processedAt?.toISOString() ?? null
+          })
+        );
       }, {
         isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead
       });
@@ -80,7 +102,7 @@ export const startOutboxDispatcher = ({ prisma, logger, redis, intervalMs, strea
           );
 
           await prisma.outboxEvent.update({
-            where: { id: event.id },
+            where: { id: Number(event.id) },
             data: {
               status: 'PROCESSED',
               processedAt: new Date(),
@@ -90,7 +112,7 @@ export const startOutboxDispatcher = ({ prisma, logger, redis, intervalMs, strea
         } catch (error) {
           logger.error({ error, eventId: event.id }, 'Failed to dispatch outbox event');
           await prisma.outboxEvent.update({
-            where: { id: event.id },
+            where: { id: Number(event.id) },
             data: {
               status: 'FAILED',
               retries: { increment: 1 },
@@ -103,14 +125,18 @@ export const startOutboxDispatcher = ({ prisma, logger, redis, intervalMs, strea
       logger.error({ error }, 'Outbox dispatcher tick failed');
     } finally {
       if (!stopped) {
-        timer = setTimeout(tick, intervalMs);
+        timer = setTimeout(() => {
+          void tick();
+        }, intervalMs);
       }
     }
   };
 
-  timer = setTimeout(tick, intervalMs);
+  timer = setTimeout(() => {
+    void tick();
+  }, intervalMs);
 
-  const stop = () => {
+  const stop = (): void => {
     stopped = true;
     if (timer) {
       clearTimeout(timer);

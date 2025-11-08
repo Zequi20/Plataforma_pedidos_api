@@ -1,11 +1,17 @@
 import { createHash } from 'node:crypto';
 
-import { OrderStatus, Prisma, PrismaClient } from '@prisma/client';
-import type { Logger } from 'pino';
+import { OrderStatus, Prisma, type PrismaClient } from '@prisma/client';
+import type { Logger } from '@apipedidos/shared';
 
-import { HttpError, ORDER_EVENT_TYPES, createOutboxEvent, type RoleName } from '@apipedidos/shared';
+import {
+  HttpError,
+  ORDER_EVENT_TYPES,
+  createOutboxEvent,
+  type OutboxEvent as SharedOutboxEvent,
+  type RoleName
+} from '@apipedidos/shared';
 
-import { OrdersGateway, type OrderRealtimePayload } from '../../ws/orders-gateway';
+import type { OrdersGateway, OrderRealtimePayload } from '../../ws/orders-gateway';
 import { OrderRepository } from './order-repository';
 
 const ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
@@ -24,6 +30,18 @@ const advisoryKey = (orderId: string): bigint => {
   const truncated = hash.slice(0, 15);
   return BigInt(`0x${truncated}`);
 };
+
+const serializeOrderItems = (items: OrderItemInput[]): Prisma.InputJsonValue =>
+  items.map(item => ({
+    sku: item.sku ?? null,
+    name: item.name,
+    quantity: item.quantity,
+    unitPrice: item.unitPrice
+  })) as Prisma.JsonArray;
+
+const formatOrderId = (orderId: number | string): string => orderId.toString();
+
+type OrderOutboxEvent = SharedOutboxEvent<Prisma.InputJsonValue>;
 
 export type OrderWithHistory = Prisma.OrderGetPayload<{
   include: {
@@ -92,6 +110,21 @@ export class OrderService {
 
   private readonly repository: OrderRepository;
 
+  private async persistOutboxEvent(tx: Prisma.TransactionClient, event: OrderOutboxEvent): Promise<void> {
+    await tx.outboxEvent.create({
+      data: {
+        aggregateId: event.aggregateId,
+        type: event.type,
+        payload: event.payload,
+        status: event.status,
+        createdAt: new Date(event.createdAt),
+        processedAt: event.processedAt ? new Date(event.processedAt) : null,
+        retries: event.retries,
+        error: null
+      }
+    });
+  }
+
   async createOrder(input: CreateOrderInput): Promise<OrderWithHistory> {
     const total = input.items.reduce((sum, item) => {
       const price = new Prisma.Decimal(item.unitPrice);
@@ -106,7 +139,7 @@ export class OrderService {
           merchantId: input.merchantId,
           courierId: null,
           status: OrderStatus.PLACED,
-          items: input.items,
+          items: serializeOrderItems(input.items),
           total,
           currency: input.currency ?? 'USD',
           address: input.address,
@@ -122,31 +155,24 @@ export class OrderService {
         tx
       );
 
-      const outbox = createOutboxEvent(ORDER_EVENT_TYPES.ORDER_CREATED, order.id, {
-        orderId: order.id,
-        customerId: order.customerId,
-        merchantId: order.merchantId,
-        status: order.status,
-        total: total.toString(),
-        currency: order.currency,
-        createdAt: order.createdAt.toISOString()
-      });
-
-      await tx.outboxEvent.create({
-        data: {
-          id: outbox.id,
-          aggregateId: outbox.aggregateId,
-          type: outbox.type,
-          payload: outbox.payload,
-          status: outbox.status,
-          createdAt: outbox.createdAt,
-          processedAt: outbox.processedAt,
-          retries: outbox.retries
+      const outbox = createOutboxEvent<Prisma.InputJsonValue>(
+        ORDER_EVENT_TYPES.ORDER_CREATED,
+        formatOrderId(order.id),
+        {
+          orderId: formatOrderId(order.id),
+          customerId: order.customerId,
+          merchantId: order.merchantId,
+          status: order.status,
+          total: total.toString(),
+          currency: order.currency,
+          createdAt: order.createdAt.toISOString()
         }
-      });
+      );
+
+      await this.persistOutboxEvent(tx, outbox);
 
       this.logger.info({ orderId: order.id }, 'Order created');
-      return order.id;
+      return formatOrderId(order.id);
     }, {
       isolationLevel: Prisma.TransactionIsolationLevel.Serializable
     });
@@ -214,7 +240,7 @@ export class OrderService {
         throw error;
       }
 
-      const outbox = createOutboxEvent(ORDER_EVENT_TYPES.ORDER_ASSIGNED, orderId, {
+      const outbox = createOutboxEvent<Prisma.InputJsonValue>(ORDER_EVENT_TYPES.ORDER_ASSIGNED, orderId, {
         orderId,
         courierId: input.courierId,
         customerId: order.customerId,
@@ -223,18 +249,7 @@ export class OrderService {
         assignedAt: new Date().toISOString()
       });
 
-      await tx.outboxEvent.create({
-        data: {
-          id: outbox.id,
-          aggregateId: outbox.aggregateId,
-          type: outbox.type,
-          payload: outbox.payload,
-          status: outbox.status,
-          createdAt: outbox.createdAt,
-          processedAt: outbox.processedAt,
-          retries: outbox.retries
-        }
-      });
+      await this.persistOutboxEvent(tx, outbox);
 
       this.logger.info({ orderId, courierId: input.courierId }, 'Courier assigned to order');
     }, {
@@ -299,7 +314,7 @@ export class OrderService {
         throw error;
       }
 
-      const outbox = createOutboxEvent(ORDER_EVENT_TYPES.ORDER_STATUS_CHANGED, orderId, {
+      const outbox = createOutboxEvent<Prisma.InputJsonValue>(ORDER_EVENT_TYPES.ORDER_STATUS_CHANGED, orderId, {
         orderId,
         fromStatus: order.status,
         toStatus: input.toStatus,
@@ -310,18 +325,7 @@ export class OrderService {
         courierId: order.courierId
       });
 
-      await tx.outboxEvent.create({
-        data: {
-          id: outbox.id,
-          aggregateId: outbox.aggregateId,
-          type: outbox.type,
-          payload: outbox.payload,
-          status: outbox.status,
-          createdAt: outbox.createdAt,
-          processedAt: outbox.processedAt,
-          retries: outbox.retries
-        }
-      });
+      await this.persistOutboxEvent(tx, outbox);
 
       this.logger.info({ orderId, status: input.toStatus }, 'Order status updated');
     }, {
@@ -368,7 +372,7 @@ export class OrderService {
     return this.repository.list(where, { take, cursor: filters.cursor });
   }
 
-  private ensureActorCanMutate(order: { merchantId: string; courierId: string | null }, input: UpdateStatusInput) {
+  private ensureActorCanMutate(order: { merchantId: string; courierId: string | null }, input: UpdateStatusInput): void {
     if (input.actorRoles.includes('ADMIN')) {
       return;
     }
@@ -399,7 +403,7 @@ export class OrderService {
     });
   }
 
-  private ensureAssignmentAllowed(order: { merchantId: string }, input: AssignCourierInput) {
+  private ensureAssignmentAllowed(order: { merchantId: string }, input: AssignCourierInput): void {
     if (input.actorRoles.includes('ADMIN')) {
       return;
     }
@@ -420,9 +424,10 @@ export class OrderService {
     });
   }
 
-  private publishRealtimeSnapshot(order: OrderWithHistory, event: string) {
+  private publishRealtimeSnapshot(order: OrderWithHistory, event: string): void {
+    const orderId = formatOrderId(order.id);
     const payload: OrderRealtimePayload = {
-      id: order.id,
+      id: orderId,
       status: order.status,
       customerId: order.customerId,
       merchantId: order.merchantId,
@@ -435,7 +440,7 @@ export class OrderService {
       }
     };
 
-    this.gateway.emitToOrder(order.id, 'orders.updated', payload);
+    this.gateway.emitToOrder(orderId, 'orders.updated', payload);
     this.gateway.emitToUser(order.customerId, event, payload);
     this.gateway.emitToUser(order.merchantId, event, payload);
     if (order.courierId) {

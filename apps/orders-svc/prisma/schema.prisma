@@ -24,7 +24,7 @@ enum OutboxStatus {
 }
 
 model Order {
-  id          String      @id @default(uuid())
+  id          Int         @id @default(autoincrement())
   customerId  String
   merchantId  String
   courierId   String?
@@ -48,8 +48,8 @@ model Order {
 }
 
 model OrderStatusHistory {
-  id         String       @id @default(uuid())
-  orderId    String
+  id         Int          @id @default(autoincrement())
+  orderId    Int
   fromStatus OrderStatus?
   toStatus   OrderStatus
   changedBy  String
@@ -62,7 +62,7 @@ model OrderStatusHistory {
 }
 
 model OutboxEvent {
-  id          String       @id @default(uuid())
+  id          Int          @id @default(autoincrement())
   aggregateId String
   type        String
   payload     Json

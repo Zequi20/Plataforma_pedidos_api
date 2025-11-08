@@ -2,7 +2,7 @@ import 'express-async-errors';
 
 import compression from 'compression';
 import cors from 'cors';
-import express from 'express';
+import express, { type Express } from 'express';
 import helmet from 'helmet';
 import swaggerUi from 'swagger-ui-express';
 
@@ -11,11 +11,11 @@ import {
   createHttpMetrics,
   createIdempotencyMiddleware,
   createRequestLogger,
-  requestIdMiddleware
+  requestIdMiddleware,
+  type Logger
 } from '@apipedidos/shared';
 import type { PrismaClient } from '@prisma/client';
 import type { Redis } from 'ioredis';
-import type { Logger } from 'pino';
 
 import { env } from './env';
 import { NamespacedIdempotencyStore } from './infra/idempotency-store';
@@ -24,7 +24,7 @@ import { AuthClient } from './modules/auth/auth-client';
 import { registerOrderRoutes } from './routes/orders';
 import { registerHealthRoutes } from './routes/health';
 import { buildOpenApiSpecification } from './swagger';
-import { OrdersGateway } from './ws/orders-gateway';
+import type { OrdersGateway } from './ws/orders-gateway';
 
 export interface AppDependencies {
   logger: Logger;
@@ -33,7 +33,7 @@ export interface AppDependencies {
   gateway: OrdersGateway;
 }
 
-export const createApp = ({ logger, prisma, redis, gateway }: AppDependencies) => {
+export const createApp = ({ logger, prisma, redis, gateway }: AppDependencies): Express => {
   const app = express();
   const metrics = createHttpMetrics(env.SERVICE_NAME);
   const idempotencyStore = new NamespacedIdempotencyStore(prisma, redis);
@@ -55,7 +55,13 @@ export const createApp = ({ logger, prisma, redis, gateway }: AppDependencies) =
   registerHealthRoutes(app, { logger, prisma, metrics });
   registerOrderRoutes(app, { logger, prisma, redis, gateway, authenticate });
 
-  app.use('/docs', swaggerUi.serve, swaggerUi.setup(document));
+  app.use(
+    '/docs',
+    swaggerUi.serve,
+    swaggerUi.setup(undefined, {
+      swaggerOptions: { url: '/openapi.json' }
+    })
+  );
   app.get('/openapi.json', (_req, res) => res.json(document));
 
   app.use(createErrorHandler(logger));

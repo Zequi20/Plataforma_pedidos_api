@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 
-import type { Express, RequestHandler } from 'express';
+import type { Express, Request, RequestHandler } from 'express';
 import { Router } from 'express';
-import { OrderStatus, PrismaClient } from '@prisma/client';
+import { OrderStatus, type PrismaClient } from '@prisma/client';
 import type { Redis } from 'ioredis';
-import type { Logger } from 'pino';
+import type { Logger } from '@apipedidos/shared';
 import { z } from 'zod';
 
 import { HttpError, type AuthenticatedUser } from '@apipedidos/shared';
@@ -22,7 +22,7 @@ import {
   type OrderItemInput,
   type UpdateStatusInput
 } from '../modules/orders/order-service';
-import { OrdersGateway } from '../ws/orders-gateway';
+import type { OrdersGateway } from '../ws/orders-gateway';
 
 interface OrdersDependencies {
   logger: Logger;
@@ -82,13 +82,56 @@ const listOrdersQuerySchema = z.object({
   roleScope: z.enum(['customer', 'merchant', 'courier', 'admin']).optional()
 });
 
+type AsyncRequestHandler = (
+  ...args: Parameters<RequestHandler>
+) => Promise<void>;
+
+const wrapAsync = (handler: AsyncRequestHandler): RequestHandler => {
+  return (req, res, next) => {
+    void handler(req, res, next).catch(next);
+  };
+};
+
+type RequestWithMaybeUser = Request & { user?: unknown };
+
+const isAuthenticatedUser = (value: unknown): value is AuthenticatedUser => {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+  const candidate = value as Partial<AuthenticatedUser>;
+  return typeof candidate.id === 'string' && Array.isArray(candidate.roles);
+};
+
+const requireActor = (req: RequestWithMaybeUser): AuthenticatedUser => {
+  const actor = req.user;
+  if (isAuthenticatedUser(actor)) {
+    return actor;
+  }
+
+  throw new HttpError(401, {
+    title: 'Unauthorized',
+    detail: 'User session missing'
+  });
+};
+
+const requireOrderId = (params: { orderId?: string }): string => {
+  if (params.orderId) {
+    return params.orderId;
+  }
+
+  throw new HttpError(400, {
+    title: 'Invalid request',
+    detail: 'Order identifier is required'
+  });
+};
+
 const persistIdempotencyRecord = async (
   prisma: PrismaClient,
   key: string | undefined,
   requestBody: unknown,
   responseBody: unknown,
   statusCode: number
-) => {
+): Promise<void> => {
   if (!key) {
     return;
   }
@@ -144,11 +187,11 @@ const toCreateOrderInput = (body: z.infer<typeof createOrderSchema>, actor: Auth
 });
 
 const toAssignCourierInput = (
-  params: { orderId: string },
+  orderId: string,
   body: z.infer<typeof assignCourierSchema>,
   actor: AuthenticatedUser
 ): AssignCourierInput => ({
-  orderId: params.orderId,
+  orderId,
   courierId: body.courierId,
   assignedBy: actor.id,
   expectedVersion: body.expectedVersion,
@@ -158,11 +201,11 @@ const toAssignCourierInput = (
 });
 
 const toUpdateStatusInput = (
-  params: { orderId: string },
+  orderId: string,
   body: z.infer<typeof updateStatusSchema>,
   actor: AuthenticatedUser
 ): UpdateStatusInput => ({
-  orderId: params.orderId,
+  orderId,
   toStatus: body.toStatus,
   expectedVersion: body.expectedVersion,
   actorId: actor.id,
@@ -246,36 +289,33 @@ const resolveListFilters = (
   return filters;
 };
 
-export const registerOrderRoutes = (app: Express, deps: OrdersDependencies) => {
+export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): void => {
   const router = Router();
   const orderService = new OrderService(deps.prisma, deps.logger, deps.gateway);
 
-  const createOrderLimiter = createRateLimiter(deps.redis, {
-    keyPrefix: `${env.SERVICE_NAME}:orders:create`,
-    limit: 20,
-    windowMs: 60_000
-  });
+  const createOrderLimiter = wrapAsync(
+    createRateLimiter(deps.redis, {
+      keyPrefix: `${env.SERVICE_NAME}:orders:create`,
+      limit: 20,
+      windowMs: 60_000
+    })
+  );
 
-  const mutateOrderLimiter = createRateLimiter(deps.redis, {
-    keyPrefix: `${env.SERVICE_NAME}:orders:mutate`,
-    limit: 60,
-    windowMs: 60_000
-  });
+  const mutateOrderLimiter = wrapAsync(
+    createRateLimiter(deps.redis, {
+      keyPrefix: `${env.SERVICE_NAME}:orders:mutate`,
+      limit: 60,
+      windowMs: 60_000
+    })
+  );
 
   router.post(
     '/orders',
     deps.authenticate,
     ensurePermission('orders:create'),
     createOrderLimiter,
-    async (req, res) => {
-      const actor = req.user as AuthenticatedUser | undefined;
-      if (!actor) {
-        throw new HttpError(401, {
-          title: 'Unauthorized',
-          detail: 'User session missing'
-        });
-      }
-
+    wrapAsync(async (req, res) => {
+      const actor = requireActor(req);
       const body = createOrderSchema.parse(req.body);
       const order = await orderService.createOrder(toCreateOrderInput(body, actor));
       const response = presentOrder(order);
@@ -283,7 +323,7 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies) => {
       await persistIdempotencyRecord(deps.prisma, req.header('idempotency-key'), req.body, response, 201);
 
       res.status(201).json(response);
-    }
+    })
   );
 
   router.post(
@@ -291,19 +331,13 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies) => {
     deps.authenticate,
     ensurePermission('orders:assign'),
     mutateOrderLimiter,
-    async (req, res) => {
-      const actor = req.user as AuthenticatedUser | undefined;
-      if (!actor) {
-        throw new HttpError(401, {
-          title: 'Unauthorized',
-          detail: 'User session missing'
-        });
-      }
-
+    wrapAsync(async (req, res) => {
+      const actor = requireActor(req);
+      const orderId = requireOrderId(req.params);
       const body = assignCourierSchema.parse(req.body);
-      const order = await orderService.assignCourier(toAssignCourierInput(req.params, body, actor));
+      const order = await orderService.assignCourier(toAssignCourierInput(orderId, body, actor));
       res.status(200).json(presentOrder(order));
-    }
+    })
   );
 
   router.patch(
@@ -311,34 +345,21 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies) => {
     deps.authenticate,
     ensurePermission('orders:update-status'),
     mutateOrderLimiter,
-    async (req, res) => {
-      const actor = req.user as AuthenticatedUser | undefined;
-      if (!actor) {
-        throw new HttpError(401, {
-          title: 'Unauthorized',
-          detail: 'User session missing'
-        });
-      }
-
+    wrapAsync(async (req, res) => {
+      const actor = requireActor(req);
+      const orderId = requireOrderId(req.params);
       const body = updateStatusSchema.parse(req.body);
-      const order = await orderService.updateStatus(toUpdateStatusInput(req.params, body, actor));
+      const order = await orderService.updateStatus(toUpdateStatusInput(orderId, body, actor));
       res.status(200).json(presentOrder(order));
-    }
+    })
   );
 
   router.get(
     '/orders',
     deps.authenticate,
     ensurePermission('orders:read'),
-    async (req, res) => {
-      const actor = req.user as AuthenticatedUser | undefined;
-      if (!actor) {
-        throw new HttpError(401, {
-          title: 'Unauthorized',
-          detail: 'User session missing'
-        });
-      }
-
+    wrapAsync(async (req, res) => {
+      const actor = requireActor(req);
       const query = listOrdersQuerySchema.parse(req.query);
       const filters = resolveListFilters(query, actor);
       const orders = await orderService.listOrders(filters);
@@ -346,23 +367,17 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies) => {
         data: presentOrders(orders),
         cursor: orders.length > 0 ? orders[orders.length - 1]?.id : null
       });
-    }
+    })
   );
 
   router.get(
     '/orders/:orderId',
     deps.authenticate,
     ensurePermission('orders:read'),
-    async (req, res) => {
-      const actor = req.user as AuthenticatedUser | undefined;
-      if (!actor) {
-        throw new HttpError(401, {
-          title: 'Unauthorized',
-          detail: 'User session missing'
-        });
-      }
-
-      const order = await orderService.getOrderById(req.params.orderId);
+    wrapAsync(async (req, res) => {
+      const actor = requireActor(req);
+      const orderId = requireOrderId(req.params);
+      const order = await orderService.getOrderById(orderId);
       if (!order) {
         throw new HttpError(404, {
           title: 'Order not found',
@@ -386,7 +401,7 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies) => {
       }
 
       res.status(200).json(presentOrder(order));
-    }
+    })
   );
 
   app.use('/api/v1', router);

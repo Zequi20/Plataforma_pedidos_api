@@ -29,7 +29,7 @@ export interface OrderResponse {
 
 export const presentOrder = (order: OrderWithHistory): OrderResponse => {
   return {
-    id: order.id,
+    id: order.id.toString(),
     customerId: order.customerId,
     merchantId: order.merchantId,
     courierId: order.courierId,
@@ -46,7 +46,7 @@ export const presentOrder = (order: OrderWithHistory): OrderResponse => {
       .slice()
       .sort((a, b) => a.changedAt.getTime() - b.changedAt.getTime())
       .map(history => ({
-        id: history.id,
+        id: history.id.toString(),
         fromStatus: history.fromStatus,
         toStatus: history.toStatus,
         changedBy: history.changedBy,
