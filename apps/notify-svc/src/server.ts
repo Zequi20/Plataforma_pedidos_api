@@ -7,7 +7,7 @@ import helmet from 'helmet';
 import swaggerUi from 'swagger-ui-express';
 
 import { createErrorHandler, createHttpMetrics, createRequestLogger, requestIdMiddleware } from '@apipedidos/shared';
-import type { PrismaClient } from '@prisma/client';
+import type { PrismaClient } from '#prisma/client';
 import type { Logger } from 'pino';
 import type { Express, RequestHandler } from 'express';
 import type { OpenAPIV3_1 } from 'openapi-types';

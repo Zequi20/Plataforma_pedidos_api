@@ -1,4 +1,4 @@
-import { PrismaClient, RoleName } from '@prisma/client';
+import { PrismaClient, RoleName } from '#prisma/client';
 
 const prisma = new PrismaClient();
 

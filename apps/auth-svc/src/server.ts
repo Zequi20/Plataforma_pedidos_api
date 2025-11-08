@@ -14,7 +14,7 @@ import {
   createRequestLogger,
   requestIdMiddleware
 } from '@apipedidos/shared';
-import type { PrismaClient } from '@prisma/client';
+import type { PrismaClient } from '#prisma/client';
 import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 

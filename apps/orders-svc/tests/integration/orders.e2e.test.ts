@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { describe, beforeAll, afterAll, beforeEach, it, expect } from 'vitest';
 
-import { OrderStatus } from '@prisma/client';
+import { OrderStatus } from '#prisma/client';
 
 import { makeCustomerToken, makeIdempotencyKey, makeMerchantToken } from '../setup-env';
 import { createTestApp, resetState, shutdown } from '../helpers/test-context';

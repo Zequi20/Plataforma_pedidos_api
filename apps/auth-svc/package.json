@@ -12,7 +12,7 @@
     "migrate": "prisma migrate deploy",
     "migrate:dev": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
-    "prisma:generate": "prisma generate"
+    "prisma:generate": "prisma generate && node scripts/sync-prisma-client.mjs"
   },
   "dependencies": {
     "@apipedidos/shared": "workspace:*",
@@ -45,6 +45,10 @@
     "prisma": "^5.20.0",
     "supertest": "^6.3.4",
     "vitest": "^1.6.0"
+  },
+  "imports": {
+    "#prisma/client": "./.prisma/auth-client/index.js",
+    "#prisma/client/*": "./.prisma/auth-client/*"
   },
   "files": [
     "dist",

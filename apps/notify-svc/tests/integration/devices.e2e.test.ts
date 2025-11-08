@@ -1,6 +1,6 @@
 import { beforeAll, afterAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { DevicePlatform } from '@prisma/client';
+import { DevicePlatform } from '#prisma/client';
 
 import { makeCustomerToken } from '../setup-env';
 import { createTestServer, resetDatabase, shutdown } from '../helpers/test-app';

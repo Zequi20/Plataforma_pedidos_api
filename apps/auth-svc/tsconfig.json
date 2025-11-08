@@ -6,7 +6,16 @@
     "composite": true,
     "declaration": true,
     "declarationMap": true,
-    "noEmit": false
+    "noEmit": false,
+    "baseUrl": ".",
+    "paths": {
+      "#prisma/client": [
+        ".prisma/auth-client/index.d.ts"
+      ],
+      "#prisma/client/*": [
+        ".prisma/auth-client/*"
+      ]
+    }
   },
   "include": [
     "src/**/*.ts",

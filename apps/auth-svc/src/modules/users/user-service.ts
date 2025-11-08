@@ -1,8 +1,8 @@
-import { RoleName } from '@prisma/client';
-import type { Prisma, PrismaClient, } from '@prisma/client';
+import { RoleName } from '#prisma/client';
+import type { Prisma, PrismaClient, } from '#prisma/client';
 import bcrypt from 'bcrypt';
 import type { Logger } from 'pino';
-import { PrismaClientKnownRequestError } from '@prisma/client/runtime/library';
+import { PrismaClientKnownRequestError } from '#prisma/client/runtime/library';
 
 import { HttpError, listPermissionsForRoles, type Permission } from '@apipedidos/shared';
 

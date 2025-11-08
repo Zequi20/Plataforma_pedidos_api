@@ -5,7 +5,7 @@ import type {
   RequestHandler,
   Response
 } from 'express';
-import type { PrismaClient } from '@prisma/client';
+import type { PrismaClient } from '#prisma/client';
 import type { Logger } from 'pino';
 
 import type { MetricsFeature } from '@apipedidos/shared';

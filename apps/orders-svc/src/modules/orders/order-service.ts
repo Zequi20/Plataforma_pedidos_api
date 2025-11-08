@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { OrderStatus, Prisma, type PrismaClient } from '@prisma/client';
+import { OrderStatus, Prisma, type PrismaClient } from '#prisma/client';
 import type { Logger } from '@apipedidos/shared';
 
 import {

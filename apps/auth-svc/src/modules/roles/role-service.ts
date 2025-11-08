@@ -1,5 +1,5 @@
-import { Prisma } from '@prisma/client';
-import type { PrismaClient, Role } from '@prisma/client';
+import { Prisma } from '#prisma/client';
+import type { PrismaClient, Role } from '#prisma/client';
 import type { Logger } from 'pino';
 
 import { AUTH_EVENT_TYPES, createOutboxEvent, HttpError } from '@apipedidos/shared';

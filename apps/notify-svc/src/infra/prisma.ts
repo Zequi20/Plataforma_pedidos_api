@@ -1,5 +1,5 @@
-import type { PrismaClient as PrismaClientType } from '@prisma/client';
-import prismaPkg from '@prisma/client';
+import type { PrismaClient as PrismaClientType } from '#prisma/client';
+import prismaPkg from '#prisma/client';
 
 import { env, isProduction } from '../env';
 

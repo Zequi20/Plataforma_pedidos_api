@@ -1,5 +1,5 @@
 import type { Express } from 'express';
-import type { PrismaClient } from '@prisma/client';
+import type { PrismaClient } from '#prisma/client';
 import type { Logger } from '@apipedidos/shared';
 
 import type { MetricsFeature } from '@apipedidos/shared';

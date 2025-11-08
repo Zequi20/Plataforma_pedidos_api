@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import type { Express, Request, RequestHandler } from 'express';
 import { Router } from 'express';
-import { OrderStatus, type PrismaClient } from '@prisma/client';
+import { OrderStatus, type PrismaClient } from '#prisma/client';
 import type { Redis } from 'ioredis';
 import type { Logger } from '@apipedidos/shared';
 import { z } from 'zod';

@@ -1,4 +1,4 @@
-import type { PrismaClient } from '@prisma/client';
+import type { PrismaClient } from '#prisma/client';
 import bcrypt from 'bcrypt';
 import { createHash, randomUUID } from 'crypto';
 import type { Logger } from 'pino';

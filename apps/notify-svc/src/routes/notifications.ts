@@ -6,7 +6,7 @@ import type {
   Response
 } from 'express';
 import { Router } from 'express';
-import type { PrismaClient } from '@prisma/client';
+import type { PrismaClient } from '#prisma/client';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 

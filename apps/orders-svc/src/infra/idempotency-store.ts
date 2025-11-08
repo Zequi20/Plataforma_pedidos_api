@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import type { Prisma, PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '#prisma/client';
 import type { IdempotencyStore, StoredIdempotentResponse } from '@apipedidos/shared';
 import { RedisIdempotencyStore } from '@apipedidos/shared';
 import type { Redis } from 'ioredis';

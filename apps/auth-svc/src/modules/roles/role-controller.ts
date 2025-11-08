@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { RoleName } from '@prisma/client';
+import { RoleName } from '#prisma/client';
 import { z } from 'zod';
 
 import type { RoleService } from './role-service';

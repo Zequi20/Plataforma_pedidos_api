@@ -6,7 +6,16 @@
     "composite": true,
     "declaration": true,
     "declarationMap": true,
-    "noEmit": false
+    "noEmit": false,
+    "baseUrl": ".",
+    "paths": {
+      "#prisma/client": [
+        ".prisma/orders-client/index.d.ts"
+      ],
+      "#prisma/client/*": [
+        ".prisma/orders-client/*"
+      ]
+    }
   },
   "include": ["src/**/*.ts", "src/**/*.d.ts", "scripts/**/*.ts", "prisma/**/*.ts", "tests/**/*.ts"],
   "exclude": ["dist", "node_modules"]

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { describe, beforeAll, afterAll, beforeEach, expect, it } from 'vitest';
 
-import type { PrismaClient } from '@prisma/client';
+import type { PrismaClient } from '#prisma/client';
 import type { SuperTest, Test } from 'supertest';
 
 import { createTestApp, resetState, shutdown } from './helpers/test-context';

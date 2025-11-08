@@ -1,4 +1,4 @@
-import type { Prisma, PrismaClient, User, UserRole, Role } from '@prisma/client';
+import type { Prisma, PrismaClient, User, UserRole, Role } from '#prisma/client';
 
 
 export type TransactionClient = PrismaClient | Prisma.TransactionClient;

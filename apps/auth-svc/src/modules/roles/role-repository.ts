@@ -1,4 +1,4 @@
-import type { PrismaClient, Role, RoleName } from '@prisma/client';
+import type { PrismaClient, Role, RoleName } from '#prisma/client';
 
 import type { TransactionClient } from '../users/user-repository';
 

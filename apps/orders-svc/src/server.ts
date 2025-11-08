@@ -14,7 +14,7 @@ import {
   requestIdMiddleware,
   type Logger
 } from '@apipedidos/shared';
-import type { PrismaClient } from '@prisma/client';
+import type { PrismaClient } from '#prisma/client';
 import type { Redis } from 'ioredis';
 
 import { env } from './env';

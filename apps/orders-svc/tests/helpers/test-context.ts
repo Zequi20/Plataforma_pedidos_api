@@ -2,7 +2,7 @@ import { createServer, type Server as HttpServer } from 'node:http';
 import { execSync } from 'node:child_process';
 import path from 'node:path';
 
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient } from '#prisma/client';
 import Redis from 'ioredis-mock';
 import type { Redis as RedisClient } from 'ioredis';
 import pino from 'pino';

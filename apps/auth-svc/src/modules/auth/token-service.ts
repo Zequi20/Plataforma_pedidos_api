@@ -1,5 +1,5 @@
-import { Prisma } from '@prisma/client';
-import type { PrismaClient, RefreshToken } from '@prisma/client';
+import { Prisma } from '#prisma/client';
+import type { PrismaClient, RefreshToken } from '#prisma/client';
 import type { RoleName } from '@apipedidos/shared';
 import bcrypt from 'bcrypt';
 import { randomUUID } from 'crypto';

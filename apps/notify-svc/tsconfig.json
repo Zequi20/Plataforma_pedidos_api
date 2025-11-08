@@ -9,6 +9,12 @@
     "noEmit": false,
     "baseUrl": ".",
     "paths": {
+      "#prisma/client": [
+        ".prisma/notify-client/index.d.ts"
+      ],
+      "#prisma/client/*": [
+        ".prisma/notify-client/*"
+      ],
       "dotenv-safe": ["./src/types/dotenv-safe"],
       "swagger-jsdoc": ["./src/types/swagger-jsdoc"]
     }
