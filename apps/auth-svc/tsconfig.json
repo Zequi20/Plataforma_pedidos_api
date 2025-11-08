@@ -10,7 +10,7 @@
     "baseUrl": ".",
     "paths": {
       "#prisma/client": [
-        ".prisma/auth-client/index.d.ts"
+        ".prisma/auth-client/index.js"
       ],
       "#prisma/client/*": [
         ".prisma/auth-client/*"
@@ -23,5 +23,5 @@
     "scripts/**/*.ts",
     "prisma/**/*.ts"
   ],
-  "exclude": ["dist", "node_modules"]
+  "exclude": ["dist", "node_modules", ".prisma"]
 }

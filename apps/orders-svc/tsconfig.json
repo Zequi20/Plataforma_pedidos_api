@@ -10,7 +10,7 @@
     "baseUrl": ".",
     "paths": {
       "#prisma/client": [
-        ".prisma/orders-client/index.d.ts"
+        ".prisma/orders-client/index.js"
       ],
       "#prisma/client/*": [
         ".prisma/orders-client/*"
@@ -18,5 +18,5 @@
     }
   },
   "include": ["src/**/*.ts", "src/**/*.d.ts", "scripts/**/*.ts", "prisma/**/*.ts", "tests/**/*.ts"],
-  "exclude": ["dist", "node_modules"]
+  "exclude": ["dist", "node_modules", ".prisma"]
 }

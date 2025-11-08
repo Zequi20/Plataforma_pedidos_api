@@ -24,11 +24,9 @@ const copyRecursive = async (source, destination) => {
 };
 
 const ensureExists = async (dir, label) => {
-  try {
-    await stat(dir);
-  } catch (error) {
-    throw new Error(`Missing ${label} at ${dir}. Run "pnpm install" and "prisma generate" first.`);
-  }
+  await stat(dir).catch(() => {
+    throw new Error(`Missing ${label} at ${dir}`);
+  });
 };
 
 const main = async () => {
@@ -40,16 +38,11 @@ const main = async () => {
   await mkdir(targetDir, { recursive: true });
 
   await copyRecursive(clientDir, targetDir);
-
   await mkdir(targetNodeModules, { recursive: true });
   await copyRecursive(prismaDir, path.join(targetNodeModules, '.prisma'));
-
-  console.log(
-    `[sync-prisma-client] Copied Prisma Client to ${path.relative(serviceRoot, targetDir)}`
-  );
 };
 
 main().catch(error => {
-  console.error('[sync-prisma-client] Failed to copy Prisma Client', error);
+  console.error(error);
   process.exit(1);
 });
