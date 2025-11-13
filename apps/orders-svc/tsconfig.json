@@ -9,10 +9,7 @@
     "noEmit": false,
     "baseUrl": ".",
     "paths": {
-      "#prisma/client": [
-        ".prisma/orders-client/index.d.ts",
-        ".prisma/orders-client/index.js"
-      ],
+      "#prisma/client": [".prisma/orders-client/index"],
       "#prisma/client/*": [
         ".prisma/orders-client/*"
       ]
