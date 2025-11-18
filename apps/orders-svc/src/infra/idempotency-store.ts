@@ -94,7 +94,8 @@ export class NamespacedIdempotencyStore implements IdempotencyStore {
       headers: normalizeHeaders(record.responseHeaders),
       body: serializeResponseBody(record.responseBody),
       createdAt: record.createdAt.toISOString(),
-      isBase64Encoded: record.isBase64Encoded ?? false
+      isBase64Encoded: record.isBase64Encoded ?? false,
+      requestHash: record.requestHash
     };
 
     const ttlMs = (record.expiresAt?.getTime() ?? Date.now()) - Date.now();
@@ -109,9 +110,11 @@ export class NamespacedIdempotencyStore implements IdempotencyStore {
     await this.store.set(namespaced, value, ttlSeconds);
 
     const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
-    const requestHash = createHash('sha256')
-      .update(`${namespaced}:${value.body ?? ''}:${value.statusCode}`)
-      .digest('hex');
+    const requestHash =
+      value.requestHash ??
+      createHash('sha256')
+        .update(`${namespaced}:${value.body ?? ''}:${value.statusCode}`)
+        .digest('hex');
 
     const headersToPersist: Prisma.JsonValue | null =
       Object.keys(value.headers).length > 0 ? value.headers : null;

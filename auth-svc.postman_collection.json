@@ -15,7 +15,7 @@
             "method": "POST",
             "header": [
               { "key": "Content-Type", "value": "application/json" },
-              { "key": "Idempotency-Key", "value": "reg-{{idempotency_suffix}}" }
+              { "key": "Idempotency-Key", "value": "reg-{{$guid}}" }
             ],
             "body": {
               "mode": "raw",
@@ -147,7 +147,7 @@
             "method": "POST",
             "header": [
               { "key": "Content-Type", "value": "application/json" },
-              { "key": "Idempotency-Key", "value": "reset-{{idempotency_suffix}}" }
+              { "key": "Idempotency-Key", "value": "reset-{{$guid}}" }
             ],
             "body": {
               "mode": "raw",
@@ -317,7 +317,6 @@
     { "key": "password_reset_token", "value": "" },
     { "key": "target_user_id", "value": "" },
     { "key": "target_role", "value": "MERCHANT" },
-    { "key": "idempotency_suffix", "value": "001" },
     { "key": "access_token", "value": "" },
     { "key": "refresh_token", "value": "" },
     { "key": "user_id", "value": "" },

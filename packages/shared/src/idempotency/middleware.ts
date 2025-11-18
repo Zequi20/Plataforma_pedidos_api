@@ -1,5 +1,6 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { Buffer } from 'node:buffer';
+import { createHash } from 'node:crypto';
 import type { OutgoingHttpHeaders } from 'node:http';
 
 import { HttpError } from '../http/problem';
@@ -64,6 +65,21 @@ const normalizeHeaders = (headers: OutgoingHttpHeaders): Record<string, string> 
   }, {});
 };
 
+const buildRequestHash = (req: Request, normalizedBody: NormalizedBody): string => {
+  const method = req.method.toUpperCase();
+  const path = req.originalUrl ?? req.url ?? '';
+
+  return createHash('sha256')
+    .update(method)
+    .update('|')
+    .update(path)
+    .update('|')
+    .update(normalizedBody.payload ?? '')
+    .update('|')
+    .update(normalizedBody.isBase64Encoded ? '1' : '0')
+    .digest('hex');
+};
+
 export const createIdempotencyMiddleware = (store: IdempotencyStore): RequestHandler => {
   const handler = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (!MUTATING_METHODS.has(req.method.toUpperCase())) {
@@ -87,9 +103,21 @@ export const createIdempotencyMiddleware = (store: IdempotencyStore): RequestHan
       );
     }
 
+    const normalizedRequestBody = normalizeBody(req.body);
+    const requestHash = buildRequestHash(req, normalizedRequestBody);
+
     const existing = await store.get(sanitizedKey);
 
     if (existing) {
+      if (existing.requestHash && existing.requestHash !== requestHash) {
+        return next(
+          new HttpError(409, {
+            title: 'Idempotency conflict',
+            detail: 'This Idempotency-Key was already used with a different request payload'
+          })
+        );
+      }
+
       res.setHeader('x-idempotent-replay', 'true');
       res.set(existing.headers);
       res.status(existing.statusCode);
@@ -169,7 +197,8 @@ export const createIdempotencyMiddleware = (store: IdempotencyStore): RequestHan
               headers,
               body: serializedBody.payload,
               createdAt: new Date().toISOString(),
-              isBase64Encoded: serializedBody.isBase64Encoded
+              isBase64Encoded: serializedBody.isBase64Encoded,
+              requestHash
             },
             IDEMPOTENCY_TTL_SECONDS
           );

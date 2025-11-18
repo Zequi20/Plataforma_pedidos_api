@@ -7,6 +7,7 @@ export interface StoredIdempotentResponse {
   body: string;
   createdAt: string;
   isBase64Encoded?: boolean;
+  requestHash?: string;
 }
 
 export interface IdempotencyStore {
