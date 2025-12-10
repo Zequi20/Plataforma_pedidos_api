@@ -56,7 +56,7 @@ export const createAuthenticate = (authClient: AuthClient): RequestHandler => {
       }
 
       const introspection = await authClient.introspect(token);
-
+      
       if (!introspection.active) {
         throw new HttpError(401, {
           title: 'Unauthorized',
@@ -69,7 +69,7 @@ export const createAuthenticate = (authClient: AuthClient): RequestHandler => {
       const permissions = coercePermissions(introspection.perms);
 
       const user: AuthenticatedUser = {
-        id: introspection.sub,
+        id: String(introspection.sub),
         role: primaryRole,
         roles,
         permissions,
