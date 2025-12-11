@@ -1,0 +1,20 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "dist",
+    "composite": true,
+    "declaration": true,
+    "declarationMap": true,
+    "noEmit": false,
+    "baseUrl": ".",
+    "paths": {
+      "#prisma/client": [".prisma/products-client/index"],
+      "#prisma/client/*": [
+        ".prisma/products-client/*"
+      ]
+    }
+  },
+  "include": ["src/**/*.ts", "src/**/*.d.ts", "scripts/**/*.ts", "prisma/**/*.ts", "tests/**/*.ts"],
+  "exclude": ["dist", "node_modules", ".prisma"]
+}

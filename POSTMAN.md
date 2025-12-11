@@ -31,4 +31,4 @@ Colección lista para importar y probar los tres microservicios (`auth-svc`, `or
 - Las rutas de órdenes requieren permisos: al registrar el usuario con rol `ADMIN` ya tiene todos los permisos para probar.
 - `Idempotency-Key` se genera en cada request de creación de orden para evitar conflictos.
 - Si los servicios no corren en los puertos por defecto, ajusta las variables de colección y vuelve a ejecutar.
-
+- El nuevo `products-svc` aún no está en la colección: crea requests manuales a `http://localhost:3004/api/v1/products` (POST/GET/PATCH) usando el mismo `access_token` y `Idempotency-Key` que en órdenes.

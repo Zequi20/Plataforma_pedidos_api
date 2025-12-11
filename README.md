@@ -2,7 +2,7 @@
 
 ## Overview
 
-ApiPedidos is a production-grade Node.js monorepo powered by PNPM workspaces. It contains three domain services (`auth-svc`, `orders-svc`, `notify-svc`) and a shared library package.
+ApiPedidos is a production-grade Node.js monorepo powered by PNPM workspaces. It contains four domain services (`auth-svc`, `products-svc`, `orders-svc`, `notify-svc`) and a shared library package.
 
 Each service exposes an Express HTTP API with consistent Observability, security, and operational features:
 
@@ -22,6 +22,7 @@ Role-based access control (RBAC) and shared utilities live in `packages/shared` 
 ```
 apps/
   auth-svc/      # Authentication, JWT issuance/rotation, password flows
+  products-svc/  # Product catalog per merchant
   orders-svc/    # Order lifecycle, assignments, optimistic locking
   notify-svc/    # Notification orchestration and delivery pipeline
 packages/
@@ -45,6 +46,7 @@ packages/
 2. Prepare environment files for each service
    ```bash
    cp apps/auth-svc/.env.example apps/auth-svc/.env
+   cp apps/products-svc/.env.example apps/products-svc/.env
    cp apps/orders-svc/.env.example apps/orders-svc/.env
    cp apps/notify-svc/.env.example apps/notify-svc/.env
    ```
@@ -85,9 +87,10 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
 ### Flujo integrado recomendado
 
 1. **Autenticación primero:** levanta `auth-svc` para emitir tokens JWT que el resto de servicios utilizarán.
-2. **Pedidos después:** inicia `orders-svc`, configurando `AUTH_SVC_INTROSPECT_URL=http://localhost:3001/api/v1/introspect` y reutiliza el `JWT` obtenido del Auth.
-3. **Notificaciones al final:** parte `notify-svc` para que consuma los streams de Redis y reciba eventos del servicio de pedidos.
-4. **Semillas opcionales:** ejecuta `pnpm run -r --filter ./apps/... db:seed` para contar con usuarios, pedidos demo y tokens de prueba.
+2. **Catálogo luego:** arranca `products-svc` si vas a gestionar productos/menús por comercio.
+3. **Pedidos después:** inicia `orders-svc`, configurando `AUTH_SVC_INTROSPECT_URL=http://localhost:3001/api/v1/introspect` y reutiliza el `JWT` obtenido del Auth.
+4. **Notificaciones al final:** parte `notify-svc` para que consuma los streams de Redis y reciba eventos del servicio de pedidos.
+5. **Semillas opcionales:** ejecuta `pnpm run -r --filter ./apps/... db:seed` para contar con usuarios, pedidos demo y tokens de prueba.
 
 ### Auth Service (`apps/auth-svc`, puerto 3001)
 
@@ -117,6 +120,32 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
      ```
    - Refrescar/invalidar tokens (`/auth/refresh`, `/auth/logout`), consultar perfil (`/auth/me`) y administrar roles (`/roles/assign`) utilizando el `accessToken` devuelto.
 4. **Integración:** otros servicios validan tokens mediante `POST /api/v1/introspect` enviando `{ "token": "<access-token>" }`.
+
+### Products Service (`apps/products-svc`, puerto 3004)
+
+1. **Configurar `.env`** con la URL del Auth (`AUTH_SVC_INTROSPECT_URL=http://localhost:3001/api/v1/introspect`), DB y Redis.
+2. **Migrar/sembrar y ejecutar**
+   ```bash
+   pnpm --filter @apipedidos/products-svc prisma:generate
+   pnpm --filter @apipedidos/products-svc migrate
+   pnpm --filter @apipedidos/products-svc db:seed   # opcional
+   pnpm --filter @apipedidos/products-svc dev
+   ```
+3. **Operaciones clave**
+   - Crear producto (permiso `products:create`):
+     ```bash
+     curl -X POST http://localhost:3004/api/v1/products \
+       -H "Authorization: Bearer <merchant-or-admin-token>" \
+       -H "Content-Type: application/json" \
+       -H "Idempotency-Key: PROD-001" \
+       -d '{ "merchantId": "11111111-1111-1111-1111-111111111111", "sku": "SKU-01", "name": "Burger", "price": 7.50, "currency": "USD", "available": true }'
+     ```
+   - Listar productos:
+     ```bash
+     curl -X GET "http://localhost:3004/api/v1/products?merchantId=11111111-1111-1111-1111-111111111111&limit=20" \
+       -H "Authorization: Bearer <token>"
+     ```
+   - Obtener/actualizar por id: `GET /products/{id}`, `PATCH /products/{id}` (permiso `products:update`).
 
 ### Orders Service (`apps/orders-svc`, puerto 3002)
 
@@ -183,6 +212,12 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
 - Refresh token storage with hashed persistence and revocation chains
 - Password reset flow emitting `PasswordResetRequested` outbox events
 - RBAC scaffolding aligned with roles: `ADMIN`, `MERCHANT`, `COURIER`, `CUSTOMER`
+
+### Products Service (`apps/products-svc`)
+- Catálogo por comercio con SKU único y filtros por disponibilidad/merchant.
+- Creación idempotente y validaciones de moneda (3 chars) y precio decimal.
+- Paginación con cursor y búsqueda por nombre/SKU (`q`).
+- RBAC: admins/merchants crean/actualizan; customers/couriers leen.
 
 ### Orders Service (`apps/orders-svc`)
 - Order creation with rich item payloads and consistent totals

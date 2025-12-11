@@ -1,0 +1,108 @@
+import { Prisma, type PrismaClient, type Product } from '#prisma/client';
+
+export interface CreateProductInput {
+  merchantId: string;
+  sku: string;
+  name: string;
+  description?: string;
+  price: number;
+  currency: string;
+  available?: boolean;
+  metadata?: Record<string, unknown>;
+}
+
+export interface UpdateProductInput {
+  id: string;
+  merchantId?: string;
+  sku?: string;
+  name?: string;
+  description?: string | null;
+  price?: number;
+  currency?: string;
+  available?: boolean;
+  metadata?: Record<string, unknown> | null;
+}
+
+export interface ListProductsFilters {
+  merchantId?: string;
+  available?: boolean;
+  query?: string;
+  limit?: number;
+  cursor?: string;
+}
+
+export class ProductService {
+  constructor(private readonly prisma: PrismaClient) {}
+
+  async createProduct(input: CreateProductInput): Promise<Product> {
+    const price = new Prisma.Decimal(input.price);
+
+    return this.prisma.product.create({
+      data: {
+        merchantId: input.merchantId,
+        sku: input.sku,
+        name: input.name,
+        description: input.description,
+        price,
+        currency: input.currency,
+        available: input.available ?? true,
+        metadata: input.metadata
+      }
+    });
+  }
+
+  async listProducts(filters: ListProductsFilters): Promise<Product[]> {
+    const where: Prisma.ProductWhereInput = {};
+
+    if (filters.merchantId) {
+      where.merchantId = filters.merchantId;
+    }
+
+    if (typeof filters.available === 'boolean') {
+      where.available = filters.available;
+    }
+
+    if (filters.query) {
+      const q = filters.query.trim();
+      if (q.length > 0) {
+        where.OR = [
+          { name: { contains: q, mode: 'insensitive' } },
+          { sku: { contains: q, mode: 'insensitive' } }
+        ];
+      }
+    }
+
+    const take = Math.min(filters.limit ?? 20, 100);
+
+    return this.prisma.product.findMany({
+      where,
+      take,
+      orderBy: { createdAt: 'desc' },
+      ...(filters.cursor ? { skip: 1, cursor: { id: filters.cursor } } : {})
+    });
+  }
+
+  async getProductById(id: string): Promise<Product | null> {
+    return this.prisma.product.findUnique({
+      where: { id }
+    });
+  }
+
+  async updateProduct(input: UpdateProductInput): Promise<Product> {
+    const data: Prisma.ProductUpdateInput = {};
+
+    if (input.merchantId !== undefined) data.merchantId = input.merchantId;
+    if (input.sku !== undefined) data.sku = input.sku;
+    if (input.name !== undefined) data.name = input.name;
+    if (input.description !== undefined) data.description = input.description;
+    if (input.price !== undefined) data.price = new Prisma.Decimal(input.price);
+    if (input.currency !== undefined) data.currency = input.currency;
+    if (input.available !== undefined) data.available = input.available;
+    if (input.metadata !== undefined) data.metadata = input.metadata;
+
+    return this.prisma.product.update({
+      where: { id: input.id },
+      data
+    });
+  }
+}

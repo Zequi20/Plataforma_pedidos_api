@@ -1,0 +1,39 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../.prisma/products-client"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model Product {
+  id          String   @id @default(uuid())
+  merchantId  String
+  sku         String   @unique
+  name        String
+  description String?
+  price       Decimal  @db.Decimal(12, 2)
+  currency    String   @db.VarChar(3)
+  available   Boolean  @default(true)
+  metadata    Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([merchantId])
+  @@index([available])
+}
+
+model IdempotencyKey {
+  key             String   @id
+  requestHash     String
+  responseBody    Json?
+  responseHeaders Json?
+  isBase64Encoded Boolean @default(false)
+  statusCode      Int
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  expiresAt       DateTime?
+}

@@ -11,6 +11,9 @@ export type Permission =
   | 'orders:manage'
   | 'orders:assign'
   | 'orders:update-status'
+  | 'products:create'
+  | 'products:read'
+  | 'products:update'
   | 'notifications:send'
   | 'notifications:read';
 
@@ -34,6 +37,9 @@ const ROLE_PERMISSIONS: Record<RoleName, Permission[]> = {
     'orders:manage',
     'orders:assign',
     'orders:update-status',
+    'products:create',
+    'products:read',
+    'products:update',
     'notifications:send',
     'notifications:read'
   ],
@@ -43,11 +49,20 @@ const ROLE_PERMISSIONS: Record<RoleName, Permission[]> = {
     'orders:read',
     'orders:manage',
     'orders:update-status',
+    'products:create',
+    'products:read',
+    'products:update',
     'notifications:send',
     'notifications:read'
   ],
-  COURIER: ['orders:read', 'orders:assign', 'orders:update-status', 'notifications:read'],
-  CUSTOMER: ['orders:create', 'orders:read', 'notifications:read']
+  COURIER: [
+    'orders:read',
+    'orders:assign',
+    'orders:update-status',
+    'products:read',
+    'notifications:read'
+  ],
+  CUSTOMER: ['orders:create', 'orders:read', 'products:read', 'notifications:read']
 };
 
 export const listPermissionsForRole = (role: RoleName): Permission[] => {
