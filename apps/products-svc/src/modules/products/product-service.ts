@@ -34,6 +34,14 @@ export interface ListProductsFilters {
 export class ProductService {
   constructor(private readonly prisma: PrismaClient) {}
 
+  private toMetadataInput(
+    metadata: Record<string, unknown> | null | undefined
+  ): Prisma.NullableJsonNullValueInput | Prisma.InputJsonValue | undefined {
+    if (metadata === undefined) return undefined;
+    if (metadata === null) return Prisma.DbNull;
+    return metadata as Prisma.InputJsonValue;
+  }
+
   async createProduct(input: CreateProductInput): Promise<Product> {
     const price = new Prisma.Decimal(input.price);
 
@@ -46,7 +54,7 @@ export class ProductService {
         price,
         currency: input.currency,
         available: input.available ?? true,
-        metadata: input.metadata
+        metadata: this.toMetadataInput(input.metadata)
       }
     });
   }
@@ -98,7 +106,7 @@ export class ProductService {
     if (input.price !== undefined) data.price = new Prisma.Decimal(input.price);
     if (input.currency !== undefined) data.currency = input.currency;
     if (input.available !== undefined) data.available = input.available;
-    if (input.metadata !== undefined) data.metadata = input.metadata;
+    if (input.metadata !== undefined) data.metadata = this.toMetadataInput(input.metadata);
 
     return this.prisma.product.update({
       where: { id: input.id },

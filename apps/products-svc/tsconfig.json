@@ -12,7 +12,9 @@
       "#prisma/client": [".prisma/products-client/index"],
       "#prisma/client/*": [
         ".prisma/products-client/*"
-      ]
+      ],
+      "dotenv-safe": ["./src/types/dotenv-safe"],
+      "swagger-jsdoc": ["./src/types/swagger-jsdoc"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.d.ts", "scripts/**/*.ts", "prisma/**/*.ts", "tests/**/*.ts"],
