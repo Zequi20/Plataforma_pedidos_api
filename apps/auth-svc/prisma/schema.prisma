@@ -17,6 +17,11 @@ enum RoleName {
   CUSTOMER
 }
 
+enum MerchantRole {
+  OWNER
+  STAFF
+}
+
 enum OutboxStatus {
   PENDING
   PROCESSING
@@ -33,6 +38,7 @@ model User {
   createdAt           DateTime              @default(now())
   updatedAt           DateTime              @updatedAt
   roles               UserRole[]
+  merchantMemberships MerchantMember[]
   refreshTokens       RefreshToken[]
   passwordResetTokens PasswordResetToken[]
 }
@@ -89,6 +95,33 @@ model PasswordResetToken {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+model Merchant {
+  id          Int              @id @default(autoincrement())
+  name        String
+  contactEmail String?
+  metadata    Json?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  members MerchantMember[]
+
+  @@index([name])
+}
+
+model MerchantMember {
+  merchantId Int
+  userId     Int
+  role       MerchantRole @default(OWNER)
+  joinedAt   DateTime      @default(now())
+
+  merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([merchantId, userId])
+  @@unique([userId])
+  @@index([merchantId])
 }
 
 model OutboxEvent {

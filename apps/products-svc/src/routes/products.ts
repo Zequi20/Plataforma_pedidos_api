@@ -24,8 +24,12 @@ interface ProductsDependencies {
   authenticate: RequestHandler;
 }
 
+const numericIdSchema = z.union([z.coerce.number().int().positive(), z.string().regex(/^\d+$/)]).transform(value =>
+  Number(value)
+);
+
 const createProductSchema = z.object({
-  merchantId: z.string().uuid(),
+  merchantId: numericIdSchema,
   sku: z.string().min(1).max(120),
   name: z.string().min(1).max(255),
   description: z.string().max(2000).optional(),
@@ -38,7 +42,7 @@ const createProductSchema = z.object({
 const updateProductSchema = createProductSchema
   .partial()
   .extend({
-    merchantId: z.string().uuid().optional(),
+    merchantId: numericIdSchema.optional(),
     price: z.number().positive().optional()
   })
   .refine(data => Object.keys(data).length > 0, {
@@ -46,7 +50,11 @@ const updateProductSchema = createProductSchema
   });
 
 const listProductsQuerySchema = z.object({
-  merchantId: z.string().uuid().optional(),
+  merchantId: z
+    .string()
+    .regex(/^\d+$/)
+    .optional()
+    .transform(value => (value === undefined ? undefined : Number(value))),
   available: z
     .union([z.string(), z.boolean()])
     .optional()

@@ -17,7 +17,7 @@ export interface ProductResponse {
 export const presentProduct = (product: Product): ProductResponse => {
   return {
     id: product.id,
-    merchantId: product.merchantId,
+    merchantId: product.merchantId.toString(),
     sku: product.sku,
     name: product.name,
     description: product.description,

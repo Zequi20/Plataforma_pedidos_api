@@ -4,8 +4,8 @@ const prisma = new PrismaClient();
 
 const seedProducts = [
   {
-    id: '11111111-1111-1111-1111-111111111111',
-    merchantId: '22222222-2222-2222-2222-222222222222',
+    id: 1111,
+    merchantId: 1,
     sku: 'SKU-100',
     name: 'Demo Burger',
     description: 'Hamburguesa clásica con queso',
@@ -15,8 +15,8 @@ const seedProducts = [
     metadata: { category: 'food' }
   },
   {
-    id: '33333333-3333-3333-3333-333333333333',
-    merchantId: '22222222-2222-2222-2222-222222222222',
+    id: 3333,
+    merchantId: 1,
     sku: 'SKU-200',
     name: 'Papas fritas',
     description: 'Porción mediana',

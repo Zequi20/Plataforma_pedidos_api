@@ -14,6 +14,16 @@ const seed = async (): Promise<void> => {
       })
     )
   );
+
+  await prisma.merchant.upsert({
+    where: { id: 1 },
+    update: {},
+    create: {
+      id: 1,
+      name: 'Merchant Demo',
+      contactEmail: 'merchant@example.com'
+    }
+  });
 };
 
 seed()

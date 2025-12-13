@@ -26,7 +26,7 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => ({
         type: 'object',
         properties: {
           id: { type: 'integer', format: 'int64' },
-          merchantId: { type: 'string', format: 'uuid' },
+          merchantId: { type: 'string', pattern: '^\\d+$' },
           sku: { type: 'string' },
           name: { type: 'string' },
           description: { type: 'string', nullable: true },
@@ -49,7 +49,7 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => ({
         type: 'object',
         required: ['merchantId', 'sku', 'name', 'price', 'currency'],
         properties: {
-          merchantId: { type: 'string', format: 'uuid' },
+          merchantId: { type: 'string', pattern: '^\\d+$' },
           sku: { type: 'string' },
           name: { type: 'string' },
           description: { type: 'string' },
@@ -62,7 +62,7 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => ({
       UpdateProductInput: {
         type: 'object',
         properties: {
-          merchantId: { type: 'string', format: 'uuid' },
+          merchantId: { type: 'string', pattern: '^\\d+$' },
           sku: { type: 'string' },
           name: { type: 'string' },
           description: { type: 'string' },
@@ -79,7 +79,7 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => ({
       get: {
         summary: 'List products',
         parameters: [
-          { in: 'query', name: 'merchantId', schema: { type: 'string', format: 'uuid' } },
+          { in: 'query', name: 'merchantId', schema: { type: 'string', pattern: '^\\d+$' } },
           { in: 'query', name: 'available', schema: { type: 'boolean' } },
           { in: 'query', name: 'q', schema: { type: 'string' } },
           { in: 'query', name: 'limit', schema: { type: 'integer', maximum: 100 } },

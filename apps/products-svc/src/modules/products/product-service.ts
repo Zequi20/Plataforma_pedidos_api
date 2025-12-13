@@ -1,7 +1,7 @@
 import { Prisma, type PrismaClient, type Product } from '#prisma/client';
 
 export interface CreateProductInput {
-  merchantId: string;
+  merchantId: number;
   sku: string;
   name: string;
   description?: string;
@@ -13,7 +13,7 @@ export interface CreateProductInput {
 
 export interface UpdateProductInput {
   id: number;
-  merchantId?: string;
+  merchantId?: number;
   sku?: string;
   name?: string;
   description?: string | null;
@@ -24,7 +24,7 @@ export interface UpdateProductInput {
 }
 
 export interface ListProductsFilters {
-  merchantId?: string;
+  merchantId?: number;
   available?: boolean;
   query?: string;
   limit?: number;

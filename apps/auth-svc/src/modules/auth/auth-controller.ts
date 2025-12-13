@@ -58,7 +58,8 @@ const registerSchema = z.object({
   email: z.string().email(),
   password: z.string().min(8),
   phone: z.string().min(5).max(20).optional().nullable(),
-  role: roleSchema.optional()
+  role: roleSchema.optional(),
+  merchantId: z.coerce.number().int().positive().optional()
 });
 
 const loginSchema = z.object({
@@ -85,7 +86,7 @@ const introspectSchema = z.object({
 
 type ResponseUser = Pick<
   UserProfile,
-  'id' | 'email' | 'phone' | 'isActive' | 'roles' | 'permissions'
+  'id' | 'email' | 'phone' | 'isActive' | 'roles' | 'permissions' | 'merchantId'
 >;
 
 type AuthTokensResponse = {
@@ -104,6 +105,7 @@ type IntrospectionActiveResponse = {
   perms: Permission[];
   exp?: number;
   email?: string;
+  merchantId?: string | null;
 };
 
 type IntrospectionInactiveResponse = {
@@ -141,6 +143,7 @@ const toResponseUser = (profile: UserProfile): ResponseUser => ({
   email: profile.email,
   phone: profile.phone,
   isActive: profile.isActive,
+  merchantId: profile.merchantId ?? undefined,
   roles: profile.roles,
   permissions: profile.permissions
 });
@@ -298,7 +301,8 @@ export class AuthController {
       roles,
       perms: permissions,
       exp: payload.exp,
-      email: payload.email
+      email: payload.email,
+      merchantId: typeof payload.merchantId === 'string' ? payload.merchantId : undefined
     });
   };
 

@@ -20,6 +20,7 @@ export type UserWithRoles = Prisma.UserGetPayload<{
         assignedAt: 'asc';
       };
     };
+    merchantMemberships: true;
   };
 }>;
 
@@ -63,7 +64,8 @@ export class UserRepository {
             role: true
           },
           orderBy: { assignedAt: 'asc' }
-        }
+        },
+        merchantMemberships: true
       }
     });
   }
@@ -79,7 +81,8 @@ export class UserRepository {
             role: true
           },
           orderBy: { assignedAt: 'asc' }
-        }
+        },
+        merchantMemberships: true
       }
     });
   }

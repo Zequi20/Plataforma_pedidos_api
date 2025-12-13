@@ -27,6 +27,7 @@ interface AccessPayload {
   roles: RoleName[];
   perms: Permission[];
   email?: string;
+  merchantId?: string | null;
   role?: RoleName;
   iss?: string;
   aud?: string | string[];
@@ -51,7 +52,8 @@ export class TokenService {
       sub: user.id,
       roles: user.roles,
       perms: user.permissions,
-      email: user.email
+      email: user.email,
+      merchantId: user.merchantId ?? null
     };
 
     if (user.roles.length > 0) {
@@ -164,7 +166,8 @@ export class TokenService {
         include: {
           roles: {
             include: { role: true }
-          }
+          },
+          merchantMemberships: true
         }
       });
 
@@ -178,11 +181,13 @@ export class TokenService {
 
       const roles = userRecord.roles.map(entry => entry.role.name);
       const permissions = listPermissionsForRoles(roles);
+      const merchantId = userRecord.merchantMemberships[0]?.merchantId ?? null;
       const user: UserProfile = {
         id: userRecord.id,
         email: userRecord.email,
         phone: userRecord.phone,
         isActive: userRecord.isActive,
+        merchantId: merchantId !== null && merchantId !== undefined ? String(merchantId) : null,
         roles,
         permissions,
         createdAt: userRecord.createdAt,

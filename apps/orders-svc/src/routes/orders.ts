@@ -40,8 +40,12 @@ const orderItemSchema = z.object({
   unitPrice: z.number().positive()
 });
 
+const numericIdSchema = z.union([z.coerce.number().int().positive(), z.string().regex(/^\d+$/)]).transform(value =>
+  Number(value)
+);
+
 const createOrderSchema = z.object({
-  merchantId: z.string().uuid(),
+  merchantId: numericIdSchema,
   address: z.string().min(1).max(1024),
   items: z.array(orderItemSchema).min(1),
   currency: z.string().length(3).optional(),
@@ -79,7 +83,7 @@ const listOrdersQuerySchema = z.object({
       return valid;
     }),
   limit: z.coerce.number().int().positive().max(100).optional(),
-  cursor: z.string().uuid().optional(),
+  cursor: z.string().regex(/^\d+$/).optional(),
   roleScope: z.enum(['customer', 'merchant', 'courier', 'admin']).optional()
 });
 

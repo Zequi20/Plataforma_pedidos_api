@@ -1,4 +1,4 @@
-import { RoleName } from '#prisma/client';
+import { MerchantRole, RoleName } from '#prisma/client';
 import type { Prisma, PrismaClient, } from '#prisma/client';
 import bcrypt from 'bcrypt';
 import type { Logger } from 'pino';
@@ -7,6 +7,7 @@ import { PrismaClientKnownRequestError } from '#prisma/client/runtime/library';
 import { HttpError, listPermissionsForRoles, type Permission } from '@apipedidos/shared';
 
 import { RoleRepository } from '../roles/role-repository';
+import { MerchantRepository } from '../merchants/merchant-repository';
 import { UserRepository, type TransactionClient } from './user-repository';
 
 export interface CreateUserInput {
@@ -14,6 +15,7 @@ export interface CreateUserInput {
   password: string;
   phone?: string | null;
   role?: RoleName;
+  merchantId?: number | null;
 }
 
 export interface UserProfile {
@@ -21,6 +23,7 @@ export interface UserProfile {
   email: string;
   phone?: string | null;
   isActive: boolean;
+  merchantId?: string | null;
   roles: RoleName[];
   permissions: Permission[];
   createdAt: Date;
@@ -32,6 +35,7 @@ type UserWithRoles = Prisma.UserGetPayload<{
     roles: {
       include: { role: true };
     };
+    merchantMemberships: true;
   };
 }>;
 
@@ -42,12 +46,14 @@ const mapUser = (record: UserWithRoles | null): UserProfile | null => {
 
   const roles = record.roles.map(entry => entry.role.name);
   const permissions = listPermissionsForRoles(roles);
+  const merchantId = record.merchantMemberships[0]?.merchantId ?? null;
 
   return {
     id: record.id,
     email: record.email,
     phone: record.phone,
     isActive: record.isActive,
+    merchantId: merchantId !== null && merchantId !== undefined ? String(merchantId) : null,
     roles,
     permissions,
     createdAt: record.createdAt,
@@ -58,10 +64,12 @@ const mapUser = (record: UserWithRoles | null): UserProfile | null => {
 export class UserService {
   private readonly userRepository: UserRepository;
   private readonly roleRepository: RoleRepository;
+  private readonly merchantRepository: MerchantRepository;
 
   constructor(private readonly prisma: PrismaClient, private readonly logger: Logger) {
     this.userRepository = new UserRepository(prisma);
     this.roleRepository = new RoleRepository(prisma);
+    this.merchantRepository = new MerchantRepository(prisma);
   }
 
   private getClient(client?: TransactionClient): TransactionClient {
@@ -85,6 +93,18 @@ export class UserService {
 
       const role = await this.roleRepository.ensureByName(defaultRole, db);
       await this.userRepository.addRole(user.id, role.id, undefined, db);
+
+      if (input.merchantId) {
+        const merchant = await this.merchantRepository.findById(input.merchantId, db);
+        if (!merchant) {
+          throw new HttpError(404, {
+            title: 'Merchant not found',
+            detail: 'Merchant does not exist'
+          });
+        }
+
+        await this.merchantRepository.upsertMember(input.merchantId, user.id, MerchantRole.OWNER, db);
+      }
 
       const withRoles = await this.userRepository.findWithRolesById(user.id, db);
       return mapUser(withRoles)!;

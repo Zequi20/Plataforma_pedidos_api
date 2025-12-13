@@ -39,7 +39,7 @@ export const presentOrder = (order: OrderWithHistory): OrderResponse => {
   return {
     id: order.id.toString(),
     customerId: order.customerId,
-    merchantId: order.merchantId,
+    merchantId: order.merchantId.toString(),
     courierId: order.courierId,
     status: order.status,
     items: (order.items as unknown as OrderItemResponse[]) ?? [],

@@ -66,6 +66,7 @@ export const createAuthenticate = (authClient: AuthClient): AuthenticateMiddlewa
 
     const roles = resolveRoles(result);
     const primaryRole = roles[0] ?? 'CUSTOMER';
+    const merchantId = result.merchantId ? Number(result.merchantId) : undefined;
 
     const request = req as RequestWithUser;
 
@@ -75,7 +76,7 @@ export const createAuthenticate = (authClient: AuthClient): AuthenticateMiddlewa
       roles,
       permissions: resolvePermissions(result.perms),
       email: result.email,
-      merchantId: result.merchantId,
+      merchantId: merchantId && Number.isFinite(merchantId) ? merchantId : undefined,
       courierId: result.courierId
     } satisfies AuthenticatedUser;
 

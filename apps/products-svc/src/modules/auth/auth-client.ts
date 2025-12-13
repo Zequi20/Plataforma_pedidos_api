@@ -12,7 +12,7 @@ interface IntrospectSuccess {
   perms?: string[];
   exp?: number;
   email?: string;
-  merchantId?: string;
+  merchantId?: number | string;
   courierId?: string;
 }
 

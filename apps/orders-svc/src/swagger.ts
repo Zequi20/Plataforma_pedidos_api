@@ -58,7 +58,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
             properties: {
               id: { type: 'string', format: 'uuid' },
               customerId: { type: 'string', format: 'uuid' },
-              merchantId: { type: 'string', format: 'uuid' },
+              merchantId: { type: 'string', pattern: '^\\d+$' },
               courierId: { type: 'string', format: 'uuid', nullable: true },
               status: {
                 type: 'string',
@@ -98,7 +98,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
           CreateOrderRequest: {
             type: 'object',
             properties: {
-              merchantId: { type: 'string', format: 'uuid' },
+              merchantId: { type: 'string', pattern: '^\\d+$' },
               address: { type: 'string' },
               currency: { type: 'string', minLength: 3, maxLength: 3 },
               notes: { type: 'string' },
@@ -191,7 +191,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
             {
               name: 'cursor',
               in: 'query',
-              schema: { type: 'string', format: 'uuid' }
+              schema: { type: 'string', pattern: '^\\d+$' }
             }
           ],
           responses: {

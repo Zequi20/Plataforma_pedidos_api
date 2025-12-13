@@ -6,7 +6,7 @@ const seed = async (): Promise<void> => {
   await prisma.order.create({
     data: {
       customerId: 'customer-demo',
-      merchantId: 'merchant-demo',
+      merchantId: 1,
       courierId: null,
       status: OrderStatus.PLACED,
       items: [

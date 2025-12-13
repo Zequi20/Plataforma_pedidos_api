@@ -28,7 +28,7 @@ enum OutboxStatus {
 model Order {
   id          Int         @id @default(autoincrement())
   customerId  String
-  merchantId  String
+  merchantId  Int
   courierId   String?
   status      OrderStatus @default(PLACED)
   items       Json

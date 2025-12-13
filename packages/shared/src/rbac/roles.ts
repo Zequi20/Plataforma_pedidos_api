@@ -22,7 +22,7 @@ export interface AuthenticatedUser {
   role: RoleName;
   roles: RoleName[];
   permissions: Permission[];
-  merchantId?: string;
+  merchantId?: number;
   courierId?: string;
   email?: string;
 }

@@ -63,7 +63,7 @@ export interface OrderItemInput {
 }
 
 export interface CreateOrderInput {
-  merchantId: string;
+  merchantId: number;
   customerId: string;
   address: string;
   items: OrderItemInput[];
@@ -78,7 +78,7 @@ export interface AssignCourierInput {
   assignedBy: string;
   expectedVersion: number;
   actorRoles: RoleName[];
-  merchantId?: string | null;
+  merchantId?: number | null;
   actorId: string;
 }
 
@@ -88,13 +88,13 @@ export interface UpdateStatusInput {
   expectedVersion: number;
   actorId: string;
   actorRoles: RoleName[];
-  merchantId?: string | null;
+  merchantId?: number | null;
   courierId?: string | null;
 }
 
 export interface ListOrdersFilters {
   customerId?: string;
-  merchantId?: string;
+  merchantId?: number;
   courierId?: string;
   statuses?: OrderStatus[];
   limit?: number;
@@ -163,7 +163,7 @@ export class OrderService {
         {
           orderId: formatOrderId(order.id),
           customerId: order.customerId,
-          merchantId: order.merchantId,
+          merchantId: order.merchantId.toString(),
           status: order.status,
           total: total.toString(),
           currency: order.currency,
@@ -246,7 +246,7 @@ export class OrderService {
         orderId,
         courierId: input.courierId,
         customerId: order.customerId,
-        merchantId: order.merchantId,
+        merchantId: order.merchantId.toString(),
         assignedBy: input.assignedBy,
         assignedAt: new Date().toISOString()
       });
@@ -323,7 +323,7 @@ export class OrderService {
         changedBy: input.actorId,
         changedAt: new Date().toISOString(),
         customerId: order.customerId,
-        merchantId: order.merchantId,
+        merchantId: order.merchantId.toString(),
         courierId: order.courierId
       });
 
@@ -374,13 +374,13 @@ export class OrderService {
     return this.repository.list(where, { take, cursor: filters.cursor });
   }
 
-  private ensureActorCanMutate(order: { merchantId: string; courierId: string | null }, input: UpdateStatusInput): void {
+  private ensureActorCanMutate(order: { merchantId: number; courierId: string | null }, input: UpdateStatusInput): void {
     if (input.actorRoles.includes('ADMIN')) {
       return;
     }
 
     if (input.actorRoles.includes('MERCHANT')) {
-      if (!input.merchantId || order.merchantId !== input.merchantId) {
+      if (input.merchantId === undefined || order.merchantId !== input.merchantId) {
         throw new HttpError(403, {
           title: 'Forbidden',
           detail: 'Merchant cannot mutate orders for another merchant'
@@ -405,13 +405,13 @@ export class OrderService {
     });
   }
 
-  private ensureAssignmentAllowed(order: { merchantId: string }, input: AssignCourierInput): void {
+  private ensureAssignmentAllowed(order: { merchantId: number }, input: AssignCourierInput): void {
     if (input.actorRoles.includes('ADMIN')) {
       return;
     }
 
     if (input.actorRoles.includes('MERCHANT')) {
-      if (!input.merchantId || order.merchantId !== input.merchantId) {
+      if (input.merchantId === undefined || order.merchantId !== input.merchantId) {
         throw new HttpError(403, {
           title: 'Forbidden',
           detail: 'Merchant cannot assign orders for another merchant'
@@ -428,11 +428,12 @@ export class OrderService {
 
   private publishRealtimeSnapshot(order: OrderWithHistory, event: string): void {
     const orderId = formatOrderId(order.id);
+    const merchantId = order.merchantId.toString();
     const payload: OrderRealtimePayload = {
       id: orderId,
       status: order.status,
       customerId: order.customerId,
-      merchantId: order.merchantId,
+      merchantId,
       courierId: order.courierId,
       version: order.version,
       updatedAt: order.updatedAt.toISOString(),
@@ -444,7 +445,7 @@ export class OrderService {
 
     this.gateway.emitToOrder(orderId, 'orders.updated', payload);
     this.gateway.emitToUser(order.customerId, event, payload);
-    this.gateway.emitToUser(order.merchantId, event, payload);
+    this.gateway.emitToUser(merchantId, event, payload);
     if (order.courierId) {
       this.gateway.emitToUser(order.courierId, event, payload);
     }
