@@ -57,7 +57,7 @@ const listProductsQuerySchema = z.object({
     }),
   q: z.string().optional(),
   limit: z.coerce.number().int().positive().max(100).optional(),
-  cursor: z.string().uuid().optional()
+  cursor: z.coerce.number().int().positive().optional()
 });
 
 type AsyncRequestHandler = (
@@ -95,14 +95,17 @@ const requireActor = (req: RequestWithMaybeUser): AuthenticatedUser => {
   });
 };
 
-const requireProductId = (params: { productId?: string }): string => {
+const requireProductId = (params: { productId?: string }): number => {
   if (params.productId) {
-    return params.productId;
+    const id = Number(params.productId);
+    if (Number.isInteger(id) && id > 0) {
+      return id;
+    }
   }
 
   throw new HttpError(400, {
     title: 'Invalid request',
-    detail: 'Product identifier is required'
+    detail: 'Product identifier is required and must be a positive integer'
   });
 };
 
@@ -118,7 +121,7 @@ const toCreateProductInput = (body: z.infer<typeof createProductSchema>): Create
 });
 
 const toUpdateProductInput = (
-  productId: string,
+  productId: number,
   body: z.infer<typeof updateProductSchema>
 ): UpdateProductInput => ({
   id: productId,

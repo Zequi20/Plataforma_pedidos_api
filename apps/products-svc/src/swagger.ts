@@ -25,7 +25,7 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => ({
       Product: {
         type: 'object',
         properties: {
-          id: { type: 'string', format: 'uuid' },
+          id: { type: 'integer', format: 'int64' },
           merchantId: { type: 'string', format: 'uuid' },
           sku: { type: 'string' },
           name: { type: 'string' },
@@ -42,7 +42,7 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => ({
         type: 'object',
         properties: {
           data: { type: 'array', items: { $ref: '#/components/schemas/Product' } },
-          cursor: { type: 'string', format: 'uuid', nullable: true }
+          cursor: { type: 'integer', format: 'int64', nullable: true }
         }
       },
       CreateProductInput: {
@@ -83,7 +83,7 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => ({
           { in: 'query', name: 'available', schema: { type: 'boolean' } },
           { in: 'query', name: 'q', schema: { type: 'string' } },
           { in: 'query', name: 'limit', schema: { type: 'integer', maximum: 100 } },
-          { in: 'query', name: 'cursor', schema: { type: 'string', format: 'uuid' } }
+          { in: 'query', name: 'cursor', schema: { type: 'integer', format: 'int64' } }
         ],
         responses: {
           200: {
@@ -122,7 +122,7 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => ({
       get: {
         summary: 'Get product by id',
         parameters: [
-          { in: 'path', name: 'productId', required: true, schema: { type: 'string', format: 'uuid' } }
+          { in: 'path', name: 'productId', required: true, schema: { type: 'integer', format: 'int64' } }
         ],
         responses: {
           200: {
@@ -139,7 +139,7 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => ({
       patch: {
         summary: 'Update product',
         parameters: [
-          { in: 'path', name: 'productId', required: true, schema: { type: 'string', format: 'uuid' } }
+          { in: 'path', name: 'productId', required: true, schema: { type: 'integer', format: 'int64' } }
         ],
         requestBody: {
           required: true,

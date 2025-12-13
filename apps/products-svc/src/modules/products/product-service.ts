@@ -12,7 +12,7 @@ export interface CreateProductInput {
 }
 
 export interface UpdateProductInput {
-  id: string;
+  id: number;
   merchantId?: string;
   sku?: string;
   name?: string;
@@ -28,7 +28,7 @@ export interface ListProductsFilters {
   available?: boolean;
   query?: string;
   limit?: number;
-  cursor?: string;
+  cursor?: number;
 }
 
 export class ProductService {
@@ -90,7 +90,7 @@ export class ProductService {
     });
   }
 
-  async getProductById(id: string): Promise<Product | null> {
+  async getProductById(id: number): Promise<Product | null> {
     return this.prisma.product.findUnique({
       where: { id }
     });

@@ -1,7 +1,7 @@
 import type { Product } from '#prisma/client';
 
 export interface ProductResponse {
-  id: string;
+  id: number;
   merchantId: string;
   sku: string;
   name: string;
