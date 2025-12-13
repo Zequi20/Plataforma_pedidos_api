@@ -10,13 +10,21 @@ export interface OrderHistoryEntryResponse {
   changedAt: string;
 }
 
+export interface OrderItemResponse {
+  productId: number;
+  sku?: string | null;
+  name: string;
+  quantity: number;
+  unitPrice: number;
+}
+
 export interface OrderResponse {
   id: string;
   customerId: string;
   merchantId: string;
   courierId: string | null;
   status: OrderStatus;
-  items: unknown;
+  items: OrderItemResponse[];
   total: string;
   currency: string;
   address: string;
@@ -34,7 +42,7 @@ export const presentOrder = (order: OrderWithHistory): OrderResponse => {
     merchantId: order.merchantId,
     courierId: order.courierId,
     status: order.status,
-    items: order.items,
+    items: (order.items as unknown as OrderItemResponse[]) ?? [],
     total: order.total.toString(),
     currency: order.currency,
     address: order.address,

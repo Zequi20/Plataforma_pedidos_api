@@ -33,6 +33,7 @@ const advisoryKey = (orderId: string): bigint => {
 
 const serializeOrderItems = (items: OrderItemInput[]): Prisma.InputJsonValue =>
   items.map(item => ({
+    productId: item.productId,
     sku: item.sku ?? null,
     name: item.name,
     quantity: item.quantity,
@@ -54,6 +55,7 @@ export type OrderWithHistory = Prisma.OrderGetPayload<{
 }>;
 
 export interface OrderItemInput {
+  productId: number;
   sku?: string;
   name: string;
   quantity: number;

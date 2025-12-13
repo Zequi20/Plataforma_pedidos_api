@@ -31,12 +31,13 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
           OrderItem: {
             type: 'object',
             properties: {
+              productId: { type: 'integer', format: 'int32' },
               sku: { type: 'string' },
               name: { type: 'string' },
               quantity: { type: 'integer' },
               unitPrice: { type: 'number' }
             },
-            required: ['name', 'quantity', 'unitPrice']
+            required: ['productId', 'name', 'quantity', 'unitPrice']
           },
           OrderHistoryEntry: {
             type: 'object',

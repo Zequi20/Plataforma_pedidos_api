@@ -33,6 +33,7 @@ interface OrdersDependencies {
 }
 
 const orderItemSchema = z.object({
+  productId: z.number().int().positive(),
   sku: z.string().min(1).max(120).optional(),
   name: z.string().min(1).max(255),
   quantity: z.number().int().positive(),
@@ -176,6 +177,7 @@ const toCreateOrderInput = (body: z.infer<typeof createOrderSchema>, actor: Auth
   customerId: actor.id,
   address: body.address,
   items: body.items.map(item => ({
+    productId: item.productId,
     sku: item.sku,
     name: item.name,
     quantity: item.quantity,
