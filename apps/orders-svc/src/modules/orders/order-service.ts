@@ -133,6 +133,7 @@ export class OrderService {
       const line = price.mul(item.quantity);
       return sum.add(line);
     }, new Prisma.Decimal(0));
+    const serializedItems = serializeOrderItems(input.items);
 
     const orderId = await this.prisma.$transaction(async tx => {
       const order = await this.repository.create(
@@ -141,7 +142,7 @@ export class OrderService {
           merchantId: input.merchantId,
           courierId: null,
           status: OrderStatus.PLACED,
-          items: serializeOrderItems(input.items),
+          items: serializedItems,
           total,
           currency: input.currency ?? 'USD',
           address: input.address,
@@ -165,6 +166,7 @@ export class OrderService {
           customerId: order.customerId,
           merchantId: order.merchantId.toString(),
           status: order.status,
+          items: serializedItems,
           total: total.toString(),
           currency: order.currency,
           createdAt: order.createdAt.toISOString()
@@ -247,6 +249,9 @@ export class OrderService {
         courierId: input.courierId,
         customerId: order.customerId,
         merchantId: order.merchantId.toString(),
+        items: order.items as Prisma.InputJsonValue,
+        total: order.total.toString(),
+        currency: order.currency,
         assignedBy: input.assignedBy,
         assignedAt: new Date().toISOString()
       });
@@ -324,7 +329,10 @@ export class OrderService {
         changedAt: new Date().toISOString(),
         customerId: order.customerId,
         merchantId: order.merchantId.toString(),
-        courierId: order.courierId
+        courierId: order.courierId,
+        items: order.items as Prisma.InputJsonValue,
+        total: order.total.toString(),
+        currency: order.currency
       });
 
       await this.persistOutboxEvent(tx, outbox);

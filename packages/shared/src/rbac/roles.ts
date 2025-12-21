@@ -57,7 +57,6 @@ const ROLE_PERMISSIONS: Record<RoleName, Permission[]> = {
   ],
   COURIER: [
     'orders:read',
-    'orders:assign',
     'orders:update-status',
     'products:read',
     'notifications:read'

@@ -9,6 +9,8 @@ process.env.DATABASE_URL ??= 'postgresql://postgres:postgres@localhost:5432/orde
 process.env.REDIS_URL ??= 'redis://localhost:6379/1';
 process.env.AUTH_SVC_INTROSPECT_URL ??= 'http://auth-svc.test/api/v1/introspect';
 process.env.AUTH_SVC_TIMEOUT_MS ??= '500';
+process.env.PRODUCTS_SVC_BASE_URL ??= 'http://products-svc.test/api/v1';
+process.env.PRODUCTS_SVC_TIMEOUT_MS ??= '500';
 process.env.OUTBOX_DISPATCH_INTERVAL_MS ??= '1000';
 process.env.SOCKET_PATH ??= '/ws-tests';
 
@@ -19,7 +21,7 @@ const defaultResponses = new Map<string, unknown>([
       active: true,
       sub: 'customer-test',
       roles: ['CUSTOMER'],
-      perms: ['orders:create', 'orders:read']
+      perms: ['orders:create', 'orders:read', 'products:read']
     }
   ],
   [
@@ -28,8 +30,8 @@ const defaultResponses = new Map<string, unknown>([
       active: true,
       sub: 'merchant-user-test',
       roles: ['MERCHANT'],
-      perms: ['orders:read', 'orders:assign', 'orders:update-status', 'orders:manage'],
-      merchantId: 'merchant-demo'
+      perms: ['orders:read', 'orders:assign', 'orders:update-status', 'orders:manage', 'products:read'],
+      merchantId: '101'
     }
   ],
   [
@@ -53,27 +55,75 @@ const defaultResponses = new Map<string, unknown>([
   ]
 ]);
 
-vi.stubGlobal('fetch', async (_input: RequestInfo | URL, init?: RequestInit) => {
-  const token = (() => {
-    if (!init?.body) return undefined;
-    try {
-      const parsed = JSON.parse(init.body.toString()) as { token?: string };
-      return parsed.token;
-    } catch (error) {
-      return undefined;
+const catalogProducts = new Map<number, unknown>([
+  [
+    1001,
+    {
+      id: 1001,
+      merchantId: '101',
+      sku: 'SKU-TEST-1001',
+      name: 'Test Item',
+      price: 19.95,
+      currency: 'USD',
+      available: true
     }
-  })();
+  ]
+]);
 
-  const response = token ? defaultResponses.get(token) : undefined;
+const toUrlString = (input: RequestInfo | URL): string => {
+  if (typeof input === 'string') return input;
+  if (input instanceof URL) return input.toString();
+  return input.url;
+};
 
-  if (!response) {
-    return new Response(JSON.stringify({ active: false }), {
+vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+  const url = toUrlString(input);
+  const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+
+  if (method === 'POST' && url.includes('/introspect')) {
+    const token = (() => {
+      if (!init?.body) return undefined;
+      try {
+        const parsed = JSON.parse(init.body.toString()) as { token?: string };
+        return parsed.token;
+      } catch (error) {
+        return undefined;
+      }
+    })();
+
+    const response = token ? defaultResponses.get(token) : undefined;
+
+    if (!response) {
+      return new Response(JSON.stringify({ active: false }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      });
+    }
+
+    return new Response(JSON.stringify(response), {
       status: 200,
       headers: { 'content-type': 'application/json' }
     });
   }
 
-  return new Response(JSON.stringify(response), {
+  if (method === 'GET' && url.includes('/products/')) {
+    const id = Number(url.split('/products/')[1]?.split('?')[0]);
+    const product = Number.isFinite(id) ? catalogProducts.get(id) : undefined;
+
+    if (!product) {
+      return new Response(JSON.stringify({ title: 'Product not found' }), {
+        status: 404,
+        headers: { 'content-type': 'application/json' }
+      });
+    }
+
+    return new Response(JSON.stringify(product), {
+      status: 200,
+      headers: { 'content-type': 'application/json' }
+    });
+  }
+
+  return new Response(JSON.stringify({ active: false }), {
     status: 200,
     headers: { 'content-type': 'application/json' }
   });

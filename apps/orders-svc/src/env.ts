@@ -26,6 +26,8 @@ const envSchema = z.object({
   AUTH_SVC_INTROSPECT_URL: z.string().url(),
   AUTH_SVC_TIMEOUT_MS: z.coerce.number().int().positive().default(2000),
   AUTH_SVC_API_KEY: z.string().optional(),
+  PRODUCTS_SVC_BASE_URL: z.string().url(),
+  PRODUCTS_SVC_TIMEOUT_MS: z.coerce.number().int().positive().default(2000),
   OUTBOX_DISPATCH_INTERVAL_MS: z.coerce.number().int().positive().default(5000),
   SOCKET_PATH: z.string().min(1).default('/ws'),
   SOCKET_CORS_ORIGIN: z.string().optional()

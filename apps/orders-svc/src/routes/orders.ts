@@ -22,6 +22,7 @@ import {
   type OrderItemInput,
   type UpdateStatusInput
 } from '../modules/orders/order-service';
+import { ProductsClient, type ProductSnapshot } from '../modules/products/products-client';
 import type { OrdersGateway } from '../ws/orders-gateway';
 
 interface OrdersDependencies {
@@ -30,14 +31,15 @@ interface OrdersDependencies {
   redis: Redis;
   gateway: OrdersGateway;
   authenticate: RequestHandler;
+  productsClient: ProductsClient;
 }
 
 const orderItemSchema = z.object({
-  productId: z.number().int().positive(),
+  productId: z.coerce.number().int().positive(),
   sku: z.string().min(1).max(120).optional(),
-  name: z.string().min(1).max(255),
-  quantity: z.number().int().positive(),
-  unitPrice: z.number().positive()
+  name: z.string().min(1).max(255).optional(),
+  quantity: z.coerce.number().int().positive(),
+  unitPrice: z.coerce.number().positive().optional()
 });
 
 const numericIdSchema = z.union([z.coerce.number().int().positive(), z.string().regex(/^\d+$/)]).transform(value =>
@@ -86,6 +88,9 @@ const listOrdersQuerySchema = z.object({
   cursor: z.string().regex(/^\d+$/).optional(),
   roleScope: z.enum(['customer', 'merchant', 'courier', 'admin']).optional()
 });
+
+type OrderItemRequest = z.infer<typeof orderItemSchema>;
+type CreateOrderBody = z.infer<typeof createOrderSchema>;
 
 type AsyncRequestHandler = (
   ...args: Parameters<RequestHandler>
@@ -176,18 +181,164 @@ const persistIdempotencyRecord = async (
   });
 };
 
-const toCreateOrderInput = (body: z.infer<typeof createOrderSchema>, actor: AuthenticatedUser): CreateOrderInput => ({
+const normalizeCurrency = (currency?: string): string | undefined => {
+  if (!currency) return undefined;
+  const trimmed = currency.trim();
+  return trimmed ? trimmed.toUpperCase() : undefined;
+};
+
+const assertMerchantScopeForOrder = (actor: AuthenticatedUser, merchantId: number): void => {
+  if (!actor.roles.includes('MERCHANT') || actor.roles.includes('ADMIN')) {
+    return;
+  }
+
+  if (!actor.merchantId) {
+    throw new HttpError(400, {
+      title: 'Merchant scope unavailable',
+      detail: 'Merchant identifier missing from session'
+    });
+  }
+
+  if (actor.merchantId !== merchantId) {
+    throw new HttpError(403, {
+      title: 'Forbidden',
+      detail: 'Cannot create orders for another merchant'
+    });
+  }
+};
+
+const pricesMatch = (candidate: number | undefined, expected: number): boolean => {
+  if (candidate === undefined) return true;
+  return Math.abs(candidate - expected) < 0.0001;
+};
+
+const loadProductsById = async (
+  items: OrderItemRequest[],
+  productsClient: ProductsClient,
+  authorization: string
+): Promise<Map<number, ProductSnapshot>> => {
+  const ids = Array.from(new Set(items.map(item => item.productId)));
+  const results = await Promise.all(
+    ids.map(async id => ({
+      id,
+      product: await productsClient.getProductById(id, authorization)
+    }))
+  );
+
+  const missing = results.filter(result => !result.product).map(result => result.id);
+  if (missing.length > 0) {
+    throw new HttpError(409, {
+      title: 'Invalid items',
+      detail: `Products not found: ${missing.join(', ')}`
+    });
+  }
+
+  return new Map(results.map(result => [result.id, result.product!] as const));
+};
+
+const buildValidatedOrderItems = async (
+  items: OrderItemRequest[],
+  merchantId: number,
+  currency: string | undefined,
+  productsClient: ProductsClient,
+  authorization: string
+): Promise<{ items: OrderItemInput[]; currency: string }> => {
+  const productMap = await loadProductsById(items, productsClient, authorization);
+
+  const unavailable = Array.from(productMap.values())
+    .filter(product => !product.available)
+    .map(product => product.id);
+  if (unavailable.length > 0) {
+    throw new HttpError(409, {
+      title: 'Unavailable products',
+      detail: `Products not available: ${unavailable.join(', ')}`
+    });
+  }
+
+  const wrongMerchant = Array.from(productMap.values())
+    .filter(product => product.merchantId !== merchantId)
+    .map(product => product.id);
+  if (wrongMerchant.length > 0) {
+    throw new HttpError(409, {
+      title: 'Invalid items',
+      detail: `Products do not belong to merchant ${merchantId}: ${wrongMerchant.join(', ')}`
+    });
+  }
+
+  const normalizedCurrency = normalizeCurrency(currency);
+  const productCurrencies = Array.from(
+    new Set(Array.from(productMap.values()).map(product => product.currency.toUpperCase()))
+  );
+
+  if (productCurrencies.length > 1) {
+    throw new HttpError(409, {
+      title: 'Mixed currency',
+      detail: 'All order items must use the same currency'
+    });
+  }
+
+  const resolvedCurrency = productCurrencies[0] ?? normalizedCurrency ?? 'USD';
+
+  if (normalizedCurrency && normalizedCurrency !== resolvedCurrency) {
+    throw new HttpError(409, {
+      title: 'Currency mismatch',
+      detail: `Order currency ${normalizedCurrency} does not match catalog currency ${resolvedCurrency}`
+    });
+  }
+
+  const validatedItems = items.map(item => {
+    const product = productMap.get(item.productId);
+    if (!product) {
+      throw new HttpError(409, {
+        title: 'Invalid items',
+        detail: `Product ${item.productId} not found`
+      });
+    }
+
+    if (item.sku && item.sku !== product.sku) {
+      throw new HttpError(409, {
+        title: 'Invalid items',
+        detail: `SKU mismatch for product ${item.productId}`
+      });
+    }
+
+    if (item.name && item.name !== product.name) {
+      throw new HttpError(409, {
+        title: 'Invalid items',
+        detail: `Name mismatch for product ${item.productId}`
+      });
+    }
+
+    if (!pricesMatch(item.unitPrice, product.price)) {
+      throw new HttpError(409, {
+        title: 'Invalid items',
+        detail: `Price mismatch for product ${item.productId}`
+      });
+    }
+
+    return {
+      productId: product.id,
+      sku: product.sku,
+      name: product.name,
+      quantity: item.quantity,
+      unitPrice: product.price
+    } satisfies OrderItemInput;
+  });
+
+  return { items: validatedItems, currency: resolvedCurrency };
+};
+
+const toCreateOrderInput = (
+  body: CreateOrderBody,
+  actor: AuthenticatedUser,
+  items: OrderItemInput[],
+  currency: string
+): CreateOrderInput => ({
   merchantId: body.merchantId,
   customerId: actor.id,
   address: body.address,
-  items: body.items.map(item => ({
-    productId: item.productId,
-    sku: item.sku,
-    name: item.name,
-    quantity: item.quantity,
-    unitPrice: item.unitPrice
-  })) as OrderItemInput[],
-  currency: body.currency?.toUpperCase(),
+  items,
+  currency,
   notes: body.notes ?? null,
   createdBy: actor.id
 });
@@ -323,7 +474,26 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
     wrapAsync(async (req, res) => {
       const actor = requireActor(req);
       const body = createOrderSchema.parse(req.body);
-      const order = await orderService.createOrder(toCreateOrderInput(body, actor));
+      const authorization = req.header('authorization');
+      if (!authorization) {
+        throw new HttpError(401, {
+          title: 'Unauthorized',
+          detail: 'Authorization header missing'
+        });
+      }
+
+      assertMerchantScopeForOrder(actor, body.merchantId);
+      const validated = await buildValidatedOrderItems(
+        body.items,
+        body.merchantId,
+        body.currency,
+        deps.productsClient,
+        authorization
+      );
+
+      const order = await orderService.createOrder(
+        toCreateOrderInput(body, actor, validated.items, validated.currency)
+      );
       const response = presentOrder(order);
 
       await persistIdempotencyRecord(deps.prisma, req.header('idempotency-key'), req.body, response, 201);

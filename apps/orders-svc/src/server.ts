@@ -21,6 +21,7 @@ import { env } from './env';
 import { NamespacedIdempotencyStore } from './infra/idempotency-store';
 import { createAuthenticate } from './middleware/authenticate';
 import { AuthClient } from './modules/auth/auth-client';
+import { ProductsClient } from './modules/products/products-client';
 import { registerOrderRoutes } from './routes/orders';
 import { registerHealthRoutes } from './routes/health';
 import { buildOpenApiSpecification } from './swagger';
@@ -38,6 +39,7 @@ export const createApp = ({ logger, prisma, redis, gateway }: AppDependencies): 
   const metrics = createHttpMetrics(env.SERVICE_NAME);
   const idempotencyStore = new NamespacedIdempotencyStore(prisma, redis);
   const authClient = new AuthClient(logger);
+  const productsClient = new ProductsClient(logger);
   const authenticate = createAuthenticate(authClient);
 
   app.disable('x-powered-by');
@@ -53,7 +55,7 @@ export const createApp = ({ logger, prisma, redis, gateway }: AppDependencies): 
 
   const document = buildOpenApiSpecification();
   registerHealthRoutes(app, { logger, prisma, metrics });
-  registerOrderRoutes(app, { logger, prisma, redis, gateway, authenticate });
+  registerOrderRoutes(app, { logger, prisma, redis, gateway, authenticate, productsClient });
 
   app.use(
     '/docs',

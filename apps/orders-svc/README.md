@@ -5,6 +5,7 @@ Servicio responsable de la gestión completa del ciclo de vida de pedidos en Api
 ## Capacidades principales
 
 - Creación idempotente de pedidos (`POST /orders`) por clientes.
+- Validación de catálogo al crear pedidos (existencia, disponibilidad, moneda y merchant).
 - Transiciones de estado con bloqueo optimista y validaciones de máquina de estados.
 - Asignación de pedidos a repartidores con `pg_advisory_xact_lock` para evitar carreras.
 - Historial de cambios y publicación de eventos en Outbox + Redis Stream `orders.events`.
@@ -25,6 +26,8 @@ cp .env.example .env
 | `REDIS_URL` | Instancia Redis para rate limiting e idempotencia. |
 | `AUTH_SVC_INTROSPECT_URL` | Endpoint del auth-svc `/api/v1/introspect`. |
 | `AUTH_SVC_API_KEY` | (Opcional) API key para introspección entre servicios. |
+| `PRODUCTS_SVC_BASE_URL` | Base URL del products-svc (ej: `http://localhost:3004/api/v1`). |
+| `PRODUCTS_SVC_TIMEOUT_MS` | Timeout para consultas al catálogo. |
 | `OUTBOX_DISPATCH_INTERVAL_MS` | Intervalo del dispatcher de outbox. |
 | `SOCKET_PATH` / `SOCKET_CORS_ORIGIN` | Configuración de Socket.IO. |
 
@@ -36,7 +39,7 @@ pnpm --filter @apipedidos/orders-svc migrate
 pnpm --filter @apipedidos/orders-svc db:seed
 ```
 
-La semilla genera un pedido demo (`customer-demo` -> `merchant-demo`).
+La semilla genera un pedido demo (`customer-demo` -> `merchantId=1`).
 
 ## Ejecución
 
@@ -58,14 +61,16 @@ curl -X POST http://localhost:3002/api/v1/orders \
   -H 'Content-Type: application/json' \
   -H 'Idempotency-Key: ORD-001' \
   -d '{
-    "merchantId": "merchant-demo",
+    "merchantId": 101,
     "address": "742 Evergreen Terrace",
     "currency": "USD",
     "items": [
-      { "sku": "SKU-01", "name": "Burger", "quantity": 2, "unitPrice": 7.50 }
+      { "productId": 1001, "quantity": 2 }
     ],
     "notes": "Entregar en portería"
   }'
+
+`productId` y `quantity` son obligatorios; `sku`, `name` y `unitPrice` se validan contra el catálogo y se sobrescriben con los datos oficiales.
 ```
 
 ### Confirmar pedido (comercio)

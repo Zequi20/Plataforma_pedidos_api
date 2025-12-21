@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-
 import { describe, beforeAll, afterAll, beforeEach, it, expect } from 'vitest';
 
 import { OrderStatus } from '#prisma/client';
@@ -23,15 +21,13 @@ afterAll(async () => {
 });
 
 const createOrderPayload = () => ({
-  merchantId: 'merchant-demo',
+  merchantId: 101,
   address: '742 Evergreen Terrace, Springfield',
   currency: 'USD',
   items: [
     {
-      sku: 'SKU-' + randomUUID().slice(0, 8),
-      name: 'Test Item',
-      quantity: 2,
-      unitPrice: 19.95
+      productId: 1001,
+      quantity: 2
     }
   ]
 });

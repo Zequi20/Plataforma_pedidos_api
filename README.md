@@ -138,18 +138,18 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
        -H "Authorization: Bearer <merchant-or-admin-token>" \
        -H "Content-Type: application/json" \
        -H "Idempotency-Key: PROD-001" \
-       -d '{ "merchantId": "11111111-1111-1111-1111-111111111111", "sku": "SKU-01", "name": "Burger", "price": 7.50, "currency": "USD", "available": true }'
+       -d '{ "merchantId": 101, "sku": "SKU-01", "name": "Burger", "price": 7.50, "currency": "USD", "available": true }'
      ```
    - Listar productos:
      ```bash
-     curl -X GET "http://localhost:3004/api/v1/products?merchantId=11111111-1111-1111-1111-111111111111&limit=20" \
+     curl -X GET "http://localhost:3004/api/v1/products?merchantId=101&limit=20" \
        -H "Authorization: Bearer <token>"
      ```
    - Obtener/actualizar por id: `GET /products/{id}`, `PATCH /products/{id}` (permiso `products:update`).
 
 ### Orders Service (`apps/orders-svc`, puerto 3002)
 
-1. **Configurar `.env`** con la URL del Auth (`AUTH_SVC_INTROSPECT_URL=http://localhost:3001/api/v1/introspect`) y Redis compartido.
+1. **Configurar `.env`** con la URL del Auth (`AUTH_SVC_INTROSPECT_URL=http://localhost:3001/api/v1/introspect`), catálogo (`PRODUCTS_SVC_BASE_URL=http://localhost:3004/api/v1`) y Redis compartido.
 2. **Migrar/sembrar y ejecutar**
    ```bash
    pnpm --filter @apipedidos/orders-svc prisma:generate
@@ -160,11 +160,11 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
 3. **Operaciones clave**
    - Crear pedido (token de cliente):
      ```bash
-     curl -X POST http://localhost:3002/api/v1/orders \
-       -H 'Authorization: Bearer <customer-token>' \
-       -H 'Content-Type: application/json' \
-       -H 'Idempotency-Key: ORD-001' \
-       -d '{ "merchantId": "merchant-demo", "address": "742 Evergreen Terrace", "currency": "USD", "items": [{ "sku": "SKU-01", "name": "Burger", "quantity": 2, "unitPrice": 7.50 }] }'
+    curl -X POST http://localhost:3002/api/v1/orders \
+      -H 'Authorization: Bearer <customer-token>' \
+      -H 'Content-Type: application/json' \
+      -H 'Idempotency-Key: ORD-001' \
+      -d '{ "merchantId": 101, "address": "742 Evergreen Terrace", "currency": "USD", "items": [{ "productId": 1001, "quantity": 2 }] }'
      ```
    - Cambiar estado con control de versión:
      ```bash

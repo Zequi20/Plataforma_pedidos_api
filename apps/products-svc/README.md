@@ -31,7 +31,7 @@ Swagger: `http://localhost:3004/docs`
 `Idempotency-Key` es opcional en `POST /products` (mismo middleware que otros servicios).
 
 ## Modelo de datos
-- `Product`: `id (uuid)`, `merchantId`, `sku (único)`, `name`, `description?`, `price Decimal(12,2)`, `currency (3)`, `available`, `metadata?`, timestamps.
+- `Product`: `id (int)`, `merchantId`, `sku (único)`, `name`, `description?`, `price Decimal(12,2)`, `currency (3)`, `available`, `metadata?`, timestamps.
 - `IdempotencyKey`: almacena respuestas idempotentes para repeticiones de POST.
 
 ## Notas de permisos

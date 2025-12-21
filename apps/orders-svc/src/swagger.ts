@@ -37,7 +37,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               quantity: { type: 'integer' },
               unitPrice: { type: 'number' }
             },
-            required: ['productId', 'name', 'quantity', 'unitPrice']
+            required: ['productId', 'quantity']
           },
           OrderHistoryEntry: {
             type: 'object',
@@ -98,7 +98,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
           CreateOrderRequest: {
             type: 'object',
             properties: {
-              merchantId: { type: 'string', pattern: '^\\d+$' },
+              merchantId: { type: 'integer', format: 'int32' },
               address: { type: 'string' },
               currency: { type: 'string', minLength: 3, maxLength: 3 },
               notes: { type: 'string' },
