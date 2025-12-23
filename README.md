@@ -1,84 +1,84 @@
 # ApiPedidos Monorepo
 
-## Overview
+## Visión general
 
-ApiPedidos is a production-grade Node.js monorepo powered by PNPM workspaces. It contains four domain services (`auth-svc`, `products-svc`, `orders-svc`, `notify-svc`) and a shared library package.
+ApiPedidos es un monorepo de Node.js de nivel producción basado en workspaces de PNPM. Contiene cuatro servicios de dominio (`auth-svc`, `products-svc`, `orders-svc`, `notify-svc`) y un paquete de librería compartida.
 
-Each service exposes an Express HTTP API with consistent Observability, security, and operational features:
+Cada servicio expone una API HTTP en Express con observabilidad, seguridad y características operativas consistentes:
 
-- Strict TypeScript configuration targeting Node 20
-- RFC7807 problem+json error responses
-- Request correlation, structured logging (`pino`), and Prometheus metrics (`/metrics`)
-- OpenAPI documentation served via Swagger UI (`/docs`)
-- Health (`/health`) and readiness (`/ready`) probes
-- Idempotency for POST/PATCH mutations backed by Redis (24h TTL)
-- Prisma ORM with PostgreSQL, transactions at `SERIALIZABLE`/`REPEATABLE READ` isolation as required
-- Transactional outbox pattern with background dispatchers providing exactly-once semantics
+- Configuración estricta de TypeScript apuntando a Node 20
+- Respuestas de error RFC7807 problem+json
+- Correlación de solicitudes, logging estructurado (`pino`) y métricas Prometheus (`/metrics`)
+- Documentación OpenAPI servida vía Swagger UI (`/docs`)
+- Probes de salud (`/health`) y readiness (`/ready`)
+- Idempotencia para mutaciones POST/PATCH respaldada por Redis (TTL 24h)
+- Prisma ORM con PostgreSQL, transacciones en aislamiento `SERIALIZABLE`/`REPEATABLE READ` según se requiera
+- Patrón de outbox transaccional con dispatchers en background con semántica de exactamente una vez
 
-Role-based access control (RBAC) and shared utilities live in `packages/shared` and are reused across services.
+El control de acceso basado en roles (RBAC) y las utilidades compartidas viven en `packages/shared` y se reutilizan en los servicios.
 
-## Workspace Layout
+## Estructura del workspace
 
 ```
 apps/
-  auth-svc/      # Authentication, JWT issuance/rotation, password flows
-  products-svc/  # Product catalog per merchant
-  orders-svc/    # Order lifecycle, assignments, optimistic locking
-  notify-svc/    # Notification orchestration and delivery pipeline
+  auth-svc/      # Autenticación, emisión/rotación de JWT, flujos de contraseña
+  products-svc/  # Catálogo de productos por comercio
+  orders-svc/    # Ciclo de vida de pedidos, asignaciones, bloqueo optimista
+  notify-svc/    # Orquestación de notificaciones y flujo de entrega
 packages/
-  shared/        # Cross-cutting helpers (logging, HTTP middlewares, RBAC, idempotency)
+  shared/        # Helpers transversales (logging, middlewares HTTP, RBAC, idempotencia)
 ```
 
-## Prerequisites
+## Requisitos previos
 
 - Node.js 20.x
-- PNPM 9 (`corepack enable` recommended)
-- Local PostgreSQL instances for each service database
-- Redis instance for idempotency key storage
+- PNPM 9 (se recomienda `corepack enable`)
+- Instancias locales de PostgreSQL para la base de datos de cada servicio
+- Instancia Redis para almacenamiento de claves de idempotencia
 
-## Getting Started
+## Primeros pasos
 
-1. Install dependencies
+1. Instalar dependencias
    ```bash
    pnpm install
    ```
 
-2. Prepare environment files for each service
+2. Preparar archivos de entorno para cada servicio
    ```bash
    cp apps/auth-svc/.env.example apps/auth-svc/.env
    cp apps/products-svc/.env.example apps/products-svc/.env
    cp apps/orders-svc/.env.example apps/orders-svc/.env
    cp apps/notify-svc/.env.example apps/notify-svc/.env
    ```
-   Update connection strings, JWT secrets, and SMTP details as required. All environments are validated through `zod` using `dotenv-safe`.
+   Actualiza cadenas de conexión, secretos JWT y detalles SMTP según corresponda. Todos los entornos se validan con `zod` usando `dotenv-safe`.
 
-3. Run database migrations
+3. Ejecutar migraciones de base de datos
    ```bash
    pnpm run -r --filter ./apps/... migrate
    ```
 
-4. Optionally seed development data
+4. (Opcional) Sembrar datos de desarrollo
    ```bash
    pnpm run -r --filter ./apps/... db:seed
    ```
 
-5. Start services in watch mode
+5. Iniciar servicios en modo watch
    ```bash
    pnpm dev
    ```
-   Each service listens on its configured port and serves Swagger docs at `/docs`.
+   Cada servicio escucha en su puerto configurado y sirve la documentación Swagger en `/docs`.
 
-## Key Scripts
+## Scripts clave
 
-| Command | Description |
+| Comando | Descripción |
 | --- | --- |
-| `pnpm dev` | Run all services in watch mode |
-| `pnpm build` | Build all services with `tsup` |
-| `pnpm lint` | Lint all packages via ESLint |
-| `pnpm test` | Execute service test scripts (placeholders by default) |
-| `pnpm migrate` | Run Prisma migrations (`migrate deploy`) across services |
-| `pnpm db:seed` | Execute Prisma seed scripts |
-| `pnpm format` | Apply Prettier formatting |
+| `pnpm dev` | Ejecuta todos los servicios en modo watch |
+| `pnpm build` | Compila todos los servicios con `tsup` |
+| `pnpm lint` | Ejecuta ESLint en todos los paquetes |
+| `pnpm test` | Ejecuta los scripts de pruebas (placeholders por defecto) |
+| `pnpm migrate` | Ejecuta migraciones Prisma (`migrate deploy`) en todos los servicios |
+| `pnpm db:seed` | Ejecuta scripts de seeds |
+| `pnpm format` | Aplica formato Prettier |
 
 ## Guía de uso de los servicios
 
@@ -92,7 +92,7 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
 4. **Notificaciones al final:** parte `notify-svc` para que consuma los streams de Redis y reciba eventos del servicio de pedidos.
 5. **Semillas opcionales:** ejecuta `pnpm run -r --filter ./apps/... db:seed` para contar con usuarios, pedidos demo y tokens de prueba.
 
-### Auth Service (`apps/auth-svc`, puerto 3001)
+### Servicio de Autenticación (`apps/auth-svc`, puerto 3001)
 
 1. **Migrar y sembrar**
    ```bash
@@ -121,7 +121,7 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
    - Refrescar/invalidar tokens (`/auth/refresh`, `/auth/logout`), consultar perfil (`/auth/me`) y administrar roles (`/roles/assign`) utilizando el `accessToken` devuelto.
 4. **Integración:** otros servicios validan tokens mediante `POST /api/v1/introspect` enviando `{ "token": "<access-token>" }`.
 
-### Products Service (`apps/products-svc`, puerto 3004)
+### Servicio de Productos (`apps/products-svc`, puerto 3004)
 
 1. **Configurar `.env`** con la URL del Auth (`AUTH_SVC_INTROSPECT_URL=http://localhost:3001/api/v1/introspect`), DB y Redis.
 2. **Migrar/sembrar y ejecutar**
@@ -147,7 +147,7 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
      ```
    - Obtener/actualizar por id: `GET /products/{id}`, `PATCH /products/{id}` (permiso `products:update`).
 
-### Orders Service (`apps/orders-svc`, puerto 3002)
+### Servicio de Pedidos (`apps/orders-svc`, puerto 3002)
 
 1. **Configurar `.env`** con la URL del Auth (`AUTH_SVC_INTROSPECT_URL=http://localhost:3001/api/v1/introspect`), catálogo (`PRODUCTS_SVC_BASE_URL=http://localhost:3004/api/v1`) y Redis compartido.
 2. **Migrar/sembrar y ejecutar**
@@ -160,11 +160,11 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
 3. **Operaciones clave**
    - Crear pedido (token de cliente):
      ```bash
-    curl -X POST http://localhost:3002/api/v1/orders \
-      -H 'Authorization: Bearer <customer-token>' \
-      -H 'Content-Type: application/json' \
-      -H 'Idempotency-Key: ORD-001' \
-      -d '{ "merchantId": 101, "address": "742 Evergreen Terrace", "currency": "USD", "items": [{ "productId": 1001, "quantity": 2 }] }'
+     curl -X POST http://localhost:3002/api/v1/orders \
+       -H 'Authorization: Bearer <customer-token>' \
+       -H 'Content-Type: application/json' \
+       -H 'Idempotency-Key: ORD-001' \
+       -d '{ "merchantId": 101, "address": "742 Evergreen Terrace", "currency": "USD", "items": [{ "productId": 1001, "quantity": 2 }] }'
      ```
    - Cambiar estado con control de versión:
      ```bash
@@ -176,7 +176,7 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
    - Asignar repartidor (`POST /orders/{id}/assign`) y listar pedidos filtrando por `status`, `merchantId`, etc.
 4. **Tiempo real:** conecta un cliente Socket.IO (`path` por defecto `/ws`) y únete a `room:order:{orderId}` para recibir `orders.updated`.
 
-### Notify Service (`apps/notify-svc`, puerto 3003)
+### Servicio de Notificaciones (`apps/notify-svc`, puerto 3003)
 
 1. **Variables necesarias:** credenciales de FCM (`FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY`), endpoints del Auth y nombres de streams (`ORDERS_STREAM=orders.events` por defecto).
 2. **Preparar base y ejecutar**
@@ -204,50 +204,50 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
      ```
 4. **Consumo de eventos:** el worker escucha `orders.events` y `auth.events` en Redis. Puedes inspeccionar lo enviado con `XREAD STREAMS orders.events 0`. El bridge Socket.IO expone `notifications.push` para clientes web (`path /ws`).
 
-## Service Highlights
+## Aspectos destacados de los servicios
 
-### Auth Service (`apps/auth-svc`)
-- Secure user management with bcrypt password hashing
-- JWT access (15m) and refresh (7d) tokens with rotation & reuse detection
-- Refresh token storage with hashed persistence and revocation chains
-- Password reset flow emitting `PasswordResetRequested` outbox events
-- RBAC scaffolding aligned with roles: `ADMIN`, `MERCHANT`, `COURIER`, `CUSTOMER`
+### Servicio de Autenticación (`apps/auth-svc`)
+- Gestión segura de usuarios con hash de contraseñas con bcrypt
+- Tokens JWT de acceso (15m) y refresh (7d) con rotación y detección de reutilización
+- Almacenamiento de refresh tokens con hash y cadenas de revocación
+- Flujo de restablecimiento de contraseña que emite eventos outbox `PasswordResetRequested`
+- Base de RBAC alineada con roles: `ADMIN`, `MERCHANT`, `COURIER`, `CUSTOMER`
 
-### Products Service (`apps/products-svc`)
+### Servicio de Productos (`apps/products-svc`)
 - Catálogo por comercio con SKU único y filtros por disponibilidad/merchant.
 - Creación idempotente y validaciones de moneda (3 chars) y precio decimal.
 - Paginación con cursor y búsqueda por nombre/SKU (`q`).
 - RBAC: admins/merchants crean/actualizan; customers/couriers leen.
 
-### Orders Service (`apps/orders-svc`)
-- Order creation with rich item payloads and consistent totals
-- Courier assignment safeguarded with PostgreSQL advisory locks (`pg_advisory_xact_lock`)
-- Optimistic locking via `version` column and Prisma composite unique indexes
-- Order status transitions emit domain events (`OrderCreated`, `OrderAssigned`, `OrderStatusChanged`)
+### Servicio de Pedidos (`apps/orders-svc`)
+- Creación de pedidos con payloads de ítems ricos y totales consistentes
+- Asignación de repartidor protegida con bloqueos advisory de PostgreSQL (`pg_advisory_xact_lock`)
+- Bloqueo optimista vía la columna `version` e índices únicos compuestos de Prisma
+- Transiciones de estado del pedido emiten eventos de dominio (`OrderCreated`, `OrderAssigned`, `OrderStatusChanged`)
 
-### Notify Service (`apps/notify-svc`)
-- Notification queue with transactional outbox for reliable delivery
-- Placeholder dispatcher logs deliveries and updates notification status
-- Enforced RBAC for send/read operations
+### Servicio de Notificaciones (`apps/notify-svc`)
+- Cola de notificaciones con outbox transaccional para entrega confiable
+- Dispatcher placeholder que registra entregas y actualiza el estado de la notificación
+- RBAC aplicado para operaciones de envío/lectura
 
-## Shared Utilities (`packages/shared`)
-- Logging factories (`pino`), request logger, and request-id middleware
-- Prometheus metrics helper with default collectors
-- RFC7807 compliant error handling + problem detail helpers
-- Redis-backed idempotency middleware (response replay within 24h)
-- RBAC helpers (`listPermissionsForRole`, `assertPermission`)
-- Outbox event types and helpers used across services
+## Utilidades compartidas (`packages/shared`)
+- Fábricas de logging (`pino`), request logger y middleware de request-id
+- Helper de métricas Prometheus con collectors por defecto
+- Manejo de errores conforme a RFC7807 + helpers de problem detail
+- Middleware de idempotencia respaldado por Redis (replay de respuesta dentro de 24h)
+- Helpers de RBAC (`listPermissionsForRole`, `assertPermission`)
+- Tipos y helpers de eventos outbox usados en los servicios
 
-## Development Notes
+## Notas de desarrollo
 
-- ESLint uses project references (`tsconfig.eslint.json`) for type-aware linting
-- `tsup` outputs ESM builds targeting Node 20; deployment artifacts land in each service's `dist/`
-- Background outbox dispatchers run within each service process and mark events as processed/failed
-- Idempotency middleware captures successful responses (<500 status codes) and replays on retries via Redis storage
+- ESLint usa referencias de proyecto (`tsconfig.eslint.json`) para linting con tipos
+- `tsup` genera builds ESM apuntando a Node 20; los artefactos de despliegue quedan en `dist/` de cada servicio
+- Los dispatchers de outbox en background se ejecutan dentro de cada proceso de servicio y marcan eventos como procesados/fallidos
+- El middleware de idempotencia captura respuestas exitosas (<500) y las reusa en reintentos vía Redis
 
-## Next Steps
+## Próximos pasos
 
-- Implement real notification transports (SMTP, SMS, push)
-- Add integration/event bridges between services (e.g., stream outbox events to a message broker)
-- Expand automated test coverage with `vitest` or `jest`
-- Containerize services and provision infrastructure as code
+- Implementar transportes reales de notificaciones (SMTP, SMS, push)
+- Agregar puentes de integración/eventos entre servicios (p. ej., publicar eventos outbox a un broker)
+- Ampliar la cobertura de pruebas automatizadas con `vitest` o `jest`
+- Containerizar servicios y aprovisionar infraestructura como código
