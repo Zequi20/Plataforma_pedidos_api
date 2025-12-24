@@ -1,9 +1,9 @@
 {
   "info": {
     "_postman_id": "b7ef0a02-2e6d-4e5a-8c26-0b9d4eb7c2f1",
-    "name": "ApiPedidos - Auth / Orders / Notify",
+    "name": "ApiPedidos - Auth / Products / Orders / Notify",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Colección unificada para los microservicios auth-svc, orders-svc y notify-svc."
+    "description": "Colección unificada para los microservicios auth-svc, products-svc, orders-svc y notify-svc."
   },
   "event": [
     {
@@ -19,14 +19,20 @@
           "  }",
           "};",
           "",
-          "const uuid = pm.variables.replaceIn('{{$randomUUID}}');",
+          "const randomInt = Number(pm.variables.replaceIn('{{$randomInt}}')) || 101;",
           "const defaults = {",
           "  auth_base_url: 'http://localhost:3001/api/v1',",
+          "  products_base_url: 'http://localhost:3004/api/v1',",
           "  orders_base_url: 'http://localhost:3002/api/v1',",
           "  notify_base_url: 'http://localhost:3003/api/v1',",
           "  auth_email: `admin+${Date.now()}@example.com`,",
           "  auth_password: 'Password123!',",
-          "  merchant_id: uuid,",
+          "  merchant_id: randomInt,",
+          "  product_id: '',",
+          "  product_sku: `SKU-${Date.now()}`,",
+          "  product_name: 'Coffee Beans',",
+          "  product_price: 12.5,",
+          "  product_currency: 'USD',",
           "  courier_id: pm.variables.replaceIn('{{$randomUUID}}'),",
           "  fcm_token: `demo-fcm-${Date.now()}`",
           "};",
@@ -42,10 +48,11 @@
           "",
           "Object.entries(defaults).forEach(([key, value]) => setIfMissing(key, value));",
           "setIfMissing('auth_origin', origin(maybe('auth_base_url') || defaults.auth_base_url));",
+          "setIfMissing('products_origin', origin(maybe('products_base_url') || defaults.products_base_url));",
           "setIfMissing('orders_origin', origin(maybe('orders_base_url') || defaults.orders_base_url));",
           "setIfMissing('notify_origin', origin(maybe('notify_base_url') || defaults.notify_base_url));",
           "setIfMissing('user_email', maybe('auth_email'));",
-          "['access_token', 'refresh_token', 'order_id', 'order_version', 'user_id'].forEach(key => setIfMissing(key, ''));",
+          "['access_token', 'refresh_token', 'order_id', 'order_version', 'user_id', 'product_id'].forEach(key => setIfMissing(key, ''));",
           "",
           "// Generamos un Idempotency-Key nuevo por petición de órdenes si no existe",
           "const idk = pm.variables.replaceIn('{{$guid}}');",
@@ -55,24 +62,131 @@
     }
   ],
   "variable": [
-    { "key": "auth_base_url", "value": "http://localhost:3001/api/v1", "type": "string" },
-    { "key": "orders_base_url", "value": "http://localhost:3002/api/v1", "type": "string" },
-    { "key": "notify_base_url", "value": "http://localhost:3003/api/v1", "type": "string" },
-    { "key": "auth_origin", "value": "http://localhost:3001", "type": "string" },
-    { "key": "orders_origin", "value": "http://localhost:3002", "type": "string" },
-    { "key": "notify_origin", "value": "http://localhost:3003", "type": "string" },
-    { "key": "auth_email", "value": "", "type": "string" },
-    { "key": "auth_password", "value": "", "type": "string" },
-    { "key": "access_token", "value": "", "type": "string" },
-    { "key": "refresh_token", "value": "", "type": "string" },
-    { "key": "user_id", "value": "", "type": "string" },
-    { "key": "user_email", "value": "", "type": "string" },
-    { "key": "merchant_id", "value": "", "type": "string" },
-    { "key": "courier_id", "value": "", "type": "string" },
-    { "key": "order_id", "value": "", "type": "string" },
-    { "key": "order_version", "value": "", "type": "string" },
-    { "key": "idempotency_key", "value": "", "type": "string" },
-    { "key": "fcm_token", "value": "", "type": "string" }
+    {
+      "key": "auth_base_url",
+      "value": "http://localhost:3001/api/v1",
+      "type": "string"
+    },
+    {
+      "key": "orders_base_url",
+      "value": "http://localhost:3002/api/v1",
+      "type": "string"
+    },
+    {
+      "key": "notify_base_url",
+      "value": "http://localhost:3003/api/v1",
+      "type": "string"
+    },
+    {
+      "key": "auth_origin",
+      "value": "http://localhost:3001",
+      "type": "string"
+    },
+    {
+      "key": "orders_origin",
+      "value": "http://localhost:3002",
+      "type": "string"
+    },
+    {
+      "key": "notify_origin",
+      "value": "http://localhost:3003",
+      "type": "string"
+    },
+    {
+      "key": "auth_email",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "auth_password",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "access_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "refresh_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "user_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "user_email",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "merchant_id",
+      "value": "101",
+      "type": "string"
+    },
+    {
+      "key": "courier_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "order_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "order_version",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "idempotency_key",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "fcm_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "products_base_url",
+      "value": "http://localhost:3004/api/v1",
+      "type": "string"
+    },
+    {
+      "key": "products_origin",
+      "value": "http://localhost:3004",
+      "type": "string"
+    },
+    {
+      "key": "product_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "product_sku",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "product_name",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "product_price",
+      "value": "12.5",
+      "type": "string"
+    },
+    {
+      "key": "product_currency",
+      "value": "USD",
+      "type": "string"
+    }
   ],
   "auth": {
     "type": "bearer",
@@ -92,10 +206,15 @@
         {
           "name": "Register admin user",
           "request": {
-            "auth": { "type": "noauth" },
+            "auth": {
+              "type": "noauth"
+            },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -123,10 +242,15 @@
         {
           "name": "Login with existing user",
           "request": {
-            "auth": { "type": "noauth" },
+            "auth": {
+              "type": "noauth"
+            },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -154,10 +278,15 @@
         {
           "name": "Refresh tokens",
           "request": {
-            "auth": { "type": "noauth" },
+            "auth": {
+              "type": "noauth"
+            },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -215,7 +344,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -227,10 +359,15 @@
         {
           "name": "Introspect access token",
           "request": {
-            "auth": { "type": "noauth" },
+            "auth": {
+              "type": "noauth"
+            },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -242,20 +379,139 @@
       ]
     },
     {
+      "name": "Products Service",
+      "description": "Catálogo de productos.",
+      "item": [
+        {
+          "name": "Create product",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotency_key}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"merchantId\": {{merchant_id}},\n  \"sku\": \"{{product_sku}}\",\n  \"name\": \"{{product_name}}\",\n  \"price\": {{product_price}},\n  \"currency\": \"{{product_currency}}\",\n  \"available\": true\n}"
+            },
+            "url": "{{products_base_url}}/products"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.request.headers.upsert({ key: 'Idempotency-Key', value: pm.variables.replaceIn('{{$guid}}') });",
+                  "pm.collectionVariables.set('product_sku', `SKU-${Date.now()}`);",
+                  "pm.collectionVariables.set('product_name', `Producto ${Date.now()}`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Producto creado', () => pm.response.code === 201);",
+                  "const data = pm.response.json();",
+                  "pm.collectionVariables.set('product_id', data.id?.toString());",
+                  "pm.collectionVariables.set('product_sku', data.sku);",
+                  "pm.collectionVariables.set('product_name', data.name);",
+                  "pm.collectionVariables.set('product_price', data.price);",
+                  "pm.collectionVariables.set('product_currency', data.currency);",
+                  "pm.collectionVariables.set('merchant_id', data.merchantId?.toString());"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List products",
+          "request": {
+            "method": "GET",
+            "url": "{{products_base_url}}/products?merchantId={{merchant_id}}&limit=20"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Listado OK', () => pm.response.code === 200);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get product by id",
+          "request": {
+            "method": "GET",
+            "url": "{{products_base_url}}/products/{{product_id}}"
+          }
+        },
+        {
+          "name": "Update product",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Producto actualizado\",\n  \"price\": {{product_price}},\n  \"available\": true\n}"
+            },
+            "url": "{{products_base_url}}/products/{{product_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Producto actualizado', () => pm.response.code === 200);",
+                  "const data = pm.response.json();",
+                  "pm.collectionVariables.set('product_name', data.name);",
+                  "pm.collectionVariables.set('product_price', data.price);",
+                  "pm.collectionVariables.set('product_currency', data.currency);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "Orders Service",
-      "description": "Crear, asignar, listar y actualizar órdenes.",
+      "description": "Crear, asignar, listar y actualizar pedidos.",
       "item": [
         {
           "name": "Create order",
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" },
-              { "key": "Idempotency-Key", "value": "{{idempotency_key}}" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotency_key}}"
+              }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"merchantId\": \"{{merchant_id}}\",\n  \"address\": \"742 Evergreen Terrace, Springfield\",\n  \"items\": [\n    { \"name\": \"Coffee Beans\", \"quantity\": 1, \"unitPrice\": 12.5 },\n    { \"name\": \"Reusable Cup\", \"quantity\": 2, \"unitPrice\": 5.25 }\n  ],\n  \"currency\": \"USD\",\n  \"notes\": \"Dejar en portería\"\n}"
+              "raw": "{\n  \"merchantId\": {{merchant_id}},\n  \"address\": \"742 Evergreen Terrace, Springfield\",\n  \"items\": [\n    { \"productId\": {{product_id}}, \"quantity\": 1 }\n  ],\n  \"currency\": \"{{product_currency}}\",\n  \"notes\": \"Dejar en portería\"\n}"
             },
             "url": "{{orders_base_url}}/orders"
           },
@@ -289,7 +545,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -316,7 +575,10 @@
           "request": {
             "method": "PATCH",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -380,7 +642,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -405,7 +670,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -424,10 +692,15 @@
         {
           "name": "WS ping",
           "request": {
-            "auth": { "type": "noauth" },
+            "auth": {
+              "type": "noauth"
+            },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "url": "{{notify_base_url}}/ws/ping"
           }
@@ -436,11 +709,48 @@
     },
     {
       "name": "Health endpoints",
-      "description": "Comprobaciones básicas de los 3 servicios.",
+      "description": "Comprobaciones básicas de los 4 servicios.",
       "item": [
-        { "name": "auth-svc /health", "request": { "auth": { "type": "noauth" }, "method": "GET", "url": "{{auth_origin}}/health" } },
-        { "name": "orders-svc /health", "request": { "auth": { "type": "noauth" }, "method": "GET", "url": "{{orders_origin}}/health" } },
-        { "name": "notify-svc /health", "request": { "auth": { "type": "noauth" }, "method": "GET", "url": "{{notify_origin}}/health" } }
+        {
+          "name": "auth-svc /health",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "url": "{{auth_origin}}/health"
+          }
+        },
+        {
+          "name": "products-svc /health",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "url": "{{products_origin}}/health"
+          }
+        },
+        {
+          "name": "orders-svc /health",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "url": "{{orders_origin}}/health"
+          }
+        },
+        {
+          "name": "notify-svc /health",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "url": "{{notify_origin}}/health"
+          }
+        }
       ]
     }
   ]
