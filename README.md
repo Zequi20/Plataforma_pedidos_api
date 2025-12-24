@@ -80,6 +80,23 @@ packages/
 | `pnpm db:seed` | Ejecuta scripts de seeds |
 | `pnpm format` | Aplica formato Prettier |
 
+## Docker (infra + servicios)
+
+La configuración de Docker levanta Redis, PostgreSQL y los cuatro servicios en contenedores. Se usa una sola base de datos `apipedidos` con esquemas separados por servicio (`auth`, `products`, `orders`, `notify`).
+
+1. Construir y levantar todo
+   ```bash
+   docker compose up --build
+   ```
+2. Para detener y limpiar volúmenes
+   ```bash
+   docker compose down -v
+   ```
+
+Notas:
+- Las migraciones se ejecutan al iniciar cada servicio.
+- El `notify-svc` requiere credenciales FCM válidas para enviar notificaciones reales; reemplaza `FCM_*` en `docker-compose.yml` si vas a probar envíos.
+
 ## Guía de uso de los servicios
 
 La siguiente guía resume cómo poner en marcha y consumir cada servicio en desarrollo. Se asume que ya corriste `pnpm install`, configuraste las variables con `.env.example` y tienes PostgreSQL + Redis accesibles localmente.

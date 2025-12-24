@@ -1,0 +1,186 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: apipedidos-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: apipedidos
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d apipedidos"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: apipedidos-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  auth-svc:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_PACKAGE: "@apipedidos/auth-svc"
+        SERVICE_PATH: "apps/auth-svc"
+    environment:
+      NODE_ENV: production
+      SERVICE_NAME: auth-svc
+      PORT: 3001
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/apipedidos?schema=auth
+      DIRECT_URL: postgresql://postgres:postgres@postgres:5432/apipedidos?schema=auth
+      REDIS_URL: redis://redis:6379/0
+      JWT_ACCESS_SECRET: dev-access-secret-please-change-32-chars-min
+      JWT_REFRESH_SECRET: dev-refresh-secret-please-change-32-chars-min
+      JWT_ISSUER: apipedidos
+      JWT_AUDIENCE: apipedidos.clients
+      ACCESS_TOKEN_TTL_MINUTES: 15
+      REFRESH_TOKEN_TTL_DAYS: 7
+      OUTBOX_DISPATCH_INTERVAL_MS: 5000
+    ports:
+      - "3001:3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: >
+      sh -c "pnpm --filter @apipedidos/auth-svc prisma:generate &&
+             pnpm --filter @apipedidos/auth-svc migrate &&
+             pnpm --filter @apipedidos/auth-svc start"
+
+  products-svc:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_PACKAGE: "@apipedidos/products-svc"
+        SERVICE_PATH: "apps/products-svc"
+    environment:
+      NODE_ENV: production
+      SERVICE_NAME: products-svc
+      PORT: 3004
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/apipedidos?schema=products
+      DIRECT_URL: postgresql://postgres:postgres@postgres:5432/apipedidos?schema=products
+      REDIS_URL: redis://redis:6379/0
+      AUTH_SVC_INTROSPECT_URL: http://auth-svc:3001/api/v1/introspect
+      AUTH_SVC_TIMEOUT_MS: 2000
+      OUTBOX_DISPATCH_INTERVAL_MS: 5000
+    ports:
+      - "3004:3004"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      auth-svc:
+        condition: service_started
+    command: >
+      sh -c "pnpm --filter @apipedidos/products-svc prisma:generate &&
+             pnpm --filter @apipedidos/products-svc migrate &&
+             pnpm --filter @apipedidos/products-svc start"
+
+  orders-svc:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_PACKAGE: "@apipedidos/orders-svc"
+        SERVICE_PATH: "apps/orders-svc"
+    environment:
+      NODE_ENV: production
+      SERVICE_NAME: orders-svc
+      PORT: 3002
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/apipedidos?schema=orders
+      DIRECT_URL: postgresql://postgres:postgres@postgres:5432/apipedidos?schema=orders
+      REDIS_URL: redis://redis:6379/0
+      AUTH_SVC_INTROSPECT_URL: http://auth-svc:3001/api/v1/introspect
+      AUTH_SVC_TIMEOUT_MS: 2000
+      PRODUCTS_SVC_BASE_URL: http://products-svc:3004/api/v1
+      PRODUCTS_SVC_TIMEOUT_MS: 2000
+      OUTBOX_DISPATCH_INTERVAL_MS: 5000
+      SOCKET_PATH: /ws
+      SOCKET_CORS_ORIGIN: http://localhost:4200
+    ports:
+      - "3002:3002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      auth-svc:
+        condition: service_started
+      products-svc:
+        condition: service_started
+    command: >
+      sh -c "pnpm --filter @apipedidos/orders-svc prisma:generate &&
+             pnpm --filter @apipedidos/orders-svc migrate &&
+             pnpm --filter @apipedidos/orders-svc start"
+
+  notify-svc:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_PACKAGE: "@apipedidos/notify-svc"
+        SERVICE_PATH: "apps/notify-svc"
+    environment:
+      NODE_ENV: production
+      SERVICE_NAME: notify-svc
+      PORT: 3003
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/apipedidos?schema=notify
+      DIRECT_URL: postgresql://postgres:postgres@postgres:5432/apipedidos?schema=notify
+      REDIS_URL: redis://redis:6379/0
+      AUTH_SVC_INTROSPECT_URL: http://auth-svc:3001/api/v1/introspect
+      AUTH_SVC_TIMEOUT_MS: 2000
+      FCM_PROJECT_ID: demo-project
+      FCM_CLIENT_EMAIL: firebase-adminsdk@example.iam.gserviceaccount.com
+      FCM_PRIVATE_KEY: |-
+        -----BEGIN PRIVATE KEY-----
+        MIIBVwIBADANBgkqhkiG9w0BAQEFAASCAT8wggE7AgEAAkEAq3D4yq6I+3X4
+        t2RIBd9bGqJt9Ck3eC8t6tPRp5WzJmG4oIRd1H3ZVQv2MNjYQ2QG0x4qN9dU
+        2QmQ1QJtWQIDAQABAkEAio9i3WZsR8jG4zX8d7wQ1j4qK8+0xqG1XWlC0G2J
+        A6a4GQ8iV4T8D9+5n2GzHn9z0rTzZ9l3i0i9B5cDQQIhAP3sKqS0yq2k9a0p
+        v7D2q3c+gZ9kK8G0oZ0jzJ6mBQOBAiEAu9+eZy6TjZlt2Gv9E+QySxqvJ2w3
+        1Qf2n3Qn3u8ci8kCIQCcs3r9c0h5i1c2g7e+f9k2y7hKp1C5uP4b+1wG2QIg
+        Yq7bF0yP6x5B6YwSg1Y3fKq2Kx2s9yQkX0n8s7ECIQCqR+Z4hW6l1N4o7TnL
+        0g6q6k7g6c0y7s9zq9OQeLh8Jw==
+        -----END PRIVATE KEY-----
+      OUTBOX_DISPATCH_INTERVAL_MS: 5000
+      ORDERS_STREAM: orders.events
+      AUTH_STREAM: auth.events
+      PUSH_QUEUE_NAME: push-send
+      SOCKET_PATH: /ws
+      SOCKET_CORS_ORIGIN: http://localhost:4200
+    ports:
+      - "3003:3003"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      auth-svc:
+        condition: service_started
+      orders-svc:
+        condition: service_started
+    command: >
+      sh -c "pnpm --filter @apipedidos/notify-svc prisma:generate &&
+             pnpm --filter @apipedidos/notify-svc migrate &&
+             pnpm --filter @apipedidos/notify-svc start"
+
+volumes:
+  postgres_data:
