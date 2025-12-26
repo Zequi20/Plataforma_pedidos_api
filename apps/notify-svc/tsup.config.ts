@@ -20,6 +20,6 @@ export default defineConfig({
   minify: false,
   skipNodeModulesBundle: true,
   bundle: true,
-  external: ['dotenv-safe', 'dotenv'],
+  external: ['dotenv-safe', 'dotenv', 'swagger-jsdoc', 'doctrine'],
   esbuildPlugins: [prismaExternal]
 });
