@@ -59,6 +59,7 @@ services:
     command: >
       sh -c "pnpm --filter @apipedidos/auth-svc prisma:generate &&
              pnpm --filter @apipedidos/auth-svc migrate &&
+             pnpm --filter @apipedidos/auth-svc db:seed &&
              pnpm --filter @apipedidos/auth-svc start"
 
   products-svc:

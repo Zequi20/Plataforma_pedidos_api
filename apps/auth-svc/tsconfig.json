@@ -10,7 +10,7 @@
     "baseUrl": ".",
     "paths": {
       "#prisma/client": [
-        ".prisma/auth-client/index.js"
+        ".prisma/auth-client"
       ],
       "#prisma/client/*": [
         ".prisma/auth-client/*"
