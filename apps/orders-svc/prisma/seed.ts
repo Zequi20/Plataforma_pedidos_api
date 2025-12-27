@@ -5,7 +5,7 @@ const prisma = new PrismaClient();
 const seed = async (): Promise<void> => {
   await prisma.order.create({
     data: {
-      customerId: 'customer-demo',
+      customerId: 201,
       merchantId: 1,
       courierId: null,
       status: OrderStatus.PLACED,
@@ -25,7 +25,7 @@ const seed = async (): Promise<void> => {
         create: {
           fromStatus: null,
           toStatus: OrderStatus.PLACED,
-          changedBy: 'system'
+          changedBy: 1
         }
       }
     }

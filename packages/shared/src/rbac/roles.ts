@@ -18,12 +18,12 @@ export type Permission =
   | 'notifications:read';
 
 export interface AuthenticatedUser {
-  id: string;
+  id: number;
   role: RoleName;
   roles: RoleName[];
   permissions: Permission[];
   merchantId?: number;
-  courierId?: string;
+  courierId?: number;
   email?: string;
 }
 

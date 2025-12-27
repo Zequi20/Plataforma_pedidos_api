@@ -32,10 +32,10 @@ describe('StreamConsumer', () => {
 
     const payload = {
       orderId: 'order-1',
-      courierId: 'courier-1',
-      customerId: 'customer-1',
-      merchantId: 'merchant-1',
-      assignedBy: 'merchant-1',
+      courierId: 501,
+      customerId: 201,
+      merchantId: 101,
+      assignedBy: 101,
       assignedAt: new Date().toISOString()
     };
 

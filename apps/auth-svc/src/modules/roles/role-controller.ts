@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { RoleService } from './role-service';
 
 const assignSchema = z.object({
-  userId: z.string().uuid(),
+  userId: z.coerce.number().int().positive(),
   role: z.nativeEnum(RoleName)
 });
 

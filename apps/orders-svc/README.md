@@ -88,7 +88,7 @@ curl -X PATCH http://localhost:3002/api/v1/orders/<orderId>/status \
 curl -X POST http://localhost:3002/api/v1/orders/<orderId>/assign \
   -H 'Authorization: Bearer <merchant-token>' \
   -H 'Content-Type: application/json' \
-  -d '{ "courierId": "courier-uuid", "expectedVersion": 1 }'
+  -d '{ "courierId": 42, "expectedVersion": 1 }'
 ```
 
 ### Listado filtrado por rol

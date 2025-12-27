@@ -6,14 +6,14 @@ import { env } from '../../env';
 
 interface IntrospectSuccess {
   active: true;
-  sub: string;
+  sub: number;
   roles?: string[];
   role?: string;
   perms?: string[];
   exp?: number;
   email?: string;
-  merchantId?: number | string;
-  courierId?: string;
+  merchantId?: number | null;
+  courierId?: number | null;
 }
 
 interface IntrospectFailure {

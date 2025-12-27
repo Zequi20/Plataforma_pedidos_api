@@ -214,10 +214,10 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
    - Eliminar token: `DELETE /api/v1/devices/{token}`
    - Notificación de prueba (requiere permiso `notifications:send`):
      ```bash
-     curl -X POST http://localhost:3003/api/v1/notify/test \
-       -H 'Authorization: Bearer <admin-token>' \
-       -H 'Content-Type: application/json' \
-       -d '{ "userId": "<uuid>", "title": "Hola", "body": "Notificación de prueba" }'
+    curl -X POST http://localhost:3003/api/v1/notify/test \
+      -H 'Authorization: Bearer <admin-token>' \
+      -H 'Content-Type: application/json' \
+      -d '{ "userId": 7, "title": "Hola", "body": "Notificación de prueba" }'
      ```
 4. **Consumo de eventos:** el worker escucha `orders.events` y `auth.events` en Redis. Puedes inspeccionar lo enviado con `XREAD STREAMS orders.events 0`. El bridge Socket.IO expone `notifications.push` para clientes web (`path /ws`).
 

@@ -24,14 +24,14 @@ export class NotifyGateway {
     this.io.on('connection', socket => {
       this.logger.debug({ socketId: socket.id }, 'notify socket connected');
 
-      socket.on('notifications.join', ({ userId }: { userId?: string }) => {
-        if (!userId) return;
-        void socket.join(this.room(userId));
+      socket.on('notifications.join', ({ userId }: { userId?: number | string }) => {
+        if (userId === undefined || userId === null) return;
+        void socket.join(this.room(String(userId)));
       });
 
-      socket.on('notifications.leave', ({ userId }: { userId?: string }) => {
-        if (!userId) return;
-        void socket.leave(this.room(userId));
+      socket.on('notifications.leave', ({ userId }: { userId?: number | string }) => {
+        if (userId === undefined || userId === null) return;
+        void socket.leave(this.room(String(userId)));
       });
 
       socket.on('disconnect', reason => {
@@ -40,12 +40,12 @@ export class NotifyGateway {
     });
   }
 
-  emitToUser(userId: string, event: string, payload: unknown): void {
+  emitToUser(userId: number, event: string, payload: unknown): void {
     if (!this.io) {
       return;
     }
 
-    this.io.to(this.room(userId)).emit(event, payload);
+    this.io.to(this.room(String(userId))).emit(event, payload);
   }
 
   private room(userId: string): string {

@@ -8,7 +8,7 @@ export interface StreamEvent<TPayload = unknown> {
 }
 
 export interface NotificationJob {
-  userId: string;
+  userId: number;
   template: string;
   channel: NotificationChannel;
   title: string;
@@ -18,8 +18,8 @@ export interface NotificationJob {
 
 interface OrderCreatedPayload {
   orderId: string;
-  customerId: string;
-  merchantId: string;
+  customerId: number | string;
+  merchantId: number | string;
   status: string;
   total: string;
   currency: string;
@@ -28,26 +28,26 @@ interface OrderCreatedPayload {
 
 interface OrderAssignedPayload {
   orderId: string;
-  courierId: string;
-  customerId?: string;
-  merchantId?: string;
-  assignedBy: string;
+  courierId: number | string;
+  customerId?: number | string;
+  merchantId?: number | string;
+  assignedBy: number | string;
   assignedAt: string;
 }
 
 interface OrderStatusChangedPayload {
   orderId: string;
-  customerId?: string;
-  merchantId?: string;
-  courierId?: string | null;
+  customerId?: number | string;
+  merchantId?: number | string;
+  courierId?: number | string | null;
   fromStatus: string;
   toStatus: string;
-  changedBy: string;
+  changedBy: number | string;
   changedAt: string;
 }
 
 interface PasswordResetPayload {
-  userId: string;
+  userId: number | string;
   email: string;
   resetToken: string;
   expiresAt: string;
@@ -81,9 +81,13 @@ const buildOrderNotifications = (event: StreamEvent): NotificationJob[] => {
 const buildAuthNotifications = (event: StreamEvent): NotificationJob[] => {
   if (event.type === 'auth.user.password_reset_requested') {
     const payload = event.payload as PasswordResetPayload;
+    const userId = Number(payload.userId);
+    if (!Number.isFinite(userId)) {
+      return [];
+    }
     return [
       {
-        userId: payload.userId,
+        userId,
         template: 'auth.password_reset',
         channel: NOTIFICATION_CHANNEL.push,
         title: 'Restablecer contraseña',
@@ -103,50 +107,61 @@ const buildOrderCreated = ({ payload }: StreamEvent<OrderCreatedPayload>): Notif
   const title = 'Nuevo pedido recibido';
   const bodyMerchant = 'Tienes un nuevo pedido pendiente de confirmar.';
   const bodyCustomer = 'Tu pedido fue registrado. Te avisaremos cuando sea confirmado.';
+  const merchantId = Number(payload.merchantId);
+  const customerId = Number(payload.customerId);
 
   return [
-    {
-      userId: payload.merchantId,
-      template: 'order.created.merchant',
-      channel: NOTIFICATION_CHANNEL.push,
-      title,
-      body: bodyMerchant,
-      data: {
-        orderId: payload.orderId,
-        status: payload.status
-      }
-    },
-    {
-      userId: payload.customerId,
-      template: 'order.created.customer',
-      channel: NOTIFICATION_CHANNEL.push,
-      title: 'Pedido recibido',
-      body: bodyCustomer,
-      data: {
-        orderId: payload.orderId,
-        status: payload.status
-      }
-    }
-  ];
+    Number.isFinite(merchantId)
+      ? {
+          userId: merchantId,
+          template: 'order.created.merchant',
+          channel: NOTIFICATION_CHANNEL.push,
+          title,
+          body: bodyMerchant,
+          data: {
+            orderId: payload.orderId,
+            status: payload.status
+          }
+        }
+      : null,
+    Number.isFinite(customerId)
+      ? {
+          userId: customerId,
+          template: 'order.created.customer',
+          channel: NOTIFICATION_CHANNEL.push,
+          title: 'Pedido recibido',
+          body: bodyCustomer,
+          data: {
+            orderId: payload.orderId,
+            status: payload.status
+          }
+        }
+      : null
+  ].filter(Boolean) as NotificationJob[];
 };
 
 const buildOrderAssigned = ({ payload }: StreamEvent<OrderAssignedPayload>): NotificationJob[] => {
   const jobs: NotificationJob[] = [];
+  const courierId = Number(payload.courierId);
 
-  jobs.push({
-    userId: payload.courierId,
-    template: 'order.assigned.courier',
-    channel: NOTIFICATION_CHANNEL.push,
-    title: 'Nuevo pedido asignado',
-    body: 'Se te asignó un pedido. Confirma la recogida cuando estés listo.',
-    data: {
-      orderId: payload.orderId
-    }
-  });
+  if (Number.isFinite(courierId)) {
+    jobs.push({
+      userId: courierId,
+      template: 'order.assigned.courier',
+      channel: NOTIFICATION_CHANNEL.push,
+      title: 'Nuevo pedido asignado',
+      body: 'Se te asignó un pedido. Confirma la recogida cuando estés listo.',
+      data: {
+        orderId: payload.orderId
+      }
+    });
+  }
 
   if (payload.customerId) {
+    const customerId = Number(payload.customerId);
+    if (Number.isFinite(customerId)) {
     jobs.push({
-      userId: payload.customerId,
+      userId: customerId,
       template: 'order.assigned.customer',
       channel: NOTIFICATION_CHANNEL.push,
       title: 'Pedido en camino',
@@ -156,11 +171,14 @@ const buildOrderAssigned = ({ payload }: StreamEvent<OrderAssignedPayload>): Not
         courierId: payload.courierId
       }
     });
+    }
   }
 
   if (payload.merchantId) {
+    const merchantId = Number(payload.merchantId);
+    if (Number.isFinite(merchantId)) {
     jobs.push({
-      userId: payload.merchantId,
+      userId: merchantId,
       template: 'order.assigned.merchant',
       channel: NOTIFICATION_CHANNEL.push,
       title: 'Pedido asignado',
@@ -170,6 +188,7 @@ const buildOrderAssigned = ({ payload }: StreamEvent<OrderAssignedPayload>): Not
         courierId: payload.courierId
       }
     });
+    }
   }
 
   return jobs;
@@ -179,9 +198,9 @@ const buildOrderStatusChanged = ({ payload }: StreamEvent<OrderStatusChangedPayl
   const title = `Pedido ${payload.toStatus.toLowerCase()}`;
   const body = `El pedido cambió de estado: ${payload.fromStatus} → ${payload.toStatus}`;
 
-  const targets = [payload.customerId, payload.merchantId, payload.courierId].filter(
-    (value): value is string => Boolean(value)
-  );
+  const targets = [payload.customerId, payload.merchantId, payload.courierId]
+    .map(value => (value === null || value === undefined ? null : Number(value)))
+    .filter((value): value is number => Number.isFinite(value));
 
   return targets.map(userId => ({
     userId,

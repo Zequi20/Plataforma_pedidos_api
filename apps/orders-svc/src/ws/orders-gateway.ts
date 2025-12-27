@@ -8,9 +8,9 @@ import { env } from '../env';
 export interface OrderRealtimePayload {
   id: string;
   status: string;
-  customerId: string;
-  merchantId: string;
-  courierId?: string | null;
+  customerId: number;
+  merchantId: number;
+  courierId?: number | null;
   version: number;
   updatedAt: string;
   snapshot: unknown;
@@ -42,11 +42,11 @@ export class OrdersGateway {
         void socket.join(`room:order:${orderId}`);
       });
 
-      socket.on('users.join', ({ userId }: { userId?: string }) => {
-        if (!userId) {
+      socket.on('users.join', ({ userId }: { userId?: number | string }) => {
+        if (userId === undefined || userId === null) {
           return;
         }
-        void socket.join(`room:user:${userId}`);
+        void socket.join(`room:user:${String(userId)}`);
       });
 
       socket.on('orders.leave', ({ orderId }: { orderId?: string }) => {
@@ -56,11 +56,11 @@ export class OrdersGateway {
         void socket.leave(`room:order:${orderId}`);
       });
 
-      socket.on('users.leave', ({ userId }: { userId?: string }) => {
-        if (!userId) {
+      socket.on('users.leave', ({ userId }: { userId?: number | string }) => {
+        if (userId === undefined || userId === null) {
           return;
         }
-        void socket.leave(`room:user:${userId}`);
+        void socket.leave(`room:user:${String(userId)}`);
       });
 
       socket.on('disconnect', reason => {
@@ -76,10 +76,10 @@ export class OrdersGateway {
     this.io.to(`room:order:${orderId}`).emit(event, payload);
   }
 
-  emitToUser(userId: string, event: string, payload: OrderRealtimePayload): void {
+  emitToUser(userId: number, event: string, payload: OrderRealtimePayload): void {
     if (!this.io) {
       return;
     }
-    this.io.to(`room:user:${userId}`).emit(event, payload);
+    this.io.to(`room:user:${String(userId)}`).emit(event, payload);
   }
 }

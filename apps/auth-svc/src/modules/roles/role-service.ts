@@ -32,7 +32,7 @@ export class RoleService {
     return this.roleRepository.list();
   }
 
-  async assignRole(userId: string, roleName: RoleName, actorId?: string): Promise<RoleChangeResult> {
+  async assignRole(userId: number, roleName: RoleName, actorId?: number): Promise<RoleChangeResult> {
     return this.prisma.$transaction(async tx => {
       const userRecord = await this.userRepository.findWithRolesById(userId, tx);
 
@@ -63,7 +63,7 @@ export class RoleService {
       }
 
       if (!alreadyHasRole) {
-        const event = createOutboxEvent(AUTH_EVENT_TYPES.USER_ROLE_CHANGED, userId, {
+        const event = createOutboxEvent(AUTH_EVENT_TYPES.USER_ROLE_CHANGED, String(userId), {
           userId,
           roles: profile.roles,
           changedBy: actorId ?? null,
@@ -95,7 +95,7 @@ export class RoleService {
     });
   }
 
-  async removeRole(userId: string, roleName: RoleName, actorId?: string): Promise<RoleChangeResult> {
+  async removeRole(userId: number, roleName: RoleName, actorId?: number): Promise<RoleChangeResult> {
     return this.prisma.$transaction(async tx => {
       const userRecord = await this.userRepository.findWithRolesById(userId, tx);
 
@@ -141,7 +141,7 @@ export class RoleService {
         });
       }
 
-      const event = createOutboxEvent(AUTH_EVENT_TYPES.USER_ROLE_CHANGED, userId, {
+      const event = createOutboxEvent(AUTH_EVENT_TYPES.USER_ROLE_CHANGED, String(userId), {
         userId,
         roles: profile.roles,
         changedBy: actorId ?? null,

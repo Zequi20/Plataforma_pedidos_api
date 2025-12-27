@@ -19,7 +19,7 @@ const defaultResponses = new Map<string, unknown>([
     'customer-token',
     {
       active: true,
-      sub: 'customer-test',
+      sub: 201,
       roles: ['CUSTOMER'],
       perms: ['orders:create', 'orders:read', 'products:read']
     }
@@ -28,27 +28,27 @@ const defaultResponses = new Map<string, unknown>([
     'merchant-token',
     {
       active: true,
-      sub: 'merchant-user-test',
+      sub: 301,
       roles: ['MERCHANT'],
       perms: ['orders:read', 'orders:assign', 'orders:update-status', 'orders:manage', 'products:read'],
-      merchantId: '101'
+      merchantId: 101
     }
   ],
   [
     'courier-token',
     {
       active: true,
-      sub: 'courier-user-test',
+      sub: 401,
       roles: ['COURIER'],
       perms: ['orders:read', 'orders:update-status'],
-      courierId: 'courier-demo'
+      courierId: 501
     }
   ],
   [
     'admin-token',
     {
       active: true,
-      sub: 'admin-user-test',
+      sub: 1,
       roles: ['ADMIN'],
       perms: ['orders:manage', 'orders:read', 'orders:update-status', 'orders:assign']
     }
@@ -60,7 +60,7 @@ const catalogProducts = new Map<number, unknown>([
     1001,
     {
       id: 1001,
-      merchantId: '101',
+      merchantId: 101,
       sku: 'SKU-TEST-1001',
       name: 'Test Item',
       price: 19.95,

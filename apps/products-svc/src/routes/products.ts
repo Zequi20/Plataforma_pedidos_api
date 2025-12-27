@@ -85,16 +85,13 @@ const isAuthenticatedUser = (value: unknown): value is AuthenticatedUser => {
     return false;
   }
   const candidate = value as Partial<AuthenticatedUser>;
-  return (typeof candidate.id === 'string' || typeof candidate.id === 'number') && Array.isArray(candidate.roles);
+  return typeof candidate.id === 'number' && Array.isArray(candidate.roles);
 };
 
 const requireActor = (req: RequestWithMaybeUser): AuthenticatedUser => {
   const actor = req.user;
   if (isAuthenticatedUser(actor)) {
-    return {
-      ...actor,
-      id: String(actor.id)
-    } as AuthenticatedUser;
+    return actor;
   }
 
   throw new HttpError(401, {

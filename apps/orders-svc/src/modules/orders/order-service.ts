@@ -64,41 +64,41 @@ export interface OrderItemInput {
 
 export interface CreateOrderInput {
   merchantId: number;
-  customerId: string;
+  customerId: number;
   address: string;
   items: OrderItemInput[];
   currency?: string;
   notes?: string | null;
-  createdBy: string;
+  createdBy: number;
 }
 
 export interface AssignCourierInput {
-  orderId: string;
-  courierId: string;
-  assignedBy: string;
+  orderId: number;
+  courierId: number;
+  assignedBy: number;
   expectedVersion: number;
   actorRoles: RoleName[];
   merchantId?: number | null;
-  actorId: string;
+  actorId: number;
 }
 
 export interface UpdateStatusInput {
-  orderId: string;
+  orderId: number;
   toStatus: OrderStatus;
   expectedVersion: number;
-  actorId: string;
+  actorId: number;
   actorRoles: RoleName[];
   merchantId?: number | null;
-  courierId?: string | null;
+  courierId?: number | null;
 }
 
 export interface ListOrdersFilters {
-  customerId?: string;
+  customerId?: number;
   merchantId?: number;
-  courierId?: string;
+  courierId?: number;
   statuses?: OrderStatus[];
   limit?: number;
-  cursor?: string;
+  cursor?: number;
 }
 
 export class OrderService {
@@ -164,7 +164,7 @@ export class OrderService {
         {
           orderId: formatOrderId(order.id),
           customerId: order.customerId,
-          merchantId: order.merchantId.toString(),
+          merchantId: order.merchantId,
           status: order.status,
           items: serializedItems,
           total: total.toString(),
@@ -176,7 +176,7 @@ export class OrderService {
       await this.persistOutboxEvent(tx, outbox);
 
       this.logger.info({ orderId: order.id }, 'Order created');
-      return formatOrderId(order.id);
+      return order.id;
     }, {
       isolationLevel: Prisma.TransactionIsolationLevel.Serializable
     });
@@ -248,7 +248,7 @@ export class OrderService {
         orderId,
         courierId: input.courierId,
         customerId: order.customerId,
-        merchantId: order.merchantId.toString(),
+        merchantId: order.merchantId,
         items: order.items as Prisma.InputJsonValue,
         total: order.total.toString(),
         currency: order.currency,
@@ -328,7 +328,7 @@ export class OrderService {
         changedBy: input.actorId,
         changedAt: new Date().toISOString(),
         customerId: order.customerId,
-        merchantId: order.merchantId.toString(),
+        merchantId: order.merchantId,
         courierId: order.courierId,
         items: order.items as Prisma.InputJsonValue,
         total: order.total.toString(),
@@ -347,11 +347,11 @@ export class OrderService {
     return order;
   }
 
-  async getOrderById(orderId: string): Promise<OrderWithHistory | null> {
+  async getOrderById(orderId: number): Promise<OrderWithHistory | null> {
     return this.repository.findDetailedById(orderId);
   }
 
-  async getOrderByIdOrThrow(orderId: string): Promise<OrderWithHistory> {
+  async getOrderByIdOrThrow(orderId: number): Promise<OrderWithHistory> {
     const order = await this.repository.findDetailedById(orderId);
     if (!order) {
       throw new HttpError(404, {
@@ -382,7 +382,7 @@ export class OrderService {
     return this.repository.list(where, { take, cursor: filters.cursor });
   }
 
-  private ensureActorCanMutate(order: { merchantId: number; courierId: string | null }, input: UpdateStatusInput): void {
+  private ensureActorCanMutate(order: { merchantId: number; courierId: number | null }, input: UpdateStatusInput): void {
     if (input.actorRoles.includes('ADMIN')) {
       return;
     }
@@ -436,7 +436,7 @@ export class OrderService {
 
   private publishRealtimeSnapshot(order: OrderWithHistory, event: string): void {
     const orderId = formatOrderId(order.id);
-    const merchantId = order.merchantId.toString();
+    const merchantId = order.merchantId;
     const payload: OrderRealtimePayload = {
       id: orderId,
       status: order.status,

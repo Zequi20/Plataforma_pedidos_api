@@ -42,13 +42,13 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
           OrderHistoryEntry: {
             type: 'object',
             properties: {
-              id: { type: 'string', format: 'uuid' },
+              id: { type: 'integer', format: 'int32' },
               fromStatus: { type: 'string', nullable: true },
               toStatus: {
                 type: 'string',
                 enum: ['PLACED', 'CONFIRMED', 'ASSIGNED', 'PICKED_UP', 'DELIVERED', 'CANCELED']
               },
-              changedBy: { type: 'string' },
+              changedBy: { type: 'integer', format: 'int32' },
               changedAt: { type: 'string', format: 'date-time' }
             },
             required: ['id', 'toStatus', 'changedBy', 'changedAt']
@@ -56,10 +56,10 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
           Order: {
             type: 'object',
             properties: {
-              id: { type: 'string', format: 'uuid' },
-              customerId: { type: 'string', format: 'uuid' },
-              merchantId: { type: 'string', pattern: '^\\d+$' },
-              courierId: { type: 'string', format: 'uuid', nullable: true },
+              id: { type: 'integer', format: 'int32' },
+              customerId: { type: 'integer', format: 'int32' },
+              merchantId: { type: 'integer', format: 'int32' },
+              courierId: { type: 'integer', format: 'int32', nullable: true },
               status: {
                 type: 'string',
                 enum: ['PLACED', 'CONFIRMED', 'ASSIGNED', 'PICKED_UP', 'DELIVERED', 'CANCELED']
@@ -112,7 +112,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
           AssignCourierRequest: {
             type: 'object',
             properties: {
-              courierId: { type: 'string', format: 'uuid' },
+              courierId: { type: 'integer', format: 'int32' },
               expectedVersion: { type: 'integer' }
             },
             required: ['courierId', 'expectedVersion']
@@ -135,7 +135,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
                 type: 'array',
                 items: { $ref: '#/components/schemas/Order' }
               },
-              cursor: { type: 'string', nullable: true }
+              cursor: { type: 'integer', format: 'int32', nullable: true }
             },
             required: ['data', 'cursor']
           }
@@ -216,7 +216,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               name: 'orderId',
               in: 'path',
               required: true,
-              schema: { type: 'string', format: 'uuid' }
+              schema: { type: 'integer', format: 'int32' }
             }
           ],
           responses: {
@@ -244,7 +244,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               name: 'orderId',
               in: 'path',
               required: true,
-              schema: { type: 'string', format: 'uuid' }
+              schema: { type: 'integer', format: 'int32' }
             }
           ],
           requestBody: {
@@ -280,7 +280,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               name: 'orderId',
               in: 'path',
               required: true,
-              schema: { type: 'string', format: 'uuid' }
+              schema: { type: 'integer', format: 'int32' }
             }
           ],
           requestBody: {

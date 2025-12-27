@@ -6,13 +6,13 @@ import { HttpError, type AuthenticatedUser, type Permission, type RoleName } fro
 import { env } from '../env';
 
 interface AccessPayload extends jwt.JwtPayload {
-  sub: string;
+  sub: number | string;
   role?: RoleName;
   roles?: RoleName[];
   perms?: Permission[];
   email?: string;
   merchantId?: string;
-  courierId?: string;
+  courierId?: number | string;
 }
 
 export const authenticate: RequestHandler = (req, _res, next) => {
@@ -39,14 +39,29 @@ export const authenticate: RequestHandler = (req, _res, next) => {
     const primaryRole: RoleName = payload.role ?? roles[0] ?? 'CUSTOMER';
     const permissions = payload.perms ?? [];
 
+    const userId = typeof payload.sub === 'string' ? Number.parseInt(payload.sub, 10) : payload.sub;
+    if (!Number.isFinite(userId)) {
+      throw new Error('Invalid subject');
+    }
+
+    const merchantId =
+      typeof payload.merchantId === 'string'
+        ? Number(payload.merchantId)
+        : payload.merchantId ?? undefined;
+
+    const courierId =
+      typeof payload.courierId === 'string'
+        ? Number(payload.courierId)
+        : payload.courierId ?? undefined;
+
     req.user = {
-      id: payload.sub,
+      id: userId,
       role: primaryRole,
       roles: roles.length > 0 ? roles : [primaryRole],
       permissions,
       email: payload.email,
-      merchantId: payload.merchantId,
-      courierId: payload.courierId
+      merchantId: Number.isFinite(merchantId) ? merchantId : undefined,
+      courierId: Number.isFinite(courierId) ? courierId : undefined
     } satisfies AuthenticatedUser;
 
     return next();

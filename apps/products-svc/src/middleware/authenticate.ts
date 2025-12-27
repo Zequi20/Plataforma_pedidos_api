@@ -70,7 +70,7 @@ export const createAuthenticate = (authClient: AuthClient): RequestHandler => {
       const merchantId = introspection.merchantId ? Number(introspection.merchantId) : undefined;
 
       const user: AuthenticatedUser = {
-        id: String(introspection.sub),
+        id: introspection.sub,
         role: primaryRole,
         roles,
         permissions,

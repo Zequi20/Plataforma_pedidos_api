@@ -33,7 +33,7 @@
           "  product_name: 'Coffee Beans',",
           "  product_price: 12.5,",
           "  product_currency: 'USD',",
-          "  courier_id: pm.variables.replaceIn('{{$randomUUID}}'),",
+          "  courier_id: randomInt,",
           "  fcm_token: `demo-fcm-${Date.now()}`",
           "};",
           "",
@@ -202,6 +202,16 @@
     {
       "name": "Auth Service",
       "description": "Flujo completo de autenticación.",
+      "auth": {
+        "type": "bearer",
+        "bearer": [
+          {
+            "key": "token",
+            "value": "{{access_token}}",
+            "type": "string"
+          }
+        ]
+      },
       "item": [
         {
           "name": "Register admin user",
@@ -351,7 +361,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"userId\": \"{{user_id}}\",\n  \"role\": \"MERCHANT\"\n}"
+              "raw": "{\n  \"userId\": {{user_id}},\n  \"role\": \"MERCHANT\"\n}"
             },
             "url": "{{auth_base_url}}/roles/assign"
           }
@@ -381,6 +391,16 @@
     {
       "name": "Products Service",
       "description": "Catálogo de productos.",
+      "auth": {
+        "type": "bearer",
+        "bearer": [
+          {
+            "key": "token",
+            "value": "{{access_token}}",
+            "type": "string"
+          }
+        ]
+      },
       "item": [
         {
           "name": "Create product",
@@ -494,6 +514,16 @@
     {
       "name": "Orders Service",
       "description": "Crear, asignar, listar y actualizar pedidos.",
+      "auth": {
+        "type": "bearer",
+        "bearer": [
+          {
+            "key": "token",
+            "value": "{{access_token}}",
+            "type": "string"
+          }
+        ]
+      },
       "item": [
         {
           "name": "Create order",
@@ -552,7 +582,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"courierId\": \"{{courier_id}}\",\n  \"expectedVersion\": {{order_version}}\n}"
+              "raw": "{\n  \"courierId\": {{courier_id}},\n  \"expectedVersion\": {{order_version}}\n}"
             },
             "url": "{{orders_base_url}}/orders/{{order_id}}/assign"
           },
@@ -636,6 +666,16 @@
     {
       "name": "Notify Service",
       "description": "Dispositivos y envío de notificaciones.",
+      "auth": {
+        "type": "bearer",
+        "bearer": [
+          {
+            "key": "token",
+            "value": "{{access_token}}",
+            "type": "string"
+          }
+        ]
+      },
       "item": [
         {
           "name": "Register device token",
@@ -677,7 +717,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"userId\": \"{{user_id}}\",\n  \"title\": \"Prueba Push\",\n  \"body\": \"Hola desde notify-svc\",\n  \"data\": { \"orderId\": \"{{order_id}}\" }\n}"
+              "raw": "{\n  \"userId\": {{user_id}},\n  \"title\": \"Prueba Push\",\n  \"body\": \"Hola desde notify-svc\",\n  \"data\": { \"orderId\": \"{{order_id}}\" }\n}"
             },
             "url": "{{notify_base_url}}/notify/test"
           }

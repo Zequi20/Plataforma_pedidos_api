@@ -48,7 +48,7 @@ export const buildOpenApiSpecification = (): OpenAPIV3_1.Document => {
         NotificationTestRequest: {
           type: 'object',
           properties: {
-            userId: { type: 'string' },
+            userId: { type: 'integer', format: 'int32' },
             title: { type: 'string' },
             body: { type: 'string' },
             data: {

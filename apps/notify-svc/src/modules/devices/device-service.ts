@@ -10,7 +10,7 @@ export type DevicePlatform = (typeof DEVICE_PLATFORM)[keyof typeof DEVICE_PLATFO
 
 interface DeviceToken {
   id: string;
-  userId: string;
+  userId: number;
   fcmToken: string;
   platform: DevicePlatform;
   lastSeenAt: Date;
@@ -21,11 +21,11 @@ interface DeviceToken {
 interface DeviceTokenDelegate {
   upsert(args: {
     where: { fcmToken: string };
-    update: { userId: string; platform: DevicePlatform; lastSeenAt: Date };
-    create: { userId: string; platform: DevicePlatform; fcmToken: string };
+    update: { userId: number; platform: DevicePlatform; lastSeenAt: Date };
+    create: { userId: number; platform: DevicePlatform; fcmToken: string };
   }): Promise<DeviceToken>;
   delete(args: { where: { fcmToken: string } }): Promise<DeviceToken>;
-  findMany(args: { where: { userId: string } }): Promise<DeviceToken[]>;
+  findMany(args: { where: { userId: number } }): Promise<DeviceToken[]>;
   deleteMany(args: { where: { fcmToken: { in: string[] } } }): Promise<{ count: number }>;
 }
 
@@ -34,7 +34,7 @@ interface DeviceTokenClient {
 }
 
 export interface RegisterDeviceInput {
-  userId: string;
+  userId: number;
   fcmToken: string;
   platform: DevicePlatform;
 }
@@ -80,7 +80,7 @@ export class DeviceService {
     }
   }
 
-  findTokensByUser(userId: string): Promise<DeviceToken[]> {
+  findTokensByUser(userId: number): Promise<DeviceToken[]> {
     return this.deviceToken.findMany({
       where: { userId }
     });

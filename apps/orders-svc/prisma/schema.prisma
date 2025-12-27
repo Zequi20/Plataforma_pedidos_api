@@ -27,9 +27,9 @@ enum OutboxStatus {
 
 model Order {
   id          Int         @id @default(autoincrement())
-  customerId  String
+  customerId  Int
   merchantId  Int
-  courierId   String?
+  courierId   Int?
   status      OrderStatus @default(PLACED)
   items       Json
   total       Decimal     @db.Decimal(12, 2)
@@ -54,7 +54,7 @@ model OrderStatusHistory {
   orderId    Int
   fromStatus OrderStatus?
   toStatus   OrderStatus
-  changedBy  String
+  changedBy  Int
   changedAt  DateTime     @default(now())
   metadata   Json?
 

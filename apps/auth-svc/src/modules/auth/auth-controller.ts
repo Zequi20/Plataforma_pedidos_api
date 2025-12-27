@@ -38,7 +38,7 @@ const isAuthenticatedUser = (value: unknown): value is AuthenticatedUser => {
   }
 
   const candidate = value as Partial<AuthenticatedUser>;
-  return typeof candidate.id === 'string';
+  return typeof candidate.id === 'number';
 };
 
 interface HttpRequest<TBody = unknown> {
@@ -100,12 +100,12 @@ type PasswordResetAcceptedResponse = {
 
 type IntrospectionActiveResponse = {
   active: true;
-  sub: string;
+  sub: number;
   roles: RoleName[];
   perms: Permission[];
   exp?: number;
   email?: string;
-  merchantId?: string | null;
+  merchantId?: number | null;
 };
 
 type IntrospectionInactiveResponse = {
@@ -197,7 +197,7 @@ export class AuthController {
       };
       const event = createOutboxEvent<Prisma.InputJsonValue>(
         AUTH_EVENT_TYPES.USER_REGISTERED,
-        profile.id,
+        String(profile.id),
         payload
       );
 
@@ -294,15 +294,25 @@ export class AuthController {
 
     const roles = normalizeRoles(payload.roles, payload.role);
     const permissions = normalizePermissions(payload.perms);
+    const subject = typeof payload.sub === 'string' ? Number(payload.sub) : payload.sub;
+    if (!Number.isFinite(subject)) {
+      res.status(200).json({ active: false });
+      return;
+    }
+
+    const merchantId =
+      typeof payload.merchantId === 'string'
+        ? Number(payload.merchantId)
+        : payload.merchantId ?? null;
 
     res.status(200).json({
       active: true,
-      sub: payload.sub,
+      sub: subject,
       roles,
       perms: permissions,
       exp: payload.exp,
       email: payload.email,
-      merchantId: typeof payload.merchantId === 'string' ? payload.merchantId : undefined
+      merchantId: Number.isFinite(merchantId) ? merchantId : null
     });
   };
 

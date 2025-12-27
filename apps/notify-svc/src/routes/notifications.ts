@@ -14,7 +14,7 @@ import { authorize } from '../middleware/authorize';
 import type { PushQueue } from '../modules/notifications/push-queue';
 
 const testNotificationSchema = z.object({
-  userId: z.string().min(1),
+  userId: z.coerce.number().int().positive(),
   title: z.string().min(1),
   body: z.string().min(1),
   data: z.record(z.string(), z.string()).optional()

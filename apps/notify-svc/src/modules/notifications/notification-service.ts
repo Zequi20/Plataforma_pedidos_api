@@ -29,7 +29,7 @@ export interface JsonObject {
 type JsonArray = JsonValue[];
 
 export interface NotificationLogInput {
-  userId: string;
+  userId: number;
   channel: NotificationChannel;
   template: string;
   payload: JsonValue;
@@ -40,13 +40,13 @@ export interface NotificationLogInput {
 
 interface NotificationDedup {
   eventId: string;
-  userId: string;
+  userId: number;
   createdAt: Date;
 }
 
 interface NotificationLog {
   id: number;
-  userId: string;
+  userId: number;
   channel: NotificationChannel;
   template: string;
   payload: JsonValue;
@@ -57,13 +57,13 @@ interface NotificationLog {
 }
 
 interface NotificationDedupDelegate {
-  create(args: { data: { eventId: string; userId: string } }): Promise<NotificationDedup>;
+  create(args: { data: { eventId: string; userId: number } }): Promise<NotificationDedup>;
 }
 
 interface NotificationLogDelegate {
   create(args: {
     data: {
-      userId: string;
+      userId: number;
       channel: NotificationChannel;
       template: string;
       payload: JsonValue;
@@ -89,7 +89,7 @@ export class NotificationService {
     this.notificationLog = client.notificationLog;
   }
 
-  async ensureDedup(eventId: string, userId: string): Promise<boolean> {
+  async ensureDedup(eventId: string, userId: number): Promise<boolean> {
     try {
       await this.notificationDedup.create({
         data: {

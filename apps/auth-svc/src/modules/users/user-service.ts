@@ -19,11 +19,11 @@ export interface CreateUserInput {
 }
 
 export interface UserProfile {
-  id: string;
+  id: number;
   email: string;
   phone?: string | null;
   isActive: boolean;
-  merchantId?: string | null;
+  merchantId?: number | null;
   roles: RoleName[];
   permissions: Permission[];
   createdAt: Date;
@@ -53,7 +53,7 @@ const mapUser = (record: UserWithRoles | null): UserProfile | null => {
     email: record.email,
     phone: record.phone,
     isActive: record.isActive,
-    merchantId: merchantId !== null && merchantId !== undefined ? String(merchantId) : null,
+    merchantId: merchantId ?? null,
     roles,
     permissions,
     createdAt: record.createdAt,
@@ -149,7 +149,7 @@ export class UserService {
     return mapUser(record)!;
   }
 
-  async getUserProfileById(id: string, client?: TransactionClient): Promise<UserProfile | null> {
+  async getUserProfileById(id: number, client?: TransactionClient): Promise<UserProfile | null> {
     const record = await this.userRepository.findWithRolesById(id, client);
     return mapUser(record);
   }
@@ -159,7 +159,7 @@ export class UserService {
     return mapUser(record);
   }
 
-  async ensureUserProfileById(id: string, client?: TransactionClient): Promise<UserProfile> {
+  async ensureUserProfileById(id: number, client?: TransactionClient): Promise<UserProfile> {
     const record = await this.userRepository.findWithRolesById(id, client);
     if (!record) {
       throw new HttpError(404, {
@@ -171,7 +171,7 @@ export class UserService {
     return mapUser(record)!;
   }
 
-  async updatePassword(userId: string, newPassword: string, client?: TransactionClient): Promise<void> {
+  async updatePassword(userId: number, newPassword: string, client?: TransactionClient): Promise<void> {
     const db = this.getClient(client);
     const passwordHash = await bcrypt.hash(newPassword, 12);
     await this.userRepository.updatePassword(userId, passwordHash, db);

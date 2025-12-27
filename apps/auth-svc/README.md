@@ -121,7 +121,7 @@ curl -X POST http://localhost:3001/api/v1/roles/assign \
   -H 'Authorization: Bearer <admin-access-token>' \
   -H 'Content-Type: application/json' \
   -d '{
-    "userId": "<uuid>",
+    "userId": 7,
     "role": "MERCHANT"
   }'
 ```
@@ -133,7 +133,7 @@ curl -X DELETE http://localhost:3001/api/v1/roles/assign \
   -H 'Authorization: Bearer <admin-access-token>' \
   -H 'Content-Type: application/json' \
   -d '{
-    "userId": "<uuid>",
+    "userId": 7,
     "role": "MERCHANT"
   }'
 ```

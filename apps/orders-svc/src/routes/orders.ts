@@ -55,7 +55,7 @@ const createOrderSchema = z.object({
 });
 
 const assignCourierSchema = z.object({
-  courierId: z.string().uuid(),
+  courierId: numericIdSchema,
   expectedVersion: z.number().int().nonnegative()
 });
 
@@ -85,7 +85,7 @@ const listOrdersQuerySchema = z.object({
       return valid;
     }),
   limit: z.coerce.number().int().positive().max(100).optional(),
-  cursor: z.string().regex(/^\d+$/).optional(),
+  cursor: numericIdSchema.optional(),
   roleScope: z.enum(['customer', 'merchant', 'courier', 'admin']).optional()
 });
 
@@ -109,7 +109,7 @@ const isAuthenticatedUser = (value: unknown): value is AuthenticatedUser => {
     return false;
   }
   const candidate = value as Partial<AuthenticatedUser>;
-  return typeof candidate.id === 'string' && Array.isArray(candidate.roles);
+  return typeof candidate.id === 'number' && Array.isArray(candidate.roles);
 };
 
 const requireActor = (req: RequestWithMaybeUser): AuthenticatedUser => {
@@ -124,15 +124,15 @@ const requireActor = (req: RequestWithMaybeUser): AuthenticatedUser => {
   });
 };
 
-const requireOrderId = (params: { orderId?: string }): string => {
-  if (params.orderId) {
-    return params.orderId;
+const requireOrderId = (params: { orderId?: string }): number => {
+  if (!params.orderId) {
+    throw new HttpError(400, {
+      title: 'Invalid request',
+      detail: 'Order identifier is required'
+    });
   }
 
-  throw new HttpError(400, {
-    title: 'Invalid request',
-    detail: 'Order identifier is required'
-  });
+  return numericIdSchema.parse(params.orderId);
 };
 
 const persistIdempotencyRecord = async (
@@ -344,7 +344,7 @@ const toCreateOrderInput = (
 });
 
 const toAssignCourierInput = (
-  orderId: string,
+  orderId: number,
   body: z.infer<typeof assignCourierSchema>,
   actor: AuthenticatedUser
 ): AssignCourierInput => ({
@@ -358,7 +358,7 @@ const toAssignCourierInput = (
 });
 
 const toUpdateStatusInput = (
-  orderId: string,
+  orderId: number,
   body: z.infer<typeof updateStatusSchema>,
   actor: AuthenticatedUser
 ): UpdateStatusInput => ({

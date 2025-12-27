@@ -75,7 +75,7 @@ describe('Orders API', () => {
       .send(payload)
       .expect(201);
 
-    const orderId = created.body.id as string;
+    const orderId = created.body.id as number;
 
     const confirmResponse = await request()
       .patch(`/api/v1/orders/${orderId}/status`)
@@ -108,7 +108,7 @@ describe('Orders API', () => {
       .send(payload)
       .expect(201);
 
-    const orderId = created.body.id as string;
+    const orderId = created.body.id as number;
 
     const confirmed = await request()
       .patch(`/api/v1/orders/${orderId}/status`)
@@ -126,14 +126,14 @@ describe('Orders API', () => {
         .post(`/api/v1/orders/${orderId}/assign`)
         .set(merchantHeaders())
         .send({
-          courierId: 'courier-demo',
+          courierId: 501,
           expectedVersion: nextVersion
         }),
       request()
         .post(`/api/v1/orders/${orderId}/assign`)
         .set(merchantHeaders())
         .send({
-          courierId: 'courier-demo',
+          courierId: 501,
           expectedVersion: nextVersion
         })
     ]);

@@ -40,12 +40,12 @@ export class OrderRepository {
     });
   }
 
-  findById(orderId: string, client?: TransactionClient): Prisma.PrismaPromise<OrderEntity | null> {
+  findById(orderId: number, client?: TransactionClient): Prisma.PrismaPromise<OrderEntity | null> {
     const id = this.normalizeOrderId(orderId);
     return this.getClient(client).order.findUnique({ where: { id } });
   }
 
-  findDetailedById(orderId: string, client?: TransactionClient): Prisma.PrismaPromise<OrderWithHistoryEntity | null> {
+  findDetailedById(orderId: number, client?: TransactionClient): Prisma.PrismaPromise<OrderWithHistoryEntity | null> {
     const id = this.normalizeOrderId(orderId);
     return this.getClient(client).order.findUnique({
       where: { id },
@@ -54,7 +54,7 @@ export class OrderRepository {
   }
 
   updateByIdAndVersion(
-    orderId: string,
+    orderId: number,
     version: number,
     data: Prisma.OrderUpdateArgs['data'],
     client?: TransactionClient
@@ -73,7 +73,7 @@ export class OrderRepository {
 
   list(
     where: Prisma.OrderWhereInput,
-    options: { take: number; cursor?: string },
+    options: { take: number; cursor?: number },
     client?: TransactionClient
   ): Prisma.PrismaPromise<OrderWithHistoryEntity[]> {
     const db = this.getClient(client);

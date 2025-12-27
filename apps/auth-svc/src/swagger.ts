@@ -63,7 +63,7 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
         User: {
           type: 'object',
           properties: {
-            id: { type: 'string', format: 'uuid' },
+            id: { type: 'integer', format: 'int32' },
             email: { type: 'string', format: 'email' },
             phone: { type: 'string', nullable: true },
             isActive: { type: 'boolean' },
@@ -135,7 +135,7 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
         RoleAssignmentRequest: {
           type: 'object',
           properties: {
-            userId: { type: 'string', format: 'uuid' },
+            userId: { type: 'integer', format: 'int32' },
             role: {
               type: 'string',
               enum: ['ADMIN', 'MERCHANT', 'COURIER', 'CUSTOMER']
@@ -154,7 +154,7 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
           type: 'object',
           properties: {
             active: { type: 'boolean' },
-            sub: { type: 'string' },
+            sub: { type: 'integer', format: 'int32' },
             roles: {
               type: 'array',
               items: { type: 'string' }

@@ -35,7 +35,8 @@ Colección lista para importar y probar los cuatro microservicios (`auth-svc`, `
 - `merchant_id`: se usa para catálogo y pedidos (numérico).
 - `product_id`, `product_sku`, `product_name`, `product_price`, `product_currency`: se guardan desde `Create product` y se reutilizan en `Create order`.
 - `order_id`, `order_version`: se guardan desde `Create order`, `Assign courier`, `Update status` y `List orders`.
-- `courier_id`, `fcm_token`, `idempotency_key`: se generan automáticamente con GUID/UUID.
+- `courier_id`: se genera automáticamente como número.
+- `fcm_token`, `idempotency_key`: se generan automáticamente con GUID/UUID.
 
 ## Endpoints cubiertos
 - **auth-svc** (`/api/v1`): registro, login, refresh, perfil (`/auth/me`), roles (`/roles` y `/roles/assign`), introspección (`/introspect`), health.

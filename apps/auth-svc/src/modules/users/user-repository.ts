@@ -48,12 +48,12 @@ export class UserRepository {
     return db.user.findUnique({ where: { email: email.toLowerCase() } });
   }
 
-  findById(id: string, client?: TransactionClient): Promise<User | null> {
+  findById(id: number, client?: TransactionClient): Promise<User | null> {
     const db = this.getClient(client);
     return db.user.findUnique({ where: { id } });
   }
 
-  findWithRolesById(id: string, client?: TransactionClient): Promise<UserWithRoles | null> {
+  findWithRolesById(id: number, client?: TransactionClient): Promise<UserWithRoles | null> {
     const db = this.getClient(client);
 
     return db.user.findUnique({
@@ -87,7 +87,7 @@ export class UserRepository {
     });
   }
 
-  addRole(userId: string, roleId: string, assignedBy?: string, client?: TransactionClient): Promise<UserRole> {
+  addRole(userId: number, roleId: number, assignedBy?: string, client?: TransactionClient): Promise<UserRole> {
     const db = this.getClient(client);
 
     return db.userRole.upsert({
@@ -106,7 +106,7 @@ export class UserRepository {
     });
   }
 
-  removeRole(userId: string, roleId: string, client?: TransactionClient): Promise<UserRole> {
+  removeRole(userId: number, roleId: number, client?: TransactionClient): Promise<UserRole> {
     const db = this.getClient(client);
 
     return db.userRole.delete({
@@ -120,9 +120,9 @@ export class UserRepository {
   }
 
   listRoleIds(
-    userId: string,
+    userId: number,
     client?: TransactionClient
-  ): Promise<Array<{ roleId: string; role: Role }>> {
+  ): Promise<Array<{ roleId: number; role: Role }>> {
     const db = this.getClient(client);
 
     return db.userRole.findMany({
@@ -135,7 +135,7 @@ export class UserRepository {
     });
   }
 
-  updatePassword(userId: string, passwordHash: string, client?: TransactionClient): Promise<User> {
+  updatePassword(userId: number, passwordHash: string, client?: TransactionClient): Promise<User> {
     const db = this.getClient(client);
 
     return db.user.update({
@@ -144,7 +144,7 @@ export class UserRepository {
     });
   }
 
-  deactivateUser(userId: string, client?: TransactionClient): Promise<User> {
+  deactivateUser(userId: number, client?: TransactionClient): Promise<User> {
     const db = this.getClient(client);
 
     return db.user.update({
@@ -153,7 +153,7 @@ export class UserRepository {
     });
   }
 
-  ensureUserExists(id: string, client?: TransactionClient): Promise<User> {
+  ensureUserExists(id: number, client?: TransactionClient): Promise<User> {
     const db = this.getClient(client);
 
     return db.user.findUniqueOrThrow({ where: { id } });

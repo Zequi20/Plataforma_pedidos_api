@@ -47,7 +47,7 @@ Swagger disponible en `/docs`.
 Los clientes web se suscriben con:
 
 ```
-socket.emit('notifications.join', { userId: '<uuid>' });
+socket.emit('notifications.join', { userId: 7 });
 ```
 
 Eventos emitidos: `notifications.push` con `template`, `title`, `body`, `data`.

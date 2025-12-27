@@ -17,17 +17,17 @@ interface TokenContext {
 }
 
 interface RefreshPayload extends jwt.JwtPayload {
-  sub: string;
+  sub: number | string;
   jti: string;
   roles: RoleName[];
 }
 
 interface AccessPayload {
-  sub: string;
+  sub: number | string;
   roles: RoleName[];
   perms: Permission[];
   email?: string;
-  merchantId?: string | null;
+  merchantId?: number | null;
   role?: RoleName;
   iss?: string;
   aud?: string | string[];
@@ -124,6 +124,13 @@ export class TokenService {
 
     try {
       payload = jwt.verify(refreshToken, env.JWT_REFRESH_SECRET) as RefreshPayload;
+      if (typeof payload.sub === 'string') {
+        const parsed = Number.parseInt(payload.sub, 10);
+        if (Number.isNaN(parsed)) {
+          throw new Error('Invalid subject');
+        }
+        payload.sub = parsed;
+      }
     } catch (error) {
       this.logger.warn({ error }, 'Invalid refresh token');
       throw new HttpError(401, {
@@ -233,7 +240,7 @@ export class TokenService {
     });
   }
 
-  async revokeAllForUser(userId: string, client?: TransactionClient): Promise<void> {
+  async revokeAllForUser(userId: number, client?: TransactionClient): Promise<void> {
     const db = client ?? this.prisma;
     await db.refreshToken.updateMany({
       where: {
@@ -250,6 +257,13 @@ export class TokenService {
   verifyAccessToken(token: string): { active: boolean; payload?: AccessPayload } {
     try {
       const payload = jwt.verify(token, env.JWT_ACCESS_SECRET) as AccessPayload;
+      if (typeof payload.sub === 'string') {
+        const parsed = Number.parseInt(payload.sub, 10);
+        if (Number.isNaN(parsed)) {
+          throw new Error('Invalid subject');
+        }
+        payload.sub = parsed;
+      }
       return { active: true, payload };
     } catch (error) {
       this.logger.debug({ error }, 'Failed to verify access token');
@@ -267,7 +281,7 @@ export class TokenService {
     });
   }
 
-  private async handleRefreshTokenReuse(userId: string, tokenId: string): Promise<void> {
+  private async handleRefreshTokenReuse(userId: number, tokenId: string): Promise<void> {
     this.logger.warn({ userId, tokenId }, 'Detected refresh token reuse');
     await this.revokeAllForUser(userId);
   }

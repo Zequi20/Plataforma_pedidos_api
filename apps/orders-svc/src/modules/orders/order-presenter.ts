@@ -3,10 +3,10 @@ import type { OrderStatus } from '#prisma/client';
 import type { OrderWithHistory } from './order-service';
 
 export interface OrderHistoryEntryResponse {
-  id: string;
+  id: number;
   fromStatus?: OrderStatus | null;
   toStatus: OrderStatus;
-  changedBy: string;
+  changedBy: number;
   changedAt: string;
 }
 
@@ -19,10 +19,10 @@ export interface OrderItemResponse {
 }
 
 export interface OrderResponse {
-  id: string;
-  customerId: string;
-  merchantId: string;
-  courierId: string | null;
+  id: number;
+  customerId: number;
+  merchantId: number;
+  courierId: number | null;
   status: OrderStatus;
   items: OrderItemResponse[];
   total: string;
@@ -37,9 +37,9 @@ export interface OrderResponse {
 
 export const presentOrder = (order: OrderWithHistory): OrderResponse => {
   return {
-    id: order.id.toString(),
+    id: order.id,
     customerId: order.customerId,
-    merchantId: order.merchantId.toString(),
+    merchantId: order.merchantId,
     courierId: order.courierId,
     status: order.status,
     items: (order.items as unknown as OrderItemResponse[]) ?? [],
@@ -54,7 +54,7 @@ export const presentOrder = (order: OrderWithHistory): OrderResponse => {
       .slice()
       .sort((a, b) => a.changedAt.getTime() - b.changedAt.getTime())
       .map(history => ({
-        id: history.id.toString(),
+        id: history.id,
         fromStatus: history.fromStatus,
         toStatus: history.toStatus,
         changedBy: history.changedBy,

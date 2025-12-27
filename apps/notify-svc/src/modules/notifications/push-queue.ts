@@ -14,7 +14,7 @@ import type { PushProvider, PushPayload } from './push-provider';
 
 export interface PushJobData {
   jobId: string;
-  userId: string;
+  userId: number;
   template: string;
   payload: PushPayload;
   attempt?: number;
