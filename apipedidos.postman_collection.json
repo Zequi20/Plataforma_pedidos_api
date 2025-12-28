@@ -1,9 +1,8 @@
 {
   "info": {
-    "_postman_id": "b7ef0a02-2e6d-4e5a-8c26-0b9d4eb7c2f1",
-    "name": "ApiPedidos - Auth / Products / Orders / Notify",
-    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Colección unificada para los microservicios auth-svc, products-svc, orders-svc y notify-svc."
+    "name": "ApiPedidos",
+    "_postman_id": "f5e9e7de-9bb0-4a2f-8c2a-4c29c4d3a671",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "event": [
     {
@@ -11,250 +10,117 @@
       "script": {
         "type": "text/javascript",
         "exec": [
-          "const maybe = key => pm.collectionVariables.get(key);",
-          "const setIfMissing = (key, value) => {",
-          "  const current = maybe(key);",
+          "const setIfEmpty = (key, value) => {",
+          "  const current = pm.collectionVariables.get(key);",
           "  if (current === undefined || current === null || current === '') {",
           "    pm.collectionVariables.set(key, value);",
           "  }",
           "};",
           "",
-          "const randomInt = Number(pm.variables.replaceIn('{{$randomInt}}')) || 101;",
-          "const defaults = {",
-          "  auth_base_url: 'http://localhost:3001/api/v1',",
-          "  products_base_url: 'http://localhost:3004/api/v1',",
-          "  orders_base_url: 'http://localhost:3002/api/v1',",
-          "  notify_base_url: 'http://localhost:3003/api/v1',",
-          "  auth_email: `admin+${Date.now()}@example.com`,",
-          "  auth_password: 'Password123!',",
-          "  merchant_id: randomInt,",
-          "  product_id: '',",
-          "  product_sku: `SKU-${Date.now()}`,",
-          "  product_name: 'Coffee Beans',",
-          "  product_price: 12.5,",
-          "  product_currency: 'USD',",
-          "  courier_id: randomInt,",
-          "  fcm_token: `demo-fcm-${Date.now()}`",
-          "};",
+          "setIfEmpty('auth_base_url', 'http://localhost:3001/api/v1');",
+          "setIfEmpty('products_base_url', 'http://localhost:3004/api/v1');",
+          "setIfEmpty('orders_base_url', 'http://localhost:3002/api/v1');",
+          "setIfEmpty('notify_base_url', 'http://localhost:3003/api/v1');",
           "",
-          "const origin = value => {",
-          "  try {",
-          "    const u = new URL(value);",
-          "    return `${u.protocol}//${u.host}`;",
-          "  } catch (_err) {",
-          "    return value.replace(/\\/api\\/v1.*/, '');",
-          "  }",
-          "};",
-          "",
-          "Object.entries(defaults).forEach(([key, value]) => setIfMissing(key, value));",
-          "setIfMissing('auth_origin', origin(maybe('auth_base_url') || defaults.auth_base_url));",
-          "setIfMissing('products_origin', origin(maybe('products_base_url') || defaults.products_base_url));",
-          "setIfMissing('orders_origin', origin(maybe('orders_base_url') || defaults.orders_base_url));",
-          "setIfMissing('notify_origin', origin(maybe('notify_base_url') || defaults.notify_base_url));",
-          "setIfMissing('user_email', maybe('auth_email'));",
-          "['access_token', 'refresh_token', 'order_id', 'order_version', 'user_id', 'product_id'].forEach(key => setIfMissing(key, ''));",
-          "",
-          "// Generamos un Idempotency-Key nuevo por petición de órdenes si no existe",
-          "const idk = pm.variables.replaceIn('{{$guid}}');",
-          "setIfMissing('idempotency_key', idk);"
+          "setIfEmpty('auth_password', 'Password123!');",
+          "setIfEmpty('merchant_id', '1');",
+          "setIfEmpty('product_currency', 'USD');",
+          "setIfEmpty('product_price', '12.50');",
+          "setIfEmpty('device_platform', 'web');",
+          "setIfEmpty('courier_id', '42');"
         ]
       }
     }
   ],
-  "variable": [
-    {
-      "key": "auth_base_url",
-      "value": "http://localhost:3001/api/v1",
-      "type": "string"
-    },
-    {
-      "key": "orders_base_url",
-      "value": "http://localhost:3002/api/v1",
-      "type": "string"
-    },
-    {
-      "key": "notify_base_url",
-      "value": "http://localhost:3003/api/v1",
-      "type": "string"
-    },
-    {
-      "key": "auth_origin",
-      "value": "http://localhost:3001",
-      "type": "string"
-    },
-    {
-      "key": "orders_origin",
-      "value": "http://localhost:3002",
-      "type": "string"
-    },
-    {
-      "key": "notify_origin",
-      "value": "http://localhost:3003",
-      "type": "string"
-    },
-    {
-      "key": "auth_email",
-      "value": "",
-      "type": "string"
-    },
-    {
-      "key": "auth_password",
-      "value": "",
-      "type": "string"
-    },
-    {
-      "key": "access_token",
-      "value": "",
-      "type": "string"
-    },
-    {
-      "key": "refresh_token",
-      "value": "",
-      "type": "string"
-    },
-    {
-      "key": "user_id",
-      "value": "",
-      "type": "string"
-    },
-    {
-      "key": "user_email",
-      "value": "",
-      "type": "string"
-    },
-    {
-      "key": "merchant_id",
-      "value": "101",
-      "type": "string"
-    },
-    {
-      "key": "courier_id",
-      "value": "",
-      "type": "string"
-    },
-    {
-      "key": "order_id",
-      "value": "",
-      "type": "string"
-    },
-    {
-      "key": "order_version",
-      "value": "",
-      "type": "string"
-    },
-    {
-      "key": "idempotency_key",
-      "value": "",
-      "type": "string"
-    },
-    {
-      "key": "fcm_token",
-      "value": "",
-      "type": "string"
-    },
-    {
-      "key": "products_base_url",
-      "value": "http://localhost:3004/api/v1",
-      "type": "string"
-    },
-    {
-      "key": "products_origin",
-      "value": "http://localhost:3004",
-      "type": "string"
-    },
-    {
-      "key": "product_id",
-      "value": "",
-      "type": "string"
-    },
-    {
-      "key": "product_sku",
-      "value": "",
-      "type": "string"
-    },
-    {
-      "key": "product_name",
-      "value": "",
-      "type": "string"
-    },
-    {
-      "key": "product_price",
-      "value": "12.5",
-      "type": "string"
-    },
-    {
-      "key": "product_currency",
-      "value": "USD",
-      "type": "string"
-    }
-  ],
-  "auth": {
-    "type": "bearer",
-    "bearer": [
-      {
-        "key": "token",
-        "value": "{{access_token}}",
-        "type": "string"
-      }
-    ]
-  },
   "item": [
     {
       "name": "Auth Service",
-      "description": "Flujo completo de autenticación.",
-      "auth": {
-        "type": "bearer",
-        "bearer": [
-          {
-            "key": "token",
-            "value": "{{access_token}}",
-            "type": "string"
-          }
-        ]
-      },
       "item": [
         {
           "name": "Register admin user",
-          "request": {
-            "auth": {
-              "type": "noauth"
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const now = Date.now();",
+                  "const email = `admin+${now}@example.com`;",
+                  "pm.collectionVariables.set('auth_email', email);",
+                  "pm.collectionVariables.set('idempotency_key', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
             },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "try {",
+                  "  const data = pm.response.json();",
+                  "  if (data.tokens) {",
+                  "    if (data.tokens.accessToken) pm.collectionVariables.set('access_token', data.tokens.accessToken);",
+                  "    if (data.tokens.refreshToken) pm.collectionVariables.set('refresh_token', data.tokens.refreshToken);",
+                  "  }",
+                  "  if (data.user) {",
+                  "    if (data.user.id !== undefined) pm.collectionVariables.set('user_id', data.user.id);",
+                  "    if (data.user.email) pm.collectionVariables.set('user_email', data.user.email);",
+                  "    if (data.user.merchantId) pm.collectionVariables.set('merchant_id', data.user.merchantId);",
+                  "  }",
+                  "} catch (e) {}"
+                ]
+              }
+            }
+          ],
+          "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotency_key}}"
               }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"{{auth_email}}\",\n  \"password\": \"{{auth_password}}\",\n  \"phone\": \"+34123456789\",\n  \"role\": \"ADMIN\"\n}"
+              "raw": "{\n  \"email\": \"{{auth_email}}\",\n  \"password\": \"{{auth_password}}\",\n  \"phone\": \"+34999999999\",\n  \"role\": \"ADMIN\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             },
             "url": "{{auth_base_url}}/auth/register"
-          },
+          }
+        },
+        {
+          "name": "Login with registered user",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Registro OK', () => pm.response.code === 201);",
-                  "const data = pm.response.json();",
-                  "pm.collectionVariables.set('access_token', data.tokens.accessToken);",
-                  "pm.collectionVariables.set('refresh_token', data.tokens.refreshToken);",
-                  "pm.collectionVariables.set('user_id', data.user.id.toString());",
-                  "pm.collectionVariables.set('user_email', data.user.email);"
+                  "try {",
+                  "  const data = pm.response.json();",
+                  "  if (data.tokens) {",
+                  "    if (data.tokens.accessToken) pm.collectionVariables.set('access_token', data.tokens.accessToken);",
+                  "    if (data.tokens.refreshToken) pm.collectionVariables.set('refresh_token', data.tokens.refreshToken);",
+                  "  }",
+                  "  if (data.user) {",
+                  "    if (data.user.id !== undefined) pm.collectionVariables.set('user_id', data.user.id);",
+                  "    if (data.user.email) pm.collectionVariables.set('user_email', data.user.email);",
+                  "    if (data.user.merchantId) pm.collectionVariables.set('merchant_id', data.user.merchantId);",
+                  "  }",
+                  "} catch (e) {}"
                 ]
               }
             }
-          ]
-        },
-        {
-          "name": "Login with existing user",
+          ],
           "request": {
-            "auth": {
-              "type": "noauth"
-            },
             "method": "POST",
             "header": [
               {
@@ -264,33 +130,78 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"{{user_email}}\",\n  \"password\": \"{{auth_password}}\"\n}"
+              "raw": "{\n  \"email\": \"{{auth_email}}\",\n  \"password\": \"{{auth_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             },
             "url": "{{auth_base_url}}/auth/login"
-          },
+          }
+        },
+        {
+          "name": "Login seed admin",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Login OK', () => pm.response.code === 200);",
-                  "const data = pm.response.json();",
-                  "pm.collectionVariables.set('access_token', data.tokens.accessToken);",
-                  "pm.collectionVariables.set('refresh_token', data.tokens.refreshToken);",
-                  "pm.collectionVariables.set('user_id', data.user.id.toString());",
-                  "pm.collectionVariables.set('user_email', data.user.email);"
+                  "try {",
+                  "  const data = pm.response.json();",
+                  "  if (data.tokens) {",
+                  "    if (data.tokens.accessToken) pm.collectionVariables.set('access_token', data.tokens.accessToken);",
+                  "    if (data.tokens.refreshToken) pm.collectionVariables.set('refresh_token', data.tokens.refreshToken);",
+                  "  }",
+                  "  if (data.user) {",
+                  "    if (data.user.id !== undefined) pm.collectionVariables.set('user_id', data.user.id);",
+                  "    if (data.user.email) pm.collectionVariables.set('user_email', data.user.email);",
+                  "    if (data.user.merchantId) pm.collectionVariables.set('merchant_id', data.user.merchantId);",
+                  "  }",
+                  "} catch (e) {}"
                 ]
               }
             }
-          ]
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{seed_admin_email}}\",\n  \"password\": \"{{seed_admin_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{auth_base_url}}/auth/login"
+          }
         },
         {
           "name": "Refresh tokens",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "try {",
+                  "  const data = pm.response.json();",
+                  "  if (data.accessToken) pm.collectionVariables.set('access_token', data.accessToken);",
+                  "  if (data.refreshToken) pm.collectionVariables.set('refresh_token', data.refreshToken);",
+                  "} catch (e) {}"
+                ]
+              }
+            }
+          ],
           "request": {
-            "auth": {
-              "type": "noauth"
-            },
             "method": "POST",
             "header": [
               {
@@ -300,53 +211,65 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"refreshToken\": \"{{refresh_token}}\"\n}"
+              "raw": "{\n  \"refreshToken\": \"{{refresh_token}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             },
             "url": "{{auth_base_url}}/auth/refresh"
-          },
+          }
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refresh_token}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{auth_base_url}}/auth/logout"
+          }
+        },
+        {
+          "name": "Get profile",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Refresh OK', () => pm.response.code === 200);",
-                  "const data = pm.response.json();",
-                  "pm.collectionVariables.set('access_token', data.accessToken);",
-                  "pm.collectionVariables.set('refresh_token', data.refreshToken);"
+                  "try {",
+                  "  const data = pm.response.json();",
+                  "  if (data.id !== undefined) pm.collectionVariables.set('user_id', data.id);",
+                  "  if (data.email) pm.collectionVariables.set('user_email', data.email);",
+                  "  if (data.merchantId) pm.collectionVariables.set('merchant_id', data.merchantId);",
+                  "} catch (e) {}"
                 ]
               }
             }
-          ]
-        },
-        {
-          "name": "Me (current user)",
+          ],
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
             "url": "{{auth_base_url}}/auth/me"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Perfil obtenido', () => pm.response.code === 200);",
-                  "const data = pm.response.json();",
-                  "pm.collectionVariables.set('user_id', data.id?.toString() || pm.collectionVariables.get('user_id'));",
-                  "pm.collectionVariables.set('user_email', data.email || pm.collectionVariables.get('user_email'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "List roles",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": "{{auth_base_url}}/roles"
           }
         },
         {
@@ -357,21 +280,53 @@
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
               }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"userId\": {{user_id}},\n  \"role\": \"MERCHANT\"\n}"
+              "raw": "{\n  \"userId\": {{user_id}},\n  \"role\": \"MERCHANT\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             },
             "url": "{{auth_base_url}}/roles/assign"
           }
         },
         {
-          "name": "Introspect access token",
+          "name": "Remove MERCHANT role from current user",
           "request": {
-            "auth": {
-              "type": "noauth"
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": {{user_id}},\n  \"role\": \"MERCHANT\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             },
+            "url": "{{auth_base_url}}/roles/assign"
+          }
+        },
+        {
+          "name": "Introspect token",
+          "request": {
             "method": "POST",
             "header": [
               {
@@ -381,29 +336,123 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"token\": \"{{access_token}}\"\n}"
+              "raw": "{\n  \"token\": \"{{access_token}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             },
             "url": "{{auth_base_url}}/introspect"
+          }
+        },
+        {
+          "name": "Password reset request",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('idempotency_key', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotency_key}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{auth_email}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{auth_base_url}}/auth/password/reset/request"
+          }
+        },
+        {
+          "name": "Password reset confirm",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{reset_token}}\",\n  \"newPassword\": \"{{auth_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{auth_base_url}}/auth/password/reset/confirm"
+          }
+        },
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "url": "{{auth_base_url}}/health"
           }
         }
       ]
     },
     {
       "name": "Products Service",
-      "description": "Catálogo de productos.",
-      "auth": {
-        "type": "bearer",
-        "bearer": [
-          {
-            "key": "token",
-            "value": "{{access_token}}",
-            "type": "string"
-          }
-        ]
-      },
       "item": [
         {
           "name": "Create product",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const now = Date.now();",
+                  "pm.collectionVariables.set('product_sku', `SKU-${now}`);",
+                  "pm.collectionVariables.set('product_name', `Product ${now}`);",
+                  "const price = (10 + Math.random() * 10).toFixed(2);",
+                  "pm.collectionVariables.set('product_price', price);",
+                  "pm.collectionVariables.set('product_currency', 'USD');",
+                  "pm.collectionVariables.set('idempotency_key', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "try {",
+                  "  const data = pm.response.json();",
+                  "  if (data.id !== undefined) pm.collectionVariables.set('product_id', data.id);",
+                  "  if (data.sku) pm.collectionVariables.set('product_sku', data.sku);",
+                  "  if (data.name) pm.collectionVariables.set('product_name', data.name);",
+                  "  if (data.price !== undefined) pm.collectionVariables.set('product_price', data.price);",
+                  "  if (data.currency) pm.collectionVariables.set('product_currency', data.currency);",
+                  "  if (data.merchantId) pm.collectionVariables.set('merchant_id', data.merchantId);",
+                  "} catch (e) {}"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [
@@ -414,119 +463,171 @@
               {
                 "key": "Idempotency-Key",
                 "value": "{{idempotency_key}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
               }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"merchantId\": {{merchant_id}},\n  \"sku\": \"{{product_sku}}\",\n  \"name\": \"{{product_name}}\",\n  \"price\": {{product_price}},\n  \"currency\": \"{{product_currency}}\",\n  \"available\": true\n}"
+              "raw": "{\n  \"merchantId\": {{merchant_id}},\n  \"sku\": \"{{product_sku}}\",\n  \"name\": \"{{product_name}}\",\n  \"price\": {{product_price}},\n  \"currency\": \"{{product_currency}}\",\n  \"available\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             },
             "url": "{{products_base_url}}/products"
-          },
-          "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.request.headers.upsert({ key: 'Idempotency-Key', value: pm.variables.replaceIn('{{$guid}}') });",
-                  "pm.collectionVariables.set('product_sku', `SKU-${Date.now()}`);",
-                  "pm.collectionVariables.set('product_name', `Producto ${Date.now()}`);"
-                ]
-              }
-            },
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Producto creado', () => pm.response.code === 201);",
-                  "const data = pm.response.json();",
-                  "pm.collectionVariables.set('product_id', data.id?.toString());",
-                  "pm.collectionVariables.set('product_sku', data.sku);",
-                  "pm.collectionVariables.set('product_name', data.name);",
-                  "pm.collectionVariables.set('product_price', data.price);",
-                  "pm.collectionVariables.set('product_currency', data.currency);",
-                  "pm.collectionVariables.set('merchant_id', data.merchantId?.toString());"
-                ]
-              }
-            }
-          ]
+          }
         },
         {
           "name": "List products",
-          "request": {
-            "method": "GET",
-            "url": "{{products_base_url}}/products?merchantId={{merchant_id}}&limit=20"
-          },
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Listado OK', () => pm.response.code === 200);"
+                  "try {",
+                  "  const data = pm.response.json();",
+                  "  if (data && Array.isArray(data.data) && data.data.length > 0) {",
+                  "    const current = pm.collectionVariables.get('product_id');",
+                  "    if (!current) {",
+                  "      const product = data.data[0];",
+                  "      pm.collectionVariables.set('product_id', product.id);",
+                  "      pm.collectionVariables.set('product_sku', product.sku);",
+                  "      pm.collectionVariables.set('product_name', product.name);",
+                  "      pm.collectionVariables.set('product_price', product.price);",
+                  "      pm.collectionVariables.set('product_currency', product.currency);",
+                  "      if (product.merchantId) pm.collectionVariables.set('merchant_id', product.merchantId);",
+                  "    }",
+                  "  }",
+                  "} catch (e) {}"
                 ]
               }
             }
-          ]
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{products_base_url}}/products?merchantId={{merchant_id}}&limit=20"
+          }
         },
         {
           "name": "Get product by id",
           "request": {
             "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
             "url": "{{products_base_url}}/products/{{product_id}}"
           }
         },
         {
           "name": "Update product",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const now = Date.now();",
+                  "pm.collectionVariables.set('product_name', `Product ${now} Updated`);",
+                  "const price = (10 + Math.random() * 10).toFixed(2);",
+                  "pm.collectionVariables.set('product_price', price);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "try {",
+                  "  const data = pm.response.json();",
+                  "  if (data.id !== undefined) pm.collectionVariables.set('product_id', data.id);",
+                  "  if (data.sku) pm.collectionVariables.set('product_sku', data.sku);",
+                  "  if (data.name) pm.collectionVariables.set('product_name', data.name);",
+                  "  if (data.price !== undefined) pm.collectionVariables.set('product_price', data.price);",
+                  "  if (data.currency) pm.collectionVariables.set('product_currency', data.currency);",
+                  "  if (data.merchantId) pm.collectionVariables.set('merchant_id', data.merchantId);",
+                  "} catch (e) {}"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "PATCH",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
               }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Producto actualizado\",\n  \"price\": {{product_price}},\n  \"available\": true\n}"
+              "raw": "{\n  \"name\": \"{{product_name}}\",\n  \"price\": {{product_price}},\n  \"available\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             },
             "url": "{{products_base_url}}/products/{{product_id}}"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Producto actualizado', () => pm.response.code === 200);",
-                  "const data = pm.response.json();",
-                  "pm.collectionVariables.set('product_name', data.name);",
-                  "pm.collectionVariables.set('product_price', data.price);",
-                  "pm.collectionVariables.set('product_currency', data.currency);"
-                ]
-              }
-            }
-          ]
+          }
+        },
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "url": "{{products_base_url}}/health"
+          }
         }
       ]
     },
     {
       "name": "Orders Service",
-      "description": "Crear, asignar, listar y actualizar pedidos.",
-      "auth": {
-        "type": "bearer",
-        "bearer": [
-          {
-            "key": "token",
-            "value": "{{access_token}}",
-            "type": "string"
-          }
-        ]
-      },
       "item": [
         {
           "name": "Create order",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('idempotency_key', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "try {",
+                  "  const data = pm.response.json();",
+                  "  if (data.id !== undefined) pm.collectionVariables.set('order_id', data.id);",
+                  "  if (data.version !== undefined) pm.collectionVariables.set('order_version', data.version);",
+                  "  if (data.merchantId) pm.collectionVariables.set('merchant_id', data.merchantId);",
+                  "} catch (e) {}"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [
@@ -537,173 +638,304 @@
               {
                 "key": "Idempotency-Key",
                 "value": "{{idempotency_key}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
               }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"merchantId\": {{merchant_id}},\n  \"address\": \"742 Evergreen Terrace, Springfield\",\n  \"items\": [\n    { \"productId\": {{product_id}}, \"quantity\": 1 }\n  ],\n  \"currency\": \"{{product_currency}}\",\n  \"notes\": \"Dejar en portería\"\n}"
+              "raw": "{\n  \"merchantId\": {{merchant_id}},\n  \"address\": \"742 Evergreen Terrace\",\n  \"currency\": \"{{product_currency}}\",\n  \"items\": [\n    { \"productId\": {{product_id}}, \"quantity\": 1 }\n  ],\n  \"notes\": \"Leave at reception\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             },
             "url": "{{orders_base_url}}/orders"
-          },
-          "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "// Idempotency key por petición",
-                  "pm.request.headers.upsert({ key: 'Idempotency-Key', value: pm.variables.replaceIn('{{$guid}}') });"
-                ]
-              }
-            },
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Orden creada', () => pm.response.code === 201);",
-                  "const data = pm.response.json();",
-                  "pm.collectionVariables.set('order_id', data.id?.toString());",
-                  "pm.collectionVariables.set('order_version', data.version ?? 0);"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Assign courier",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"courierId\": {{courier_id}},\n  \"expectedVersion\": {{order_version}}\n}"
-            },
-            "url": "{{orders_base_url}}/orders/{{order_id}}/assign"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Repartidor asignado', () => pm.response.code === 200);",
-                  "const data = pm.response.json();",
-                  "pm.collectionVariables.set('order_version', data.version ?? pm.collectionVariables.get('order_version'));"
-                ]
-              }
-            }
-          ]
+          }
         },
         {
           "name": "Update status to CONFIRMED",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "try {",
+                  "  const data = pm.response.json();",
+                  "  if (data.version !== undefined) pm.collectionVariables.set('order_version', data.version);",
+                  "} catch (e) {}"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "PATCH",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
               }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"toStatus\": \"CONFIRMED\",\n  \"expectedVersion\": {{order_version}}\n}"
+              "raw": "{\n  \"toStatus\": \"CONFIRMED\",\n  \"expectedVersion\": {{order_version}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             },
             "url": "{{orders_base_url}}/orders/{{order_id}}/status"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Estado actualizado', () => pm.response.code === 200);",
-                  "const data = pm.response.json();",
-                  "pm.collectionVariables.set('order_version', data.version ?? pm.collectionVariables.get('order_version'));"
-                ]
-              }
-            }
-          ]
+          }
         },
         {
-          "name": "List orders (admin scope)",
+          "name": "Assign courier",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const courierId = Math.floor(Math.random() * 1000) + 1;",
+                  "pm.collectionVariables.set('courier_id', String(courierId));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "try {",
+                  "  const data = pm.response.json();",
+                  "  if (data.version !== undefined) pm.collectionVariables.set('order_version', data.version);",
+                  "} catch (e) {}"
+                ]
+              }
+            }
+          ],
           "request": {
-            "method": "GET",
-            "url": "{{orders_base_url}}/orders?roleScope=admin&limit=20"
-          },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"courierId\": {{courier_id}},\n  \"expectedVersion\": {{order_version}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{orders_base_url}}/orders/{{order_id}}/assign"
+          }
+        },
+        {
+          "name": "Update status to PICKED_UP",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Listado OK', () => pm.response.code === 200);",
-                  "const data = pm.response.json();",
-                  "if (Array.isArray(data.data) && data.data.length > 0) {",
-                  "  const last = data.data[data.data.length - 1];",
-                  "  pm.collectionVariables.set('order_id', last.id?.toString());",
-                  "  pm.collectionVariables.set('order_version', last.version ?? 0);",
-                  "}"
+                  "try {",
+                  "  const data = pm.response.json();",
+                  "  if (data.version !== undefined) pm.collectionVariables.set('order_version', data.version);",
+                  "} catch (e) {}"
                 ]
               }
             }
-          ]
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"toStatus\": \"PICKED_UP\",\n  \"expectedVersion\": {{order_version}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{orders_base_url}}/orders/{{order_id}}/status"
+          }
+        },
+        {
+          "name": "Update status to DELIVERED",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "try {",
+                  "  const data = pm.response.json();",
+                  "  if (data.version !== undefined) pm.collectionVariables.set('order_version', data.version);",
+                  "} catch (e) {}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"toStatus\": \"DELIVERED\",\n  \"expectedVersion\": {{order_version}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{orders_base_url}}/orders/{{order_id}}/status"
+          }
         },
         {
           "name": "Get order by id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "try {",
+                  "  const data = pm.response.json();",
+                  "  if (data.version !== undefined) pm.collectionVariables.set('order_version', data.version);",
+                  "} catch (e) {}"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
             "url": "{{orders_base_url}}/orders/{{order_id}}"
+          }
+        },
+        {
+          "name": "List orders (admin scope)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "try {",
+                  "  const data = pm.response.json();",
+                  "  if (data && Array.isArray(data.data) && data.data.length > 0) {",
+                  "    const current = pm.collectionVariables.get('order_id');",
+                  "    if (!current) {",
+                  "      const order = data.data[0];",
+                  "      pm.collectionVariables.set('order_id', order.id);",
+                  "      if (order.version !== undefined) pm.collectionVariables.set('order_version', order.version);",
+                  "    }",
+                  "  }",
+                  "} catch (e) {}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{orders_base_url}}/orders?roleScope=admin&limit=20"
+          }
+        },
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "url": "{{orders_base_url}}/health"
           }
         }
       ]
     },
     {
       "name": "Notify Service",
-      "description": "Dispositivos y envío de notificaciones.",
-      "auth": {
-        "type": "bearer",
-        "bearer": [
-          {
-            "key": "token",
-            "value": "{{access_token}}",
-            "type": "string"
-          }
-        ]
-      },
       "item": [
         {
           "name": "Register device token",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const token = pm.variables.replaceIn('{{$guid}}');",
+                  "pm.collectionVariables.set('fcm_token', `fcm-${token}`);"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
               }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"fcmToken\": \"{{fcm_token}}\",\n  \"platform\": \"web\"\n}"
+              "raw": "{\n  \"fcmToken\": \"{{fcm_token}}\",\n  \"platform\": \"{{device_platform}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             },
             "url": "{{notify_base_url}}/devices/register"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Dispositivo registrado', () => pm.response.code === 201);"
-                ]
-              }
-            }
-          ]
+          }
         },
         {
           "name": "Send test notification",
@@ -713,11 +945,20 @@
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
               }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"userId\": {{user_id}},\n  \"title\": \"Prueba Push\",\n  \"body\": \"Hola desde notify-svc\",\n  \"data\": { \"orderId\": \"{{order_id}}\" }\n}"
+              "raw": "{\n  \"userId\": {{user_id}},\n  \"title\": \"Test notification\",\n  \"body\": \"Hello from Postman\",\n  \"data\": {\n    \"source\": \"postman\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             },
             "url": "{{notify_base_url}}/notify/test"
           }
@@ -726,72 +967,125 @@
           "name": "Delete device token",
           "request": {
             "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
             "url": "{{notify_base_url}}/devices/{{fcm_token}}"
           }
         },
         {
-          "name": "WS ping",
+          "name": "Health",
           "request": {
-            "auth": {
-              "type": "noauth"
-            },
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{notify_base_url}}/ws/ping"
+            "method": "GET",
+            "url": "{{notify_base_url}}/health"
           }
         }
       ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "auth_base_url",
+      "value": "http://localhost:3001/api/v1"
     },
     {
-      "name": "Health endpoints",
-      "description": "Comprobaciones básicas de los 4 servicios.",
-      "item": [
-        {
-          "name": "auth-svc /health",
-          "request": {
-            "auth": {
-              "type": "noauth"
-            },
-            "method": "GET",
-            "url": "{{auth_origin}}/health"
-          }
-        },
-        {
-          "name": "products-svc /health",
-          "request": {
-            "auth": {
-              "type": "noauth"
-            },
-            "method": "GET",
-            "url": "{{products_origin}}/health"
-          }
-        },
-        {
-          "name": "orders-svc /health",
-          "request": {
-            "auth": {
-              "type": "noauth"
-            },
-            "method": "GET",
-            "url": "{{orders_origin}}/health"
-          }
-        },
-        {
-          "name": "notify-svc /health",
-          "request": {
-            "auth": {
-              "type": "noauth"
-            },
-            "method": "GET",
-            "url": "{{notify_origin}}/health"
-          }
-        }
-      ]
+      "key": "products_base_url",
+      "value": "http://localhost:3004/api/v1"
+    },
+    {
+      "key": "orders_base_url",
+      "value": "http://localhost:3002/api/v1"
+    },
+    {
+      "key": "notify_base_url",
+      "value": "http://localhost:3003/api/v1"
+    },
+    {
+      "key": "auth_email",
+      "value": ""
+    },
+    {
+      "key": "auth_password",
+      "value": "Password123!"
+    },
+    {
+      "key": "access_token",
+      "value": ""
+    },
+    {
+      "key": "refresh_token",
+      "value": ""
+    },
+    {
+      "key": "user_id",
+      "value": ""
+    },
+    {
+      "key": "user_email",
+      "value": ""
+    },
+    {
+      "key": "merchant_id",
+      "value": "1"
+    },
+    {
+      "key": "product_id",
+      "value": ""
+    },
+    {
+      "key": "product_sku",
+      "value": ""
+    },
+    {
+      "key": "product_name",
+      "value": ""
+    },
+    {
+      "key": "product_price",
+      "value": "12.50"
+    },
+    {
+      "key": "product_currency",
+      "value": "USD"
+    },
+    {
+      "key": "order_id",
+      "value": ""
+    },
+    {
+      "key": "order_version",
+      "value": "0"
+    },
+    {
+      "key": "courier_id",
+      "value": "42"
+    },
+    {
+      "key": "fcm_token",
+      "value": ""
+    },
+    {
+      "key": "idempotency_key",
+      "value": ""
+    },
+    {
+      "key": "reset_token",
+      "value": ""
+    },
+    {
+      "key": "seed_admin_email",
+      "value": "admin@apipedidos.local"
+    },
+    {
+      "key": "seed_admin_password",
+      "value": "ChangeMe123!"
+    },
+    {
+      "key": "device_platform",
+      "value": "web"
     }
   ]
 }
