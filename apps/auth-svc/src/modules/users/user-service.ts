@@ -8,6 +8,7 @@ import { HttpError, listPermissionsForRoles, type Permission } from '@apipedidos
 
 import { RoleRepository } from '../roles/role-repository';
 import { MerchantRepository } from '../merchants/merchant-repository';
+import { CourierRepository } from '../couriers/courier-repository';
 import { UserRepository, type TransactionClient } from './user-repository';
 
 export interface CreateUserInput {
@@ -24,6 +25,7 @@ export interface UserProfile {
   phone?: string | null;
   isActive: boolean;
   merchantId?: number | null;
+  courierId?: number | null;
   roles: RoleName[];
   permissions: Permission[];
   createdAt: Date;
@@ -47,6 +49,7 @@ const mapUser = (record: UserWithRoles | null): UserProfile | null => {
   const roles = record.roles.map(entry => entry.role.name);
   const permissions = listPermissionsForRoles(roles);
   const merchantId = record.merchantMemberships[0]?.merchantId ?? null;
+  const courierId = roles.includes(RoleName.COURIER) ? (record.courierProfile?.id ?? null) : null;
 
   return {
     id: record.id,
@@ -54,6 +57,7 @@ const mapUser = (record: UserWithRoles | null): UserProfile | null => {
     phone: record.phone,
     isActive: record.isActive,
     merchantId: merchantId ?? null,
+    courierId,
     roles,
     permissions,
     createdAt: record.createdAt,
@@ -65,11 +69,13 @@ export class UserService {
   private readonly userRepository: UserRepository;
   private readonly roleRepository: RoleRepository;
   private readonly merchantRepository: MerchantRepository;
+  private readonly courierRepository: CourierRepository;
 
   constructor(private readonly prisma: PrismaClient, private readonly logger: Logger) {
     this.userRepository = new UserRepository(prisma);
     this.roleRepository = new RoleRepository(prisma);
     this.merchantRepository = new MerchantRepository(prisma);
+    this.courierRepository = new CourierRepository(prisma);
   }
 
   private getClient(client?: TransactionClient): TransactionClient {
@@ -93,6 +99,10 @@ export class UserService {
 
       const role = await this.roleRepository.ensureByName(defaultRole, db);
       await this.userRepository.addRole(user.id, role.id, undefined, db);
+
+      if (defaultRole === RoleName.COURIER) {
+        await this.courierRepository.ensureForUser(user.id, db);
+      }
 
       if (input.merchantId) {
         const merchant = await this.merchantRepository.findById(input.merchantId, db);

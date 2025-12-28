@@ -7,6 +7,7 @@ import { AUTH_EVENT_TYPES, createOutboxEvent, HttpError } from '@apipedidos/shar
 import { mapUserProfile, type UserProfile } from '../users/user-service';
 import { UserRepository, type TransactionClient } from '../users/user-repository';
 import { RoleRepository } from './role-repository';
+import { CourierRepository } from '../couriers/courier-repository';
 import type { RoleName } from '@apipedidos/shared';
 
 
@@ -18,10 +19,12 @@ interface RoleChangeResult {
 export class RoleService {
   private readonly userRepository: UserRepository;
   private readonly roleRepository: RoleRepository;
+  private readonly courierRepository: CourierRepository;
 
   constructor(private readonly prisma: PrismaClient, private readonly logger: Logger) {
     this.userRepository = new UserRepository(prisma);
     this.roleRepository = new RoleRepository(prisma);
+    this.courierRepository = new CourierRepository(prisma);
   }
 
   private getClient(client?: TransactionClient): TransactionClient {
@@ -48,6 +51,10 @@ export class RoleService {
 
       if (!alreadyHasRole) {
         await this.userRepository.addRole(userId, role.id, actorId, tx);
+      }
+
+      if (!alreadyHasRole && roleName === 'COURIER') {
+        await this.courierRepository.ensureForUser(userId, tx);
       }
 
       const updatedRecord = alreadyHasRole

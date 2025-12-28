@@ -86,7 +86,7 @@ const introspectSchema = z.object({
 
 type ResponseUser = Pick<
   UserProfile,
-  'id' | 'email' | 'phone' | 'isActive' | 'roles' | 'permissions' | 'merchantId'
+  'id' | 'email' | 'phone' | 'isActive' | 'roles' | 'permissions' | 'merchantId' | 'courierId'
 >;
 
 type AuthTokensResponse = {
@@ -106,6 +106,7 @@ type IntrospectionActiveResponse = {
   exp?: number;
   email?: string;
   merchantId?: number | null;
+  courierId?: number | null;
 };
 
 type IntrospectionInactiveResponse = {
@@ -144,6 +145,7 @@ const toResponseUser = (profile: UserProfile): ResponseUser => ({
   phone: profile.phone,
   isActive: profile.isActive,
   merchantId: profile.merchantId ?? undefined,
+  courierId: profile.courierId ?? undefined,
   roles: profile.roles,
   permissions: profile.permissions
 });
@@ -312,7 +314,8 @@ export class AuthController {
       perms: permissions,
       exp: payload.exp,
       email: payload.email,
-      merchantId: Number.isFinite(merchantId) ? merchantId : null
+      merchantId: Number.isFinite(merchantId) ? merchantId : null,
+      courierId: Number.isFinite(payload.courierId) ? payload.courierId : null
     });
   };
 

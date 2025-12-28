@@ -1,5 +1,3 @@
-import { setTimeout as setTimer } from 'node:timers/promises';
-
 import type { Logger } from 'pino';
 
 import { env } from '../../env';
@@ -26,7 +24,7 @@ export class AuthClient {
 
   async introspect(token: string): Promise<IntrospectResponse> {
     const controller = new AbortController();
-    const timeout = setTimer(env.AUTH_SVC_TIMEOUT_MS).then(() => controller.abort()).catch(() => {});
+    const timeoutId = setTimeout(() => controller.abort(), env.AUTH_SVC_TIMEOUT_MS);
 
     try {
       const response = await fetch(env.AUTH_SVC_INTROSPECT_URL, {
@@ -58,8 +56,7 @@ export class AuthClient {
       }
       return { active: false };
     } finally {
-      controller.abort();
-      await timeout;
+      clearTimeout(timeoutId);
     }
   }
 }

@@ -67,6 +67,8 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             email: { type: 'string', format: 'email' },
             phone: { type: 'string', nullable: true },
             isActive: { type: 'boolean' },
+            merchantId: { type: 'integer', format: 'int32', nullable: true },
+            courierId: { type: 'integer', format: 'int32', nullable: true },
             roles: {
               type: 'array',
               items: {
@@ -164,7 +166,9 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
               items: { type: 'string' }
             },
             exp: { type: 'integer' },
-            email: { type: 'string', format: 'email' }
+            email: { type: 'string', format: 'email' },
+            merchantId: { type: 'integer', format: 'int32', nullable: true },
+            courierId: { type: 'integer', format: 'int32', nullable: true }
           },
           required: ['active']
         }

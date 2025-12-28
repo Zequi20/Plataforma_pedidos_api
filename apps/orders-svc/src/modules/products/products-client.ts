@@ -1,5 +1,3 @@
-import { setTimeout as setTimer } from 'node:timers/promises';
-
 import type { Logger } from '@apipedidos/shared';
 import { HttpError } from '@apipedidos/shared';
 
@@ -35,7 +33,7 @@ export class ProductsClient {
 
   async getProductById(productId: number, authorization: string): Promise<ProductSnapshot | null> {
     const controller = new AbortController();
-    const timeout = setTimer(env.PRODUCTS_SVC_TIMEOUT_MS).then(() => controller.abort()).catch(() => {});
+    const timeoutId = setTimeout(() => controller.abort(), env.PRODUCTS_SVC_TIMEOUT_MS);
 
     try {
       const response = await fetch(this.buildUrl(`/products/${productId}`), {
@@ -111,8 +109,7 @@ export class ProductsClient {
         detail: 'Products service request failed'
       });
     } finally {
-      controller.abort();
-      await timeout;
+      clearTimeout(timeoutId);
     }
   }
 }
