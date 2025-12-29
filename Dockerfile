@@ -1,29 +1,38 @@
-ARG NODE_VERSION=20.11.1
+# Stage 1: Build the Application
+# We use node:20 as the base for building and installing dependencies.
+FROM node:20 AS build
 
-FROM node:${NODE_VERSION}-bookworm-slim
+# Set the working directory inside the container
+WORKDIR /usr/src/app
 
-WORKDIR /app
+# Copy package.json and package-lock.json first to leverage Docker caching.
+# If these files don't change, subsequent builds can skip 'npm install'.
+COPY package*.json ./
 
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends openssl ca-certificates \
-  && rm -rf /var/lib/apt/lists/*
+# Install dependencies
+RUN npm install
 
-RUN corepack enable && corepack prepare pnpm@9.12.2 --activate
+# Copy the rest of the application source code
+COPY . .
 
-ARG SERVICE_PACKAGE
-ARG SERVICE_PATH
+# Stage 2: Create the Final Production Image
+# We use node:20 as the runtime image with all the necessary tools.
+FROM node:20
 
-ENV SERVICE_PACKAGE=${SERVICE_PACKAGE}
+# Set the working directory
+WORKDIR /usr/src/app
 
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY tsconfig.base.json tsconfig.json tsconfig.eslint.json ./
-COPY packages ./packages
-COPY apps ./apps
+# Copy the node_modules and built application files from the 'build' stage
+COPY --from=build /usr/src/app/node_modules ./node_modules
+COPY --from=build /usr/src/app/package*.json ./
+COPY --from=build /usr/src/app .
 
-RUN pnpm install --frozen-lockfile
-RUN pnpm --filter @apipedidos/shared build
-RUN pnpm --filter ${SERVICE_PACKAGE} prisma:generate
-RUN pnpm --filter ${SERVICE_PACKAGE} build
-RUN cp ${SERVICE_PATH}/.env.example ${SERVICE_PATH}/.env
+# Expose the port your app runs on
+ENV PORT=8080
+EXPOSE $PORT
 
-CMD ["sh", "-c", "pnpm --filter ${SERVICE_PACKAGE} start"]
+# Run the application using the non-root user (recommended for security)
+USER node
+
+# Define the command to start your application
+CMD [ "node", "index.js" ]
