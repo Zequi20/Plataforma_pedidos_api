@@ -27,6 +27,8 @@
           "setIfEmpty('product_currency', 'USD');",
           "setIfEmpty('product_price', '12.50');",
           "setIfEmpty('device_platform', 'web');",
+          "const defaultCourierUserId = pm.collectionVariables.get('user_id') || '1';",
+          "setIfEmpty('courier_user_id', defaultCourierUserId);",
           "setIfEmpty('courier_id', '42');"
         ]
       }
@@ -322,6 +324,86 @@
               }
             },
             "url": "{{auth_base_url}}/roles/assign"
+          }
+        },
+        {
+          "name": "Create courier profile",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "try {",
+                  "  const data = pm.response.json();",
+                  "  if (data.id !== undefined) pm.collectionVariables.set('courier_id', data.id);",
+                  "  if (data.userId !== undefined) pm.collectionVariables.set('courier_user_id', data.userId);",
+                  "} catch (e) {}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": {{courier_user_id}},\n  \"metadata\": {\n    \"vehicle\": \"motorbike\",\n    \"licensePlate\": \"ABC-123\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{auth_base_url}}/couriers"
+          }
+        },
+        {
+          "name": "Get courier profile",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{auth_base_url}}/couriers/{{courier_id}}"
+          }
+        },
+        {
+          "name": "Update courier profile",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"metadata\": {\n    \"vehicle\": \"van\",\n    \"licensePlate\": \"XYZ-987\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{auth_base_url}}/couriers/{{courier_id}}"
           }
         },
         {
@@ -1058,6 +1140,10 @@
     {
       "key": "order_version",
       "value": "0"
+    },
+    {
+      "key": "courier_user_id",
+      "value": ""
     },
     {
       "key": "courier_id",

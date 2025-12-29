@@ -306,6 +306,10 @@ export class AuthController {
       typeof payload.merchantId === 'string'
         ? Number(payload.merchantId)
         : payload.merchantId ?? null;
+    const courierId =
+      typeof payload.courierId === 'string'
+        ? Number(payload.courierId)
+        : payload.courierId ?? null;
 
     res.status(200).json({
       active: true,
@@ -315,7 +319,7 @@ export class AuthController {
       exp: payload.exp,
       email: payload.email,
       merchantId: Number.isFinite(merchantId) ? merchantId : null,
-      courierId: Number.isFinite(payload.courierId) ? payload.courierId : null
+      courierId: Number.isFinite(courierId) ? courierId : null
     });
   };
 

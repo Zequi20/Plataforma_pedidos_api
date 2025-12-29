@@ -145,6 +145,32 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
           },
           required: ['userId', 'role']
         },
+        Courier: {
+          type: 'object',
+          properties: {
+            id: { type: 'integer', format: 'int32' },
+            userId: { type: 'integer', format: 'int32' },
+            metadata: { type: 'object', additionalProperties: true, nullable: true },
+            createdAt: { type: 'string', format: 'date-time' },
+            updatedAt: { type: 'string', format: 'date-time' }
+          },
+          required: ['id', 'userId', 'createdAt', 'updatedAt']
+        },
+        CourierCreateRequest: {
+          type: 'object',
+          properties: {
+            userId: { type: 'integer', format: 'int32' },
+            metadata: { type: 'object', additionalProperties: true, nullable: true }
+          },
+          required: ['userId']
+        },
+        CourierUpdateRequest: {
+          type: 'object',
+          properties: {
+            metadata: { type: 'object', additionalProperties: true, nullable: true }
+          },
+          required: ['metadata']
+        },
         IntrospectRequest: {
           type: 'object',
           properties: {
@@ -473,6 +499,119 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
           responses: {
             '204': {
               description: 'Role removed'
+            },
+            default: {
+              description: 'Error response',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Problem' }
+                }
+              }
+            }
+          }
+        }
+      },
+      '/couriers': {
+        post: {
+          summary: 'Create or update a courier profile',
+          tags: ['Couriers'],
+          security: [{ bearerAuth: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/CourierCreateRequest' }
+              }
+            }
+          },
+          responses: {
+            '200': {
+              description: 'Courier updated',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Courier' }
+                }
+              }
+            },
+            '201': {
+              description: 'Courier created',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Courier' }
+                }
+              }
+            },
+            default: {
+              description: 'Error response',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Problem' }
+                }
+              }
+            }
+          }
+        }
+      },
+      '/couriers/{courierId}': {
+        get: {
+          summary: 'Retrieve a courier profile',
+          tags: ['Couriers'],
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            {
+              name: 'courierId',
+              in: 'path',
+              required: true,
+              schema: { type: 'integer', format: 'int32' }
+            }
+          ],
+          responses: {
+            '200': {
+              description: 'Courier retrieved',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Courier' }
+                }
+              }
+            },
+            default: {
+              description: 'Error response',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Problem' }
+                }
+              }
+            }
+          }
+        },
+        patch: {
+          summary: 'Update courier metadata',
+          tags: ['Couriers'],
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            {
+              name: 'courierId',
+              in: 'path',
+              required: true,
+              schema: { type: 'integer', format: 'int32' }
+            }
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/CourierUpdateRequest' }
+              }
+            }
+          },
+          responses: {
+            '200': {
+              description: 'Courier updated',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Courier' }
+                }
+              }
             },
             default: {
               description: 'Error response',

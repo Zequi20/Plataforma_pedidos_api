@@ -48,16 +48,17 @@ export class RoleService {
 
       const role = await this.roleRepository.ensureByName(roleName, tx);
       const alreadyHasRole = userRecord.roles.some(entry => entry.roleId === role.id);
+      const needsCourierProfile = roleName === 'COURIER' && !userRecord.courierProfile;
 
       if (!alreadyHasRole) {
         await this.userRepository.addRole(userId, role.id, actorId, tx);
       }
 
-      if (!alreadyHasRole && roleName === 'COURIER') {
+      if (needsCourierProfile) {
         await this.courierRepository.ensureForUser(userId, tx);
       }
 
-      const updatedRecord = alreadyHasRole
+      const updatedRecord = alreadyHasRole && !needsCourierProfile
         ? userRecord
         : await this.userRepository.findWithRolesById(userId, tx);
 

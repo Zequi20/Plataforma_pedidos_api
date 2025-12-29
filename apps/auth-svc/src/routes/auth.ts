@@ -14,6 +14,8 @@ import { TokenService } from '../modules/auth/token-service';
 import { RoleController } from '../modules/roles/role-controller';
 import { RoleService } from '../modules/roles/role-service';
 import { UserService } from '../modules/users/user-service';
+import { CourierController } from '../modules/couriers/courier-controller';
+import { CourierService } from '../modules/couriers/courier-service';
 
 interface AuthDependencies {
   logger: Logger;
@@ -50,6 +52,8 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
   );
   const roleService = new RoleService(deps.prisma, deps.logger);
   const roleController = new RoleController(roleService);
+  const courierService = new CourierService(deps.prisma, deps.logger);
+  const courierController = new CourierController(courierService);
 
   const namespace = env.SERVICE_NAME;
 
@@ -92,6 +96,26 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
     authenticate,
     authorize('auth.users:manage'),
     asRequestHandler(roleController.remove)
+  );
+
+  router.post(
+    '/couriers',
+    authenticate,
+    authorize('auth.users:manage'),
+    asRequestHandler(courierController.create)
+  );
+
+  router.get(
+    '/couriers/:courierId',
+    authenticate,
+    asRequestHandler(courierController.get)
+  );
+
+  router.patch(
+    '/couriers/:courierId',
+    authenticate,
+    authorize('auth.users:manage'),
+    asRequestHandler(courierController.update)
   );
 
   router.post('/introspect', asRequestHandler(authController.introspect));
