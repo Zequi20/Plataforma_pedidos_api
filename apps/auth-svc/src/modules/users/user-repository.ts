@@ -90,7 +90,7 @@ export class UserRepository {
     });
   }
 
-  addRole(userId: number, roleId: number, assignedBy?: string, client?: TransactionClient): Promise<UserRole> {
+  addRole(userId: number, roleId: number, assignedBy?: number | null, client?: TransactionClient): Promise<UserRole> {
     const db = this.getClient(client);
 
     return db.userRole.upsert({

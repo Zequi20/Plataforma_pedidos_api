@@ -81,7 +81,6 @@ export class RoleService {
 
         await tx.outboxEvent.create({
           data: {
-            id: event.id,
             aggregateId: event.aggregateId,
             type: event.type,
             payload: event.payload,
@@ -159,7 +158,6 @@ export class RoleService {
 
       await tx.outboxEvent.create({
         data: {
-          id: event.id,
           aggregateId: event.aggregateId,
           type: event.type,
           payload: event.payload,

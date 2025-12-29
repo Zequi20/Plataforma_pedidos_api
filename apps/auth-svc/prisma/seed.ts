@@ -71,7 +71,7 @@ const seed = async (): Promise<void> => {
       create: {
         userId: adminUser.id,
         roleId: adminRole.id,
-        assignedBy: 'seed'
+        assignedBy: null
       }
     });
 

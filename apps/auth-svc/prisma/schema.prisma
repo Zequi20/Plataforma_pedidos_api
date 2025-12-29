@@ -56,7 +56,7 @@ model UserRole {
   userId     Int
   roleId     Int
   assignedAt DateTime @default(now())
-  assignedBy String?
+  assignedBy Int?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
