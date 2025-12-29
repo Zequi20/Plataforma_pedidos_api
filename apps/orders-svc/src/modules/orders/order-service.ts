@@ -25,8 +25,8 @@ const ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
 
 const ASSIGNMENT_ALLOWED_STATUSES: OrderStatus[] = [OrderStatus.CONFIRMED];
 
-const advisoryKey = (orderId: string): bigint => {
-  const hash = createHash('sha256').update(orderId).digest('hex');
+const advisoryKey = (orderId: number | string): bigint => {
+  const hash = createHash('sha256').update(orderId.toString()).digest('hex');
   const truncated = hash.slice(0, 15);
   return BigInt(`0x${truncated}`);
 };
@@ -244,8 +244,8 @@ export class OrderService {
         throw error;
       }
 
-      const outbox = createOutboxEvent<Prisma.InputJsonValue>(ORDER_EVENT_TYPES.ORDER_ASSIGNED, orderId, {
-        orderId,
+      const outbox = createOutboxEvent<Prisma.InputJsonValue>(ORDER_EVENT_TYPES.ORDER_ASSIGNED, formatOrderId(orderId), {
+        orderId: formatOrderId(orderId),
         courierId: input.courierId,
         customerId: order.customerId,
         merchantId: order.merchantId,
@@ -321,8 +321,8 @@ export class OrderService {
         throw error;
       }
 
-      const outbox = createOutboxEvent<Prisma.InputJsonValue>(ORDER_EVENT_TYPES.ORDER_STATUS_CHANGED, orderId, {
-        orderId,
+      const outbox = createOutboxEvent<Prisma.InputJsonValue>(ORDER_EVENT_TYPES.ORDER_STATUS_CHANGED, formatOrderId(orderId), {
+        orderId: formatOrderId(orderId),
         fromStatus: order.status,
         toStatus: input.toStatus,
         changedBy: input.actorId,
