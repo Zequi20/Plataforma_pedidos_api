@@ -351,6 +351,11 @@ export class OrderService {
     return this.repository.findDetailedById(orderId);
   }
 
+  async deleteOrder(orderId: number): Promise<void> {
+    await this.repository.deleteById(orderId);
+    this.logger.info({ orderId }, 'Order deleted');
+  }
+
   async getOrderByIdOrThrow(orderId: number): Promise<OrderWithHistory> {
     const order = await this.repository.findDetailedById(orderId);
     if (!order) {

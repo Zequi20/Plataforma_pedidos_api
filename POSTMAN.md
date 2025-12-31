@@ -12,16 +12,18 @@ Colección lista para importar y probar los cuatro microservicios (`auth-svc`, `
      - (Opcional) `Assign MERCHANT role to current user` y luego vuelve a hacer `Login` si quieres probar restricciones de comerciante.
      - (Opcional) `Create courier profile` → crea/actualiza perfil de courier y guarda `courier_id` y `courier_user_id`.
      - (Opcional) `Get courier profile` y `Update courier profile` para verificar.
-   - **Products Service**
-     - `Create product` → crea un producto y guarda `product_id`, `product_sku`, `product_price`, `product_currency`, `merchant_id`.
-     - `Get product by id` y `List products` para verificar.
-     - (Opcional) `Update product`.
-   - **Orders Service**
-     - `Create order` → crea una orden usando `product_id` y guarda `order_id` y `order_version`.
-     - `Update status to CONFIRMED` → usa `order_version` actualizado.
-     - `Assign courier` → asigna repartidor y actualiza `order_version`.
-     - (Opcional) duplica el request de update status y envía `PICKED_UP` y luego `DELIVERED` con el `expectedVersion` correcto.
-     - `List orders (admin scope)` o `Get order by id` para verificar.
+  - **Products Service**
+    - `Create product` → crea un producto y guarda `product_id`, `product_sku`, `product_price`, `product_currency`, `merchant_id`.
+    - `Get product by id` y `List products` para verificar.
+    - (Opcional) `Update product`.
+    - (Opcional) `Delete product`.
+  - **Orders Service**
+    - `Create order` → crea una orden usando `product_id` y guarda `order_id` y `order_version`.
+    - `Update status to CONFIRMED` → usa `order_version` actualizado.
+    - `Assign courier` → asigna repartidor y actualiza `order_version`.
+    - (Opcional) duplica el request de update status y envía `PICKED_UP` y luego `DELIVERED` con el `expectedVersion` correcto.
+    - `List orders (admin scope)` o `Get order by id` para verificar.
+    - (Opcional) `Delete order`.
    - **Notify Service**
      - `Register device token` → usa `fcm_token` generado automáticamente.
      - `Send test notification` → envía una notificación al `user_id` actual.
@@ -43,8 +45,8 @@ Colección lista para importar y probar los cuatro microservicios (`auth-svc`, `
 
 ## Endpoints cubiertos
 - **auth-svc** (`/api/v1`): registro, login, refresh, perfil (`/auth/me`), roles (`/roles` y `/roles/assign`), couriers (`/couriers`), introspección (`/introspect`), health.
-- **products-svc** (`/api/v1`): crear, listar, obtener por id, actualizar, health.
-- **orders-svc** (`/api/v1`): crear pedido, asignar repartidor, actualizar estado, listar y obtener por id, health.
+- **products-svc** (`/api/v1`): crear, listar, obtener por id, actualizar, eliminar, health.
+- **orders-svc** (`/api/v1`): crear pedido, asignar repartidor, actualizar estado, listar, obtener por id, eliminar, health.
 - **notify-svc** (`/api/v1`): registrar/eliminar token de dispositivo, enviar notificación de prueba, ping WS, health.
 
 ## Notas

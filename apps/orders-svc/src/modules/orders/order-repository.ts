@@ -71,6 +71,11 @@ export class OrderRepository {
     });
   }
 
+  deleteById(orderId: number, client?: TransactionClient): Prisma.PrismaPromise<OrderEntity> {
+    const id = this.normalizeOrderId(orderId);
+    return this.getClient(client).order.delete({ where: { id } });
+  }
+
   list(
     where: Prisma.OrderWhereInput,
     options: { take: number; cursor?: number },

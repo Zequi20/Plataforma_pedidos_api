@@ -672,6 +672,19 @@
           }
         },
         {
+          "name": "Delete product",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{products_base_url}}/products/{{product_id}}"
+          }
+        },
+        {
           "name": "Health",
           "request": {
             "method": "GET",
@@ -967,6 +980,19 @@
               }
             ],
             "url": "{{orders_base_url}}/orders?roleScope=admin&limit=20"
+          }
+        },
+        {
+          "name": "Delete order",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{orders_base_url}}/orders/{{order_id}}"
           }
         },
         {

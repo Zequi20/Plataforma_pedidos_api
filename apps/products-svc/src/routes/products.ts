@@ -269,5 +269,34 @@ export const registerProductRoutes = (app: Express, deps: ProductsDependencies):
     })
   );
 
+  router.delete(
+    '/products/:productId',
+    deps.authenticate,
+    ensurePermission('products:update'),
+    mutateLimiter,
+    wrapAsync(async (req, res) => {
+      const actor = requireActor(req);
+      const productId = requireProductId(req.params);
+
+      const existing = await productService.getProductById(productId);
+      if (!existing) {
+        throw new HttpError(404, {
+          title: 'Product not found',
+          detail: 'Product does not exist'
+        });
+      }
+
+      if (actor.role !== 'ADMIN' && actor.merchantId && actor.merchantId !== existing.merchantId) {
+        throw new HttpError(403, {
+          title: 'Forbidden',
+          detail: 'Cannot delete products from another merchant'
+        });
+      }
+
+      await productService.deleteProduct(productId);
+      res.status(204).send();
+    })
+  );
+
   app.use('/api/v1', router);
 };

@@ -113,4 +113,10 @@ export class ProductService {
       data
     });
   }
+
+  async deleteProduct(id: number): Promise<Product> {
+    return this.prisma.product.delete({
+      where: { id }
+    });
+  }
 }

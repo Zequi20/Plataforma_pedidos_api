@@ -160,6 +160,16 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => ({
           },
           404: { description: 'Not found' }
         }
+      },
+      delete: {
+        summary: 'Delete product',
+        parameters: [
+          { in: 'path', name: 'productId', required: true, schema: { type: 'integer', format: 'int64' } }
+        ],
+        responses: {
+          204: { description: 'Product deleted' },
+          404: { description: 'Not found' }
+        }
       }
     }
   }

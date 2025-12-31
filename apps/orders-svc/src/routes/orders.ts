@@ -207,6 +207,33 @@ const assertMerchantScopeForOrder = (actor: AuthenticatedUser, merchantId: numbe
   }
 };
 
+const assertOrderDeleteAccess = (actor: AuthenticatedUser, order: { merchantId: number }): void => {
+  if (actor.roles.includes('ADMIN')) {
+    return;
+  }
+
+  if (!actor.roles.includes('MERCHANT')) {
+    throw new HttpError(403, {
+      title: 'Forbidden',
+      detail: 'Only merchants or admins can delete orders'
+    });
+  }
+
+  if (!actor.merchantId) {
+    throw new HttpError(400, {
+      title: 'Merchant scope unavailable',
+      detail: 'Merchant identifier missing from session'
+    });
+  }
+
+  if (actor.merchantId !== order.merchantId) {
+    throw new HttpError(403, {
+      title: 'Forbidden',
+      detail: 'Cannot delete orders for another merchant'
+    });
+  }
+};
+
 const pricesMatch = (candidate: number | undefined, expected: number): boolean => {
   if (candidate === undefined) return true;
   return Math.abs(candidate - expected) < 0.0001;
@@ -577,6 +604,29 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
       }
 
       res.status(200).json(presentOrder(order));
+    })
+  );
+
+  router.delete(
+    '/orders/:orderId',
+    deps.authenticate,
+    ensurePermission('orders:manage'),
+    mutateOrderLimiter,
+    wrapAsync(async (req, res) => {
+      const actor = requireActor(req);
+      const orderId = requireOrderId(req.params);
+      const order = await orderService.getOrderById(orderId);
+
+      if (!order) {
+        throw new HttpError(404, {
+          title: 'Order not found',
+          detail: 'Order does not exist'
+        });
+      }
+
+      assertOrderDeleteAccess(actor, order);
+      await orderService.deleteOrder(orderId);
+      res.status(204).send();
     })
   );
 

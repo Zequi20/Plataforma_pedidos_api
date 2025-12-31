@@ -154,154 +154,175 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
                   schema: { $ref: '#/components/schemas/CreateOrderRequest' }
                 }
               }
+            },
+            responses: {
+              '201': {
+                description: 'Order created',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/Order' }
+                  }
+                }
+              }
             }
           },
-          responses: {
-            '201': {
-              description: 'Order created',
-              content: {
-                'application/json': {
-                  schema: { $ref: '#/components/schemas/Order' }
+          get: {
+            summary: 'List orders by role scope',
+            security: [{ bearerAuth: [] }],
+            tags: ['Orders'],
+            parameters: [
+              {
+                name: 'status',
+                in: 'query',
+                schema: { type: 'string' },
+                description: 'Comma-separated statuses'
+              },
+              {
+                name: 'roleScope',
+                in: 'query',
+                schema: { type: 'string', enum: ['customer', 'merchant', 'courier', 'admin'] }
+              },
+              {
+                name: 'limit',
+                in: 'query',
+                schema: { type: 'integer', minimum: 1, maximum: 100 }
+              },
+              {
+                name: 'cursor',
+                in: 'query',
+                schema: { type: 'string', pattern: '^\\d+$' }
+              }
+            ],
+            responses: {
+              '200': {
+                description: 'Orders collection',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/OrdersListResponse' }
+                  }
                 }
               }
             }
           }
         },
-        get: {
-          summary: 'List orders by role scope',
-          security: [{ bearerAuth: [] }],
-          tags: ['Orders'],
-          parameters: [
-            {
-              name: 'status',
-              in: 'query',
-              schema: { type: 'string' },
-              description: 'Comma-separated statuses'
-            },
-            {
-              name: 'roleScope',
-              in: 'query',
-              schema: { type: 'string', enum: ['customer', 'merchant', 'courier', 'admin'] }
-            },
-            {
-              name: 'limit',
-              in: 'query',
-              schema: { type: 'integer', minimum: 1, maximum: 100 }
-            },
-            {
-              name: 'cursor',
-              in: 'query',
-              schema: { type: 'string', pattern: '^\\d+$' }
-            }
-          ],
-          responses: {
-            '200': {
-              description: 'Orders collection',
-              content: {
-                'application/json': {
-                  schema: { $ref: '#/components/schemas/OrdersListResponse' }
-                }
+        '/orders/{orderId}': {
+          get: {
+            summary: 'Retrieve order with history',
+            security: [{ bearerAuth: [] }],
+            tags: ['Orders'],
+            parameters: [
+              {
+                name: 'orderId',
+                in: 'path',
+                required: true,
+                schema: { type: 'integer', format: 'int32' }
               }
-            }
-          }
-        }
-      },
-      '/orders/{orderId}': {
-        get: {
-          summary: 'Retrieve order with history',
-          security: [{ bearerAuth: [] }],
-          tags: ['Orders'],
-          parameters: [
-            {
-              name: 'orderId',
-              in: 'path',
-              required: true,
-              schema: { type: 'integer', format: 'int32' }
-            }
-          ],
-          responses: {
-            '200': {
-              description: 'Order found',
-              content: {
-                'application/json': {
-                  schema: { $ref: '#/components/schemas/Order' }
+            ],
+            responses: {
+              '200': {
+                description: 'Order found',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/Order' }
+                  }
                 }
-              }
-            },
-            '404': {
-              description: 'Order not found'
-            }
-          }
-        }
-      },
-      '/orders/{orderId}/status': {
-        patch: {
-          summary: 'Update order status',
-          security: [{ bearerAuth: [] }],
-          tags: ['Orders'],
-          parameters: [
-            {
-              name: 'orderId',
-              in: 'path',
-              required: true,
-              schema: { type: 'integer', format: 'int32' }
-            }
-          ],
-          requestBody: {
-            required: true,
-            content: {
-              'application/json': {
-                schema: { $ref: '#/components/schemas/UpdateStatusRequest' }
+              },
+              '404': {
+                description: 'Order not found'
               }
             }
           },
-          responses: {
-            '200': {
-              description: 'Status updated',
-              content: {
-                'application/json': {
-                  schema: { $ref: '#/components/schemas/Order' }
-                }
+          delete: {
+            summary: 'Delete order',
+            security: [{ bearerAuth: [] }],
+            tags: ['Orders'],
+            parameters: [
+              {
+                name: 'orderId',
+                in: 'path',
+                required: true,
+                schema: { type: 'integer', format: 'int32' }
               }
-            },
-            '409': {
-              description: 'Version conflict'
+            ],
+            responses: {
+              '204': {
+                description: 'Order deleted'
+              },
+              '404': {
+                description: 'Order not found'
+              }
             }
           }
-        }
-      },
-      '/orders/{orderId}/assign': {
-        post: {
-          summary: 'Assign courier to order',
-          security: [{ bearerAuth: [] }],
-          tags: ['Orders'],
-          parameters: [
-            {
-              name: 'orderId',
-              in: 'path',
-              required: true,
-              schema: { type: 'integer', format: 'int32' }
-            }
-          ],
-          requestBody: {
-            required: true,
-            content: {
-              'application/json': {
-                schema: { $ref: '#/components/schemas/AssignCourierRequest' }
+        },
+        '/orders/{orderId}/status': {
+          patch: {
+            summary: 'Update order status',
+            security: [{ bearerAuth: [] }],
+            tags: ['Orders'],
+            parameters: [
+              {
+                name: 'orderId',
+                in: 'path',
+                required: true,
+                schema: { type: 'integer', format: 'int32' }
               }
-            }
-          },
-          responses: {
-            '200': {
-              description: 'Courier assigned',
+            ],
+            requestBody: {
+              required: true,
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Order' }
+                  schema: { $ref: '#/components/schemas/UpdateStatusRequest' }
                 }
               }
             },
-            '409': {
-              description: 'Order already assigned or version conflict'
+            responses: {
+              '200': {
+                description: 'Status updated',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/Order' }
+                  }
+                }
+              },
+              '409': {
+                description: 'Version conflict'
+              }
+            }
+          }
+        },
+        '/orders/{orderId}/assign': {
+          post: {
+            summary: 'Assign courier to order',
+            security: [{ bearerAuth: [] }],
+            tags: ['Orders'],
+            parameters: [
+              {
+                name: 'orderId',
+                in: 'path',
+                required: true,
+                schema: { type: 'integer', format: 'int32' }
+              }
+            ],
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/AssignCourierRequest' }
+                }
+              }
+            },
+            responses: {
+              '200': {
+                description: 'Courier assigned',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/Order' }
+                  }
+                }
+              },
+              '409': {
+                description: 'Order already assigned or version conflict'
+              }
             }
           }
         }
