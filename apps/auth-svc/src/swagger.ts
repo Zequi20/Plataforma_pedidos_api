@@ -171,6 +171,17 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
           },
           required: ['metadata']
         },
+        CourierListResponse: {
+          type: 'object',
+          properties: {
+            data: {
+              type: 'array',
+              items: { $ref: '#/components/schemas/Courier' }
+            },
+            cursor: { type: 'integer', format: 'int32', nullable: true }
+          },
+          required: ['data']
+        },
         IntrospectRequest: {
           type: 'object',
           properties: {
@@ -512,6 +523,41 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
         }
       },
       '/couriers': {
+        get: {
+          summary: 'List courier profiles',
+          tags: ['Couriers'],
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            {
+              name: 'limit',
+              in: 'query',
+              schema: { type: 'integer', format: 'int32', minimum: 1, maximum: 100 }
+            },
+            {
+              name: 'cursor',
+              in: 'query',
+              schema: { type: 'integer', format: 'int32', minimum: 1 }
+            }
+          ],
+          responses: {
+            '200': {
+              description: 'Couriers listed',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/CourierListResponse' }
+                }
+              }
+            },
+            default: {
+              description: 'Error response',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Problem' }
+                }
+              }
+            }
+          }
+        },
         post: {
           summary: 'Create or update a courier profile',
           tags: ['Couriers'],
@@ -612,6 +658,32 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
                   schema: { $ref: '#/components/schemas/Courier' }
                 }
               }
+            },
+            default: {
+              description: 'Error response',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Problem' }
+                }
+              }
+            }
+          }
+        },
+        delete: {
+          summary: 'Delete a courier profile',
+          tags: ['Couriers'],
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            {
+              name: 'courierId',
+              in: 'path',
+              required: true,
+              schema: { type: 'integer', format: 'int32' }
+            }
+          ],
+          responses: {
+            '204': {
+              description: 'Courier deleted'
             },
             default: {
               description: 'Error response',

@@ -26,6 +26,11 @@ export interface UpdateCourierInput {
   metadata: Prisma.InputJsonValue | null;
 }
 
+export interface ListCouriersFilters {
+  limit?: number;
+  cursor?: number;
+}
+
 export class CourierService {
   private readonly courierRepository: CourierRepository;
   private readonly roleRepository: RoleRepository;
@@ -154,5 +159,91 @@ export class CourierService {
   async getCourierById(id: number): Promise<CourierProfile | null> {
     const record = await this.courierRepository.findById(id);
     return record ? this.mapCourier(record) : null;
+  }
+
+  async listCouriers(filters: ListCouriersFilters): Promise<CourierProfile[]> {
+    const take = Math.min(filters.limit ?? 20, 100);
+    const records = await this.courierRepository.list({
+      take,
+      cursor: filters.cursor
+    });
+    return records.map(record => this.mapCourier(record));
+  }
+
+  async deleteCourier(id: number, actorId?: number): Promise<void> {
+    await this.prisma.$transaction(async tx => {
+      const courier = await this.courierRepository.findById(id, tx);
+
+      if (!courier) {
+        throw new HttpError(404, {
+          title: 'Courier not found',
+          detail: 'Courier does not exist'
+        });
+      }
+
+      const userRecord = await this.userRepository.findWithRolesById(courier.userId, tx);
+
+      if (!userRecord) {
+        throw new HttpError(404, {
+          title: 'User not found',
+          detail: 'Courier user does not exist'
+        });
+      }
+
+      const role = await this.roleRepository.findByName(RoleName.COURIER, tx);
+      if (!role) {
+        throw new HttpError(404, {
+          title: 'Role not found',
+          detail: 'Courier role does not exist'
+        });
+      }
+
+      const hasRole = userRecord.roles.some(entry => entry.roleId === role.id);
+
+      if (hasRole) {
+        if (userRecord.roles.length <= 1) {
+          throw new HttpError(400, {
+            title: 'Cannot remove last role',
+            detail: 'User must have at least one role assigned'
+          });
+        }
+
+        await this.userRepository.removeRole(userRecord.id, role.id, tx);
+        const updatedRecord = await this.userRepository.findWithRolesById(userRecord.id, tx);
+        const profile = mapUserProfile(updatedRecord);
+
+        if (!profile) {
+          throw new HttpError(500, {
+            title: 'Failed to map user',
+            detail: 'Unable to project user roles'
+          });
+        }
+
+        const event = createOutboxEvent(AUTH_EVENT_TYPES.USER_ROLE_CHANGED, String(userRecord.id), {
+          userId: userRecord.id,
+          roles: profile.roles,
+          changedBy: actorId ?? null,
+          action: 'removed',
+          role: RoleName.COURIER
+        });
+
+        await tx.outboxEvent.create({
+          data: {
+            aggregateId: event.aggregateId,
+            type: event.type,
+            payload: event.payload,
+            status: event.status,
+            createdAt: event.createdAt,
+            processedAt: event.processedAt,
+            retries: event.retries,
+            error: null
+          }
+        });
+      }
+
+      await this.courierRepository.deleteById(id, tx);
+    }, {
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable
+    });
   }
 }

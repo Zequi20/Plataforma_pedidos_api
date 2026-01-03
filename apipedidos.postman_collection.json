@@ -407,6 +407,53 @@
           }
         },
         {
+          "name": "List couriers",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "try {",
+                  "  const data = pm.response.json();",
+                  "  if (data && Array.isArray(data.data) && data.data.length > 0) {",
+                  "    const current = pm.collectionVariables.get('courier_id');",
+                  "    if (!current) {",
+                  "      const courier = data.data[0];",
+                  "      if (courier.id !== undefined) pm.collectionVariables.set('courier_id', courier.id);",
+                  "      if (courier.userId !== undefined) pm.collectionVariables.set('courier_user_id', courier.userId);",
+                  "    }",
+                  "  }",
+                  "} catch (e) {}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{auth_base_url}}/couriers?limit=20"
+          }
+        },
+        {
+          "name": "Delete courier profile",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{auth_base_url}}/couriers/{{courier_id}}"
+          }
+        },
+        {
           "name": "Introspect token",
           "request": {
             "method": "POST",

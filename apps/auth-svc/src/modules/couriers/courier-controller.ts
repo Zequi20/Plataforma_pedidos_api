@@ -19,6 +19,11 @@ const updateSchema = z.object({
   metadata: metadataSchema
 });
 
+const listQuerySchema = z.object({
+  limit: z.coerce.number().int().positive().max(100).optional(),
+  cursor: z.coerce.number().int().positive().optional()
+});
+
 export class CourierController {
   constructor(private readonly courierService: CourierService) {}
 
@@ -41,6 +46,19 @@ export class CourierController {
     });
 
     res.status(200).json(courier);
+  };
+
+  list = async (req: Request, res: Response): Promise<void> => {
+    const query = listQuerySchema.parse(req.query);
+    const couriers = await this.courierService.listCouriers({
+      limit: query.limit,
+      cursor: query.cursor
+    });
+
+    res.status(200).json({
+      data: couriers,
+      cursor: couriers.length > 0 ? couriers[couriers.length - 1].id : null
+    });
   };
 
   get = async (req: Request, res: Response): Promise<void> => {
@@ -69,5 +87,13 @@ export class CourierController {
     }
 
     res.status(200).json(courier);
+  };
+
+  remove = async (req: Request, res: Response): Promise<void> => {
+    const courierId = courierIdSchema.parse(req.params.courierId);
+    const actorId = req.user?.id;
+
+    await this.courierService.deleteCourier(courierId, actorId);
+    res.status(204).send();
   };
 }

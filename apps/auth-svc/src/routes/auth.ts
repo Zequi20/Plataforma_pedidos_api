@@ -106,6 +106,13 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
   );
 
   router.get(
+    '/couriers',
+    authenticate,
+    authorize('auth.users:read'),
+    asRequestHandler(courierController.list)
+  );
+
+  router.get(
     '/couriers/:courierId',
     authenticate,
     asRequestHandler(courierController.get)
@@ -116,6 +123,13 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
     authenticate,
     authorize('auth.users:manage'),
     asRequestHandler(courierController.update)
+  );
+
+  router.delete(
+    '/couriers/:courierId',
+    authenticate,
+    authorize('auth.users:manage'),
+    asRequestHandler(courierController.remove)
   );
 
   router.post('/introspect', asRequestHandler(authController.introspect));

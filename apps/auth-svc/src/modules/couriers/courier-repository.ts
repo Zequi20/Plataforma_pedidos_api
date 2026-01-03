@@ -37,6 +37,27 @@ export class CourierRepository {
     });
   }
 
+  list(
+    options: { take: number; cursor?: number },
+    client?: TransactionClient
+  ): Promise<Courier[]> {
+    const cursor = options.cursor ? { id: options.cursor } : undefined;
+    return this.db(client).courier.findMany({
+      take: options.take,
+      orderBy: { createdAt: 'desc' },
+      ...(cursor
+        ? {
+            skip: 1,
+            cursor
+          }
+        : {})
+    });
+  }
+
+  deleteById(id: number, client?: TransactionClient): Promise<Courier> {
+    return this.db(client).courier.delete({ where: { id } });
+  }
+
   ensureForUser(userId: number, client?: TransactionClient): Promise<Courier> {
     return this.db(client).courier.upsert({
       where: { userId },
