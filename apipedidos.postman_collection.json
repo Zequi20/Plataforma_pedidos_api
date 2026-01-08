@@ -275,6 +275,34 @@
           }
         },
         {
+          "name": "Deactivate user (admin)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const target = pm.collectionVariables.get('delete_user_id');",
+                  "if (!target) {",
+                  "  const current = pm.collectionVariables.get('user_id');",
+                  "  if (current) pm.collectionVariables.set('delete_user_id', current);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{auth_base_url}}/users/{{delete_user_id}}"
+          }
+        },
+        {
           "name": "Assign MERCHANT role to current user",
           "request": {
             "method": "POST",
@@ -1176,6 +1204,10 @@
     },
     {
       "key": "user_id",
+      "value": ""
+    },
+    {
+      "key": "delete_user_id",
       "value": ""
     },
     {

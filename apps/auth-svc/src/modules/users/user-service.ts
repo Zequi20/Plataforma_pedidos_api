@@ -181,6 +181,25 @@ export class UserService {
     return mapUser(record)!;
   }
 
+  async deactivateUser(userId: number, client?: TransactionClient): Promise<boolean> {
+    const db = this.getClient(client);
+    const existing = await this.userRepository.findById(userId, db);
+
+    if (!existing) {
+      throw new HttpError(404, {
+        title: 'User not found',
+        detail: 'User does not exist'
+      });
+    }
+
+    if (!existing.isActive) {
+      return false;
+    }
+
+    await this.userRepository.deactivateUser(userId, db);
+    return true;
+  }
+
   async updatePassword(userId: number, newPassword: string, client?: TransactionClient): Promise<void> {
     const db = this.getClient(client);
     const passwordHash = await bcrypt.hash(newPassword, 12);

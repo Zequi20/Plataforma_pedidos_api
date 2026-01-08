@@ -88,6 +88,30 @@ describe('Auth service flows', () => {
     expect(events[0]?.aggregateId).toBe(registerBody.user.id);
   });
 
+  it('deactivates a user and revokes refresh tokens', async () => {
+    const admin = await registerUser({ role: 'ADMIN' });
+    const target = await registerUser();
+    const targetUserId = Number(target.user.id);
+
+    await requestFn()
+      .delete(`/api/v1/users/${target.user.id}`)
+      .set('authorization', `Bearer ${admin.tokens.accessToken}`)
+      .expect(204);
+
+    const userRecord = await prisma.user.findUnique({ where: { id: targetUserId } });
+    expect(userRecord?.isActive).toBe(false);
+
+    const refreshTokens = await prisma.refreshToken.findMany({ where: { userId: targetUserId } });
+    expect(refreshTokens).toHaveLength(1);
+    expect(refreshTokens.every(token => token.isRevoked)).toBe(true);
+
+    await requestFn()
+      .post('/api/v1/auth/login')
+      .set('content-type', 'application/json')
+      .send({ email: target.user.email, password: 'Sup3rS3cret!' })
+      .expect(403);
+  });
+
   it('rotates refresh tokens and detects reuse', async () => {
     const { tokens } = await registerUser();
 

@@ -14,6 +14,7 @@ import { TokenService } from '../modules/auth/token-service';
 import { RoleController } from '../modules/roles/role-controller';
 import { RoleService } from '../modules/roles/role-service';
 import { UserService } from '../modules/users/user-service';
+import { UserController } from '../modules/users/user-controller';
 import { CourierController } from '../modules/couriers/courier-controller';
 import { CourierService } from '../modules/couriers/courier-service';
 
@@ -50,6 +51,7 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
     tokenService,
     passwordResetService
   );
+  const userController = new UserController(deps.prisma, userService, tokenService);
   const roleService = new RoleService(deps.prisma, deps.logger);
   const roleController = new RoleController(roleService);
   const courierService = new CourierService(deps.prisma, deps.logger);
@@ -76,6 +78,13 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
   router.post('/auth/password/reset/request', passwordResetLimiter, asRequestHandler(authController.requestPasswordReset));
   router.post('/auth/password/reset/confirm', asRequestHandler(authController.confirmPasswordReset));
   router.get('/auth/me', authenticate, asRequestHandler(authController.me));
+
+  router.delete(
+    '/users/:userId',
+    authenticate,
+    authorize('auth.users:manage'),
+    asRequestHandler(userController.remove)
+  );
 
   router.post(
     '/roles/assign',

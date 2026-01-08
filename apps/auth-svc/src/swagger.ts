@@ -432,6 +432,34 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
           }
         }
       },
+      '/users/{userId}': {
+        delete: {
+          summary: 'Deactivate a user',
+          tags: ['Users'],
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            {
+              name: 'userId',
+              in: 'path',
+              required: true,
+              schema: { type: 'integer', format: 'int32' }
+            }
+          ],
+          responses: {
+            '204': {
+              description: 'User deactivated'
+            },
+            default: {
+              description: 'Error response',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Problem' }
+                }
+              }
+            }
+          }
+        }
+      },
       '/roles': {
         get: {
           summary: 'List available roles',
