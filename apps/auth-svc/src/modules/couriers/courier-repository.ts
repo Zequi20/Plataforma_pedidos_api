@@ -1,6 +1,15 @@
 import type { Courier, Prisma, PrismaClient } from '#prisma/client';
 
 export type TransactionClient = PrismaClient | Prisma.TransactionClient;
+export type CourierWithUser = Prisma.CourierGetPayload<{
+  include: {
+    user: {
+      select: {
+        isActive: true;
+      };
+    };
+  };
+}>;
 
 export class CourierRepository {
   constructor(private readonly prisma: PrismaClient) {}
@@ -9,42 +18,75 @@ export class CourierRepository {
     return client ?? this.prisma;
   }
 
-  findById(id: number, client?: TransactionClient): Promise<Courier | null> {
-    return this.db(client).courier.findUnique({ where: { id } });
+  findById(id: number, client?: TransactionClient): Promise<CourierWithUser | null> {
+    return this.db(client).courier.findUnique({
+      where: { id },
+      include: {
+        user: {
+          select: { isActive: true }
+        }
+      }
+    });
   }
 
-  findByUserId(userId: number, client?: TransactionClient): Promise<Courier | null> {
-    return this.db(client).courier.findUnique({ where: { userId } });
+  findByUserId(userId: number, client?: TransactionClient): Promise<CourierWithUser | null> {
+    return this.db(client).courier.findUnique({
+      where: { userId },
+      include: {
+        user: {
+          select: { isActive: true }
+        }
+      }
+    });
   }
 
   createForUser(
     userId: number,
     metadata: Prisma.InputJsonValue | null,
     client?: TransactionClient
-  ): Promise<Courier> {
+  ): Promise<CourierWithUser> {
     return this.db(client).courier.create({
       data: {
         userId,
         metadata
+      },
+      include: {
+        user: {
+          select: { isActive: true }
+        }
       }
     });
   }
 
-  updateMetadata(id: number, metadata: Prisma.InputJsonValue | null, client?: TransactionClient): Promise<Courier> {
+  updateMetadata(
+    id: number,
+    metadata: Prisma.InputJsonValue | null,
+    client?: TransactionClient
+  ): Promise<CourierWithUser> {
     return this.db(client).courier.update({
       where: { id },
-      data: { metadata }
+      data: { metadata },
+      include: {
+        user: {
+          select: { isActive: true }
+        }
+      }
     });
   }
 
   list(
     options: { take: number; cursor?: number },
     client?: TransactionClient
-  ): Promise<Courier[]> {
+  ): Promise<CourierWithUser[]> {
     const cursor = options.cursor ? { id: options.cursor } : undefined;
     return this.db(client).courier.findMany({
       take: options.take,
       orderBy: { createdAt: 'desc' },
+      include: {
+        user: {
+          select: { isActive: true }
+        }
+      },
       ...(cursor
         ? {
             skip: 1,

@@ -7,11 +7,12 @@ import { AUTH_EVENT_TYPES, createOutboxEvent, HttpError } from '@apipedidos/shar
 import { RoleRepository } from '../roles/role-repository';
 import { UserRepository } from '../users/user-repository';
 import { mapUserProfile } from '../users/user-service';
-import { CourierRepository } from './courier-repository';
+import { CourierRepository, type CourierWithUser } from './courier-repository';
 
 export interface CourierProfile {
   id: number;
   userId: number;
+  isActive: boolean;
   metadata: Prisma.JsonValue | null;
   createdAt: Date;
   updatedAt: Date;
@@ -42,10 +43,11 @@ export class CourierService {
     this.userRepository = new UserRepository(prisma);
   }
 
-  private mapCourier(record: Prisma.CourierGetPayload<{}>): CourierProfile {
+  private mapCourier(record: CourierWithUser): CourierProfile {
     return {
       id: record.id,
       userId: record.userId,
+      isActive: record.user.isActive,
       metadata: record.metadata ?? null,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt
