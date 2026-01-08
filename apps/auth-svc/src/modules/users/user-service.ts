@@ -181,6 +181,23 @@ export class UserService {
     return mapUser(record)!;
   }
 
+  async listUsers(
+    filter: { userId?: number; limit?: number; cursor?: number } = {},
+    client?: TransactionClient
+  ): Promise<UserProfile[]> {
+    if (filter.userId !== undefined) {
+      const record = await this.userRepository.findWithRolesById(filter.userId, client);
+      return record ? [mapUser(record)!] : [];
+    }
+
+    const take = Math.min(filter.limit ?? 20, 100);
+    const records = await this.userRepository.listWithRoles({
+      take,
+      cursor: filter.cursor
+    }, client);
+    return records.map(record => mapUser(record)!);
+  }
+
   async deactivateUser(userId: number, client?: TransactionClient): Promise<boolean> {
     const db = this.getClient(client);
     const existing = await this.userRepository.findById(userId, db);

@@ -275,6 +275,37 @@
           }
         },
         {
+          "name": "List users",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "try {",
+                  "  const data = pm.response.json();",
+                  "  if (data.cursor === null || data.cursor === undefined) {",
+                  "    pm.collectionVariables.set('users_cursor', '');",
+                  "  } else {",
+                  "    pm.collectionVariables.set('users_cursor', data.cursor);",
+                  "  }",
+                  "} catch (e) {}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{auth_base_url}}/users?limit={{users_limit}}&cursor={{users_cursor}}&userId={{list_user_id}}"
+          }
+        },
+        {
           "name": "Deactivate user (admin)",
           "event": [
             {
@@ -1204,6 +1235,18 @@
     },
     {
       "key": "user_id",
+      "value": ""
+    },
+    {
+      "key": "list_user_id",
+      "value": ""
+    },
+    {
+      "key": "users_limit",
+      "value": ""
+    },
+    {
+      "key": "users_cursor",
       "value": ""
     },
     {

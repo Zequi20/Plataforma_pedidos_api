@@ -90,6 +90,35 @@ export class UserRepository {
     });
   }
 
+  listWithRoles(
+    options: { take: number; cursor?: number },
+    client?: TransactionClient
+  ): Promise<UserWithRoles[]> {
+    const db = this.getClient(client);
+    const cursor = options.cursor ? { id: options.cursor } : undefined;
+
+    return db.user.findMany({
+      take: options.take,
+      include: {
+        roles: {
+          include: {
+            role: true
+          },
+          orderBy: { assignedAt: 'asc' }
+        },
+        merchantMemberships: true,
+        courierProfile: true
+      },
+      orderBy: { id: 'asc' },
+      ...(cursor
+        ? {
+            skip: 1,
+            cursor
+          }
+        : {})
+    });
+  }
+
   addRole(userId: number, roleId: number, assignedBy?: number | null, client?: TransactionClient): Promise<UserRole> {
     const db = this.getClient(client);
 

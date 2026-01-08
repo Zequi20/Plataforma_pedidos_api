@@ -432,6 +432,65 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
           }
         }
       },
+      '/users': {
+        get: {
+          summary: 'List users',
+          tags: ['Users'],
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            {
+              name: 'userId',
+              in: 'query',
+              required: false,
+              schema: { type: 'integer', format: 'int32' }
+            },
+            {
+              name: 'limit',
+              in: 'query',
+              required: false,
+              schema: { type: 'integer', format: 'int32', minimum: 1, maximum: 100 }
+            },
+            {
+              name: 'cursor',
+              in: 'query',
+              required: false,
+              schema: { type: 'integer', format: 'int32' }
+            }
+          ],
+          responses: {
+            '200': {
+              description: 'Users listed',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      data: {
+                        type: 'array',
+                        items: { $ref: '#/components/schemas/User' }
+                      },
+                      cursor: {
+                        type: 'integer',
+                        format: 'int32',
+                        nullable: true
+                      }
+                    },
+                    required: ['data', 'cursor']
+                  }
+                }
+              }
+            },
+            default: {
+              description: 'Error response',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Problem' }
+                }
+              }
+            }
+          }
+        }
+      },
       '/users/{userId}': {
         delete: {
           summary: 'Deactivate a user',

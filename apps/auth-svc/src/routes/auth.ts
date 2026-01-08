@@ -79,6 +79,13 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
   router.post('/auth/password/reset/confirm', asRequestHandler(authController.confirmPasswordReset));
   router.get('/auth/me', authenticate, asRequestHandler(authController.me));
 
+  router.get(
+    '/users',
+    authenticate,
+    authorize('auth.users:read'),
+    asRequestHandler(userController.list)
+  );
+
   router.delete(
     '/users/:userId',
     authenticate,
