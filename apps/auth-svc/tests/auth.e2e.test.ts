@@ -112,6 +112,31 @@ describe('Auth service flows', () => {
       .expect(403);
   });
 
+  it('reactivates a user', async () => {
+    const admin = await registerUser({ role: 'ADMIN' });
+    const target = await registerUser();
+    const targetUserId = Number(target.user.id);
+
+    await requestFn()
+      .delete(`/api/v1/users/${target.user.id}`)
+      .set('authorization', `Bearer ${admin.tokens.accessToken}`)
+      .expect(204);
+
+    await requestFn()
+      .post(`/api/v1/users/${target.user.id}/reactivate`)
+      .set('authorization', `Bearer ${admin.tokens.accessToken}`)
+      .expect(204);
+
+    const userRecord = await prisma.user.findUnique({ where: { id: targetUserId } });
+    expect(userRecord?.isActive).toBe(true);
+
+    await requestFn()
+      .post('/api/v1/auth/login')
+      .set('content-type', 'application/json')
+      .send({ email: target.user.email, password: 'Sup3rS3cret!' })
+      .expect(200);
+  });
+
   it('rotates refresh tokens and detects reuse', async () => {
     const { tokens } = await registerUser();
 

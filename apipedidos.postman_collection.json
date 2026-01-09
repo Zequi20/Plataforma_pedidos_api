@@ -334,6 +334,34 @@
           }
         },
         {
+          "name": "Reactivate user (admin)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const target = pm.collectionVariables.get('reactivate_user_id');",
+                  "if (!target) {",
+                  "  const fallback = pm.collectionVariables.get('delete_user_id') || pm.collectionVariables.get('user_id');",
+                  "  if (fallback) pm.collectionVariables.set('reactivate_user_id', fallback);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{auth_base_url}}/users/{{reactivate_user_id}}/reactivate"
+          }
+        },
+        {
           "name": "Assign MERCHANT role to current user",
           "request": {
             "method": "POST",
@@ -1251,6 +1279,10 @@
     },
     {
       "key": "delete_user_id",
+      "value": ""
+    },
+    {
+      "key": "reactivate_user_id",
       "value": ""
     },
     {

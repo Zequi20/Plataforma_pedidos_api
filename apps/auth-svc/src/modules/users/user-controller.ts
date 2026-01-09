@@ -62,4 +62,12 @@ export class UserController {
 
     res.status(204).send();
   };
+
+  reactivate = async (req: Request, res: Response): Promise<void> => {
+    const userId = userIdSchema.parse(req.params.userId);
+
+    await this.userService.activateUser(userId);
+
+    res.status(204).send();
+  };
 }

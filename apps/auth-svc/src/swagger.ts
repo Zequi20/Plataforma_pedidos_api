@@ -521,6 +521,34 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
           }
         }
       },
+      '/users/{userId}/reactivate': {
+        post: {
+          summary: 'Reactivate a user',
+          tags: ['Users'],
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            {
+              name: 'userId',
+              in: 'path',
+              required: true,
+              schema: { type: 'integer', format: 'int32' }
+            }
+          ],
+          responses: {
+            '204': {
+              description: 'User reactivated'
+            },
+            default: {
+              description: 'Error response',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Problem' }
+                }
+              }
+            }
+          }
+        }
+      },
       '/roles': {
         get: {
           summary: 'List available roles',

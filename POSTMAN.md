@@ -12,6 +12,7 @@ Colección lista para importar y probar los cuatro microservicios (`auth-svc`, `
      - (Opcional) `Assign MERCHANT role to current user` y luego vuelve a hacer `Login` si quieres probar restricciones de comerciante.
      - (Opcional) `List users` → lista usuarios con paginación (`users_limit`/`users_cursor`) y filtro por `list_user_id`.
      - (Opcional) `Deactivate user (admin)` → desactiva el usuario indicado por `delete_user_id` (por defecto toma `user_id`). Úsalo al final porque invalida tokens.
+     - (Opcional) `Reactivate user (admin)` → reactiva el usuario indicado por `reactivate_user_id` (por defecto toma `delete_user_id` o `user_id`).
      - (Opcional) `Create courier profile` → crea/actualiza perfil de courier y guarda `courier_id` y `courier_user_id`.
      - (Opcional) `Get courier profile` y `Update courier profile` para verificar.
   - **Products Service**
@@ -41,6 +42,7 @@ Colección lista para importar y probar los cuatro microservicios (`auth-svc`, `
 - `list_user_id`: si quieres filtrar el listado de usuarios por id (query `userId`).
 - `users_limit`, `users_cursor`: paginación para `List users`.
 - `delete_user_id`: id del usuario a desactivar en `Deactivate user (admin)` (si está vacío toma `user_id`).
+- `reactivate_user_id`: id del usuario a reactivar en `Reactivate user (admin)` (si está vacío toma `delete_user_id` o `user_id`).
 - `merchant_id`: se usa para catálogo y pedidos (numérico).
 - `product_id`, `product_sku`, `product_name`, `product_price`, `product_currency`: se guardan desde `Create product` y se reutilizan en `Create order`.
 - `order_id`, `order_version`: se guardan desde `Create order`, `Assign courier`, `Update status` y `List orders`.
@@ -49,7 +51,7 @@ Colección lista para importar y probar los cuatro microservicios (`auth-svc`, `
 - `fcm_token`, `idempotency_key`: se generan automáticamente con GUID/UUID.
 
 ## Endpoints cubiertos
-- **auth-svc** (`/api/v1`): registro, login, refresh, perfil (`/auth/me`), usuarios (`GET /users`, `DELETE /users/:userId`), roles (`/roles` y `/roles/assign`), couriers (`/couriers`), introspección (`/introspect`), health.
+- **auth-svc** (`/api/v1`): registro, login, refresh, perfil (`/auth/me`), usuarios (`GET /users`, `DELETE /users/:userId`, `POST /users/:userId/reactivate`), roles (`/roles` y `/roles/assign`), couriers (`/couriers`), introspección (`/introspect`), health.
 - **products-svc** (`/api/v1`): crear, listar, obtener por id, actualizar, eliminar, health.
 - **orders-svc** (`/api/v1`): crear pedido, asignar repartidor, actualizar estado, listar, obtener por id, eliminar, health.
 - **notify-svc** (`/api/v1`): registrar/eliminar token de dispositivo, enviar notificación de prueba, ping WS, health.

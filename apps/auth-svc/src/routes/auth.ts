@@ -94,6 +94,13 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
   );
 
   router.post(
+    '/users/:userId/reactivate',
+    authenticate,
+    authorize('auth.users:manage'),
+    asRequestHandler(userController.reactivate)
+  );
+
+  router.post(
     '/roles/assign',
     authenticate,
     authorize('auth.users:manage'),

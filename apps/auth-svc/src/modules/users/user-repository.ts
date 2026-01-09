@@ -185,6 +185,15 @@ export class UserRepository {
     });
   }
 
+  activateUser(userId: number, client?: TransactionClient): Promise<User> {
+    const db = this.getClient(client);
+
+    return db.user.update({
+      where: { id: userId },
+      data: { isActive: true }
+    });
+  }
+
   ensureUserExists(id: number, client?: TransactionClient): Promise<User> {
     const db = this.getClient(client);
 
