@@ -3,10 +3,23 @@ import bcrypt from 'bcrypt';
 
 const prisma = new PrismaClient();
 
+const parseAdminEmails = (): string[] => {
+  const raw = process.env.SEED_ADMIN_EMAILS
+    ?? process.env.SEED_ADMIN_EMAIL
+    ?? 'admin@apipedidos.local';
+
+  const emails = raw
+    .split(',')
+    .map(entry => entry.trim().toLowerCase())
+    .filter(Boolean);
+
+  return emails.length > 0 ? Array.from(new Set(emails)) : ['admin@apipedidos.local'];
+};
+
 const seed = async (): Promise<void> => {
   const roleNames = Object.values(RoleName);
-  const adminEmail = 'admin@apipedidos.local';
-  const adminPassword = 'ChangeMe123!';
+  const adminEmails = parseAdminEmails();
+  const adminPassword = process.env.SEED_ADMIN_PASSWORD ?? 'ChangeMe123!';
   const adminPasswordHash = await bcrypt.hash(adminPassword, 12);
 
   await prisma.$transaction(async tx => {
@@ -50,45 +63,47 @@ const seed = async (): Promise<void> => {
       throw new Error('Admin role not found after seeding.');
     }
 
-    const adminUser = await tx.user.upsert({
-      where: { email: adminEmail },
-      update: {},
-      create: {
-        email: adminEmail,
-        passwordHash: adminPasswordHash,
-        isActive: true
-      }
-    });
-
-    await tx.userRole.upsert({
-      where: {
-        userId_roleId: {
-          userId: adminUser.id,
-          roleId: adminRole.id
-        }
-      },
-      update: {},
-      create: {
-        userId: adminUser.id,
-        roleId: adminRole.id,
-        assignedBy: null
-      }
-    });
-
-    if (demoMerchantId) {
-      await tx.merchantMember.upsert({
-        where: {
-          userId: adminUser.id
-        },
-        update: {
-          merchantId: demoMerchantId
-        },
+    for (const adminEmail of adminEmails) {
+      const adminUser = await tx.user.upsert({
+        where: { email: adminEmail },
+        update: { isActive: true },
         create: {
-          merchantId: demoMerchantId,
-          userId: adminUser.id,
-          role: 'OWNER'
+          email: adminEmail,
+          passwordHash: adminPasswordHash,
+          isActive: true
         }
       });
+
+      await tx.userRole.upsert({
+        where: {
+          userId_roleId: {
+            userId: adminUser.id,
+            roleId: adminRole.id
+          }
+        },
+        update: {},
+        create: {
+          userId: adminUser.id,
+          roleId: adminRole.id,
+          assignedBy: null
+        }
+      });
+
+      if (demoMerchantId) {
+        await tx.merchantMember.upsert({
+          where: {
+            userId: adminUser.id
+          },
+          update: {
+            merchantId: demoMerchantId
+          },
+          create: {
+            merchantId: demoMerchantId,
+            userId: adminUser.id,
+            role: 'OWNER'
+          }
+        });
+      }
     }
   });
 };
