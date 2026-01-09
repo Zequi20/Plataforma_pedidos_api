@@ -12,6 +12,7 @@ import { CourierRepository, type CourierWithUser } from './courier-repository';
 export interface CourierProfile {
   id: number;
   userId: number;
+  email: string;
   isActive: boolean;
   metadata: Prisma.JsonValue | null;
   createdAt: Date;
@@ -47,6 +48,7 @@ export class CourierService {
     return {
       id: record.id,
       userId: record.userId,
+      email: record.user.email,
       isActive: record.user.isActive,
       metadata: record.metadata ?? null,
       createdAt: record.createdAt,

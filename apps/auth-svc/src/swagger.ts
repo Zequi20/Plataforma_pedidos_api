@@ -150,12 +150,13 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
           properties: {
             id: { type: 'integer', format: 'int32' },
             userId: { type: 'integer', format: 'int32' },
+            email: { type: 'string', format: 'email' },
             isActive: { type: 'boolean' },
             metadata: { type: 'object', additionalProperties: true, nullable: true },
             createdAt: { type: 'string', format: 'date-time' },
             updatedAt: { type: 'string', format: 'date-time' }
           },
-          required: ['id', 'userId', 'isActive', 'createdAt', 'updatedAt']
+          required: ['id', 'userId', 'email', 'isActive', 'createdAt', 'updatedAt']
         },
         CourierCreateRequest: {
           type: 'object',

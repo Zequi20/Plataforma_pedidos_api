@@ -5,6 +5,7 @@ export type CourierWithUser = Prisma.CourierGetPayload<{
   include: {
     user: {
       select: {
+        email: true;
         isActive: true;
       };
     };
@@ -23,7 +24,7 @@ export class CourierRepository {
       where: { id },
       include: {
         user: {
-          select: { isActive: true }
+          select: { email: true, isActive: true }
         }
       }
     });
@@ -34,7 +35,7 @@ export class CourierRepository {
       where: { userId },
       include: {
         user: {
-          select: { isActive: true }
+          select: { email: true, isActive: true }
         }
       }
     });
@@ -52,7 +53,7 @@ export class CourierRepository {
       },
       include: {
         user: {
-          select: { isActive: true }
+          select: { email: true, isActive: true }
         }
       }
     });
@@ -68,7 +69,7 @@ export class CourierRepository {
       data: { metadata },
       include: {
         user: {
-          select: { isActive: true }
+          select: { email: true, isActive: true }
         }
       }
     });
@@ -84,7 +85,7 @@ export class CourierRepository {
       orderBy: { createdAt: 'desc' },
       include: {
         user: {
-          select: { isActive: true }
+          select: { email: true, isActive: true }
         }
       },
       ...(cursor
