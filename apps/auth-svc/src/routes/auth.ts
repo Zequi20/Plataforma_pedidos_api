@@ -6,6 +6,7 @@ import type { Logger } from 'pino';
 
 import { env } from '../env';
 import { authenticate } from '../middleware/authenticate';
+import { authenticateService } from '../middleware/authenticate-service';
 import { authorize } from '../middleware/authorize';
 import { createRateLimiter } from '../middleware/rate-limit';
 import { AuthController } from '../modules/auth/auth-controller';
@@ -17,6 +18,8 @@ import { UserService } from '../modules/users/user-service';
 import { UserController } from '../modules/users/user-controller';
 import { CourierController } from '../modules/couriers/courier-controller';
 import { CourierService } from '../modules/couriers/courier-service';
+import { LookupController } from '../modules/internal/lookup-controller';
+import { LookupService } from '../modules/internal/lookup-service';
 
 interface AuthDependencies {
   logger: Logger;
@@ -56,6 +59,8 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
   const roleController = new RoleController(roleService);
   const courierService = new CourierService(deps.prisma, deps.logger);
   const courierController = new CourierController(courierService);
+  const lookupService = new LookupService(deps.prisma);
+  const lookupController = new LookupController(lookupService);
 
   const namespace = env.SERVICE_NAME;
 
@@ -153,6 +158,12 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
     authenticate,
     authorize('auth.users:manage'),
     asRequestHandler(courierController.remove)
+  );
+
+  router.post(
+    '/internal/lookup',
+    authenticateService,
+    asRequestHandler(lookupController.lookup)
   );
 
   router.post('/introspect', asRequestHandler(authController.introspect));

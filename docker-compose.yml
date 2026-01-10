@@ -49,6 +49,7 @@ services:
       ACCESS_TOKEN_TTL_MINUTES: 15
       REFRESH_TOKEN_TTL_DAYS: 7
       OUTBOX_DISPATCH_INTERVAL_MS: 5000
+      AUTH_SVC_API_KEY: dev-key
     ports:
       - "3001:3001"
     depends_on:

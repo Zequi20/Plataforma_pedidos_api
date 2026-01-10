@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { hasPermission, HttpError } from '@apipedidos/shared';
 
-import type { CourierService } from './courier-service';
+import type { CourierProfile, CourierService } from './courier-service';
 
 const courierIdSchema = z.coerce.number().int().positive();
 
@@ -24,6 +24,33 @@ const listQuerySchema = z.object({
   cursor: z.coerce.number().int().positive().optional()
 });
 
+type CourierExpandField = 'user';
+
+const courierExpandFields = new Set<CourierExpandField>(['user']);
+
+const parseCourierExpand = (value: unknown): Set<CourierExpandField> => {
+  if (!value) {
+    return new Set<CourierExpandField>();
+  }
+
+  const rawValues = Array.isArray(value) ? value : String(value).split(',');
+  const expanded = new Set<CourierExpandField>();
+
+  for (const raw of rawValues) {
+    const normalized = raw.trim().toLowerCase();
+    if (courierExpandFields.has(normalized as CourierExpandField)) {
+      expanded.add(normalized as CourierExpandField);
+    }
+  }
+
+  return expanded;
+};
+
+const presentCourier = (courier: CourierProfile, expand: Set<CourierExpandField>): CourierProfile => ({
+  ...courier,
+  user: expand.has('user') ? courier.user : { id: courier.user.id }
+});
+
 export class CourierController {
   constructor(private readonly courierService: CourierService) {}
 
@@ -35,7 +62,7 @@ export class CourierController {
       metadata: body.metadata as Prisma.InputJsonValue | null | undefined
     }, actorId);
 
-    res.status(result.created ? 201 : 200).json(result.courier);
+    res.status(result.created ? 201 : 200).json(presentCourier(result.courier, new Set<CourierExpandField>()));
   };
 
   update = async (req: Request, res: Response): Promise<void> => {
@@ -45,24 +72,26 @@ export class CourierController {
       metadata: body.metadata as Prisma.InputJsonValue | null
     });
 
-    res.status(200).json(courier);
+    res.status(200).json(presentCourier(courier, new Set<CourierExpandField>()));
   };
 
   list = async (req: Request, res: Response): Promise<void> => {
     const query = listQuerySchema.parse(req.query);
+    const expand = parseCourierExpand(req.query.expand);
     const couriers = await this.courierService.listCouriers({
       limit: query.limit,
       cursor: query.cursor
     });
 
     res.status(200).json({
-      data: couriers,
+      data: couriers.map(courier => presentCourier(courier, expand)),
       cursor: couriers.length > 0 ? couriers[couriers.length - 1].id : null
     });
   };
 
   get = async (req: Request, res: Response): Promise<void> => {
     const courierId = courierIdSchema.parse(req.params.courierId);
+    const expand = parseCourierExpand(req.query.expand);
     const courier = await this.courierService.getCourierById(courierId);
 
     if (!courier) {
@@ -77,7 +106,7 @@ export class CourierController {
       !!actor &&
       (hasPermission(actor, 'auth.users:read') ||
         actor.courierId === courierId ||
-        actor.id === courier.userId);
+        actor.id === courier.user.id);
 
     if (!canRead) {
       throw new HttpError(403, {
@@ -86,7 +115,7 @@ export class CourierController {
       });
     }
 
-    res.status(200).json(courier);
+    res.status(200).json(presentCourier(courier, expand));
   };
 
   remove = async (req: Request, res: Response): Promise<void> => {

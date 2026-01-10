@@ -9,6 +9,12 @@ import type { AuthenticatedUser, OutboxEvent, Permission, RoleName } from '@apip
 import type { TokenPair, TokenService } from './token-service.js';
 import type { PasswordResetService } from './password-reset-service.js';
 import type { UserService, UserProfile } from '../users/user-service.js';
+import {
+  parseUserExpand,
+  presentUser,
+  type UserExpandField,
+  type UserResponse
+} from '../users/user-presenter.js';
 
 const roleValues = ['ADMIN', 'MERCHANT', 'COURIER', 'CUSTOMER'] as const satisfies readonly RoleName[];
 const roleSchema = z.enum(roleValues);
@@ -46,6 +52,7 @@ interface HttpRequest<TBody = unknown> {
   ip?: string;
   get(name: string): string | undefined;
   user?: AuthenticatedUser;
+  query?: Record<string, unknown>;
 }
 
 interface HttpResponse<TBody = unknown> {
@@ -84,10 +91,7 @@ const introspectSchema = z.object({
   token: z.string().min(10)
 });
 
-type ResponseUser = Pick<
-  UserProfile,
-  'id' | 'email' | 'phone' | 'isActive' | 'roles' | 'permissions' | 'merchantId' | 'courierId'
->;
+type ResponseUser = UserResponse;
 
 type AuthTokensResponse = {
   user: ResponseUser;
@@ -139,16 +143,8 @@ type MeResponse = HttpResponse<ResponseUser>;
 type IntrospectionRequest = HttpRequest<IntrospectionBody>;
 type IntrospectionResponseType = HttpResponse<IntrospectionResponse>;
 
-const toResponseUser = (profile: UserProfile): ResponseUser => ({
-  id: profile.id,
-  email: profile.email,
-  phone: profile.phone,
-  isActive: profile.isActive,
-  merchantId: profile.merchantId ?? undefined,
-  courierId: profile.courierId ?? undefined,
-  roles: profile.roles,
-  permissions: profile.permissions
-});
+const toResponseUser = (profile: UserProfile, expand: Set<UserExpandField>): ResponseUser =>
+  presentUser(profile, expand);
 
 const persistOutboxEvent = async (
   tx: Prisma.TransactionClient,
@@ -212,7 +208,7 @@ export class AuthController {
     const tokens = await this.issueTokens(user, buildTokenContext(req));
 
     res.status(201).json({
-      user: toResponseUser(user),
+      user: toResponseUser(user, new Set<UserExpandField>()),
       tokens
     });
   };
@@ -223,7 +219,7 @@ export class AuthController {
     const tokens = await this.issueTokens(user, buildTokenContext(req));
 
     res.status(200).json({
-      user: toResponseUser(user),
+      user: toResponseUser(user, new Set<UserExpandField>()),
       tokens
     });
   };
@@ -277,7 +273,8 @@ export class AuthController {
       });
     }
 
-    res.status(200).json(toResponseUser(user));
+    const expand = parseUserExpand(req.query?.expand);
+    res.status(200).json(toResponseUser(user, expand));
   };
 
   introspect = (

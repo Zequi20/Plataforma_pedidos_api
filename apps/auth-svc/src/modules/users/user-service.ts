@@ -19,6 +19,18 @@ export interface CreateUserInput {
   merchantId?: number | null;
 }
 
+export interface EntityReference {
+  id: number;
+  email?: string;
+  name?: string;
+  phone?: string;
+}
+
+export interface CourierReference {
+  id: number;
+  user?: EntityReference;
+}
+
 export interface UserProfile {
   id: number;
   email: string;
@@ -26,6 +38,8 @@ export interface UserProfile {
   isActive: boolean;
   merchantId?: number | null;
   courierId?: number | null;
+  merchant?: EntityReference | null;
+  courier?: CourierReference | null;
   roles: RoleName[];
   permissions: Permission[];
   createdAt: Date;
@@ -48,8 +62,27 @@ const mapUser = (record: UserWithRoles | null): UserProfile | null => {
 
   const roles = record.roles.map(entry => entry.role.name);
   const permissions = listPermissionsForRoles(roles);
-  const merchantId = record.merchantMemberships[0]?.merchantId ?? null;
-  const courierId = roles.includes(RoleName.COURIER) ? (record.courierProfile?.id ?? null) : null;
+  const merchantMembership = record.merchantMemberships[0];
+  const merchantId = merchantMembership?.merchantId ?? null;
+  const courierProfile = roles.includes(RoleName.COURIER) ? record.courierProfile : null;
+  const courierId = courierProfile?.id ?? null;
+  const merchant = merchantMembership?.merchant
+    ? {
+        id: merchantMembership.merchant.id,
+        name: merchantMembership.merchant.name,
+        email: merchantMembership.merchant.contactEmail ?? undefined
+      }
+    : null;
+  const courier = courierProfile
+    ? {
+        id: courierProfile.id,
+        user: {
+          id: record.id,
+          email: record.email,
+          phone: record.phone ?? undefined
+        }
+      }
+    : null;
 
   return {
     id: record.id,
@@ -58,6 +91,8 @@ const mapUser = (record: UserWithRoles | null): UserProfile | null => {
     isActive: record.isActive,
     merchantId: merchantId ?? null,
     courierId,
+    merchant,
+    courier,
     roles,
     permissions,
     createdAt: record.createdAt,

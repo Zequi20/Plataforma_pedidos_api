@@ -60,6 +60,24 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             instance: { type: 'string' }
           }
         },
+        EntityReference: {
+          type: 'object',
+          properties: {
+            id: { type: 'integer', format: 'int32' },
+            email: { type: 'string', format: 'email' },
+            name: { type: 'string' },
+            phone: { type: 'string' }
+          },
+          required: ['id']
+        },
+        CourierReference: {
+          type: 'object',
+          properties: {
+            id: { type: 'integer', format: 'int32' },
+            user: { $ref: '#/components/schemas/EntityReference' }
+          },
+          required: ['id']
+        },
         User: {
           type: 'object',
           properties: {
@@ -67,8 +85,8 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             email: { type: 'string', format: 'email' },
             phone: { type: 'string', nullable: true },
             isActive: { type: 'boolean' },
-            merchantId: { type: 'integer', format: 'int32', nullable: true },
-            courierId: { type: 'integer', format: 'int32', nullable: true },
+            merchant: { $ref: '#/components/schemas/EntityReference', nullable: true },
+            courier: { $ref: '#/components/schemas/CourierReference', nullable: true },
             roles: {
               type: 'array',
               items: {
@@ -149,14 +167,13 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
           type: 'object',
           properties: {
             id: { type: 'integer', format: 'int32' },
-            userId: { type: 'integer', format: 'int32' },
-            email: { type: 'string', format: 'email' },
+            user: { $ref: '#/components/schemas/EntityReference' },
             isActive: { type: 'boolean' },
             metadata: { type: 'object', additionalProperties: true, nullable: true },
             createdAt: { type: 'string', format: 'date-time' },
             updatedAt: { type: 'string', format: 'date-time' }
           },
-          required: ['id', 'userId', 'email', 'isActive', 'createdAt', 'updatedAt']
+          required: ['id', 'user', 'isActive', 'createdAt', 'updatedAt']
         },
         CourierCreateRequest: {
           type: 'object',
@@ -183,6 +200,41 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             cursor: { type: 'integer', format: 'int32', nullable: true }
           },
           required: ['data']
+        },
+        InternalLookupRequest: {
+          type: 'object',
+          properties: {
+            userIds: {
+              type: 'array',
+              items: { type: 'integer', format: 'int32' }
+            },
+            merchantIds: {
+              type: 'array',
+              items: { type: 'integer', format: 'int32' }
+            },
+            courierIds: {
+              type: 'array',
+              items: { type: 'integer', format: 'int32' }
+            }
+          }
+        },
+        InternalLookupResponse: {
+          type: 'object',
+          properties: {
+            users: {
+              type: 'array',
+              items: { $ref: '#/components/schemas/EntityReference' }
+            },
+            merchants: {
+              type: 'array',
+              items: { $ref: '#/components/schemas/EntityReference' }
+            },
+            couriers: {
+              type: 'array',
+              items: { $ref: '#/components/schemas/CourierReference' }
+            }
+          },
+          required: ['users', 'merchants', 'couriers']
         },
         IntrospectRequest: {
           type: 'object',
@@ -414,6 +466,15 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
           summary: 'Retrieve current user profile',
           tags: ['Auth'],
           security: [{ bearerAuth: [] }],
+          parameters: [
+            {
+              name: 'expand',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', example: 'merchant,courier' },
+              description: 'Comma-separated relations to expand (merchant,courier)'
+            }
+          ],
           responses: {
             '200': {
               description: 'Profile retrieved',
@@ -445,6 +506,13 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
               in: 'query',
               required: false,
               schema: { type: 'integer', format: 'int32' }
+            },
+            {
+              name: 'expand',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', example: 'merchant,courier' },
+              description: 'Comma-separated relations to expand (merchant,courier)'
             },
             {
               name: 'limit',
@@ -651,6 +719,13 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
               schema: { type: 'integer', format: 'int32', minimum: 1, maximum: 100 }
             },
             {
+              name: 'expand',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', example: 'user' },
+              description: 'Comma-separated relations to expand (user)'
+            },
+            {
               name: 'cursor',
               in: 'query',
               schema: { type: 'integer', format: 'int32', minimum: 1 }
@@ -726,6 +801,13 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
               in: 'path',
               required: true,
               schema: { type: 'integer', format: 'int32' }
+            },
+            {
+              name: 'expand',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', example: 'user' },
+              description: 'Comma-separated relations to expand (user)'
             }
           ],
           responses: {
@@ -801,6 +883,39 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
           responses: {
             '204': {
               description: 'Courier deleted'
+            },
+            default: {
+              description: 'Error response',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Problem' }
+                }
+              }
+            }
+          }
+        }
+      },
+      '/internal/lookup': {
+        post: {
+          summary: 'Lookup user, merchant, and courier references (internal)',
+          tags: ['Internal'],
+          security: [{ bearerAuth: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/InternalLookupRequest' }
+              }
+            }
+          },
+          responses: {
+            '200': {
+              description: 'Lookup result',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/InternalLookupResponse' }
+                }
+              }
             },
             default: {
               description: 'Error response',

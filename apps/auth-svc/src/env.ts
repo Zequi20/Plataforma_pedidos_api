@@ -29,7 +29,8 @@ const envSchema = z.object({
   JWT_AUDIENCE: z.string().min(1).default('apipedidos.clients'),
   ACCESS_TOKEN_TTL_MINUTES: z.coerce.number().int().positive().default(15),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(7),
-  OUTBOX_DISPATCH_INTERVAL_MS: z.coerce.number().int().positive().default(5000)
+  OUTBOX_DISPATCH_INTERVAL_MS: z.coerce.number().int().positive().default(5000),
+  AUTH_SVC_API_KEY: z.string().min(1).optional()
 });
 
 export const env = envSchema.parse(process.env);

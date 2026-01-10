@@ -2,11 +2,29 @@ import type { OrderStatus } from '#prisma/client';
 
 import type { OrderWithHistory } from './order-service';
 
+export interface EntityReference {
+  id: number;
+  email?: string;
+  name?: string;
+  phone?: string;
+}
+
+export interface CourierReference {
+  id: number;
+  user?: EntityReference;
+}
+
+export interface OrderReferenceLookup {
+  users?: Record<number, EntityReference>;
+  merchants?: Record<number, EntityReference>;
+  couriers?: Record<number, CourierReference>;
+}
+
 export interface OrderHistoryEntryResponse {
   id: number;
   fromStatus?: OrderStatus | null;
   toStatus: OrderStatus;
-  changedBy: number;
+  changedBy: EntityReference;
   changedAt: string;
 }
 
@@ -20,9 +38,9 @@ export interface OrderItemResponse {
 
 export interface OrderResponse {
   id: number;
-  customerId: number;
-  merchantId: number;
-  courierId: number | null;
+  customer: EntityReference;
+  merchant: EntityReference;
+  courier: CourierReference | null;
   status: OrderStatus;
   items: OrderItemResponse[];
   total: string;
@@ -35,12 +53,34 @@ export interface OrderResponse {
   history: OrderHistoryEntryResponse[];
 }
 
-export const presentOrder = (order: OrderWithHistory): OrderResponse => {
+const resolveReference = (
+  id: number | null | undefined,
+  map?: Record<number, EntityReference>
+): EntityReference | null => {
+  if (id === null || id === undefined) {
+    return null;
+  }
+
+  return map?.[id] ?? { id };
+};
+
+const resolveCourierReference = (
+  id: number | null | undefined,
+  map?: Record<number, CourierReference>
+): CourierReference | null => {
+  if (id === null || id === undefined) {
+    return null;
+  }
+
+  return map?.[id] ?? { id };
+};
+
+export const presentOrder = (order: OrderWithHistory, refs?: OrderReferenceLookup): OrderResponse => {
   return {
     id: order.id,
-    customerId: order.customerId,
-    merchantId: order.merchantId,
-    courierId: order.courierId,
+    customer: resolveReference(order.customerId, refs?.users) ?? { id: order.customerId },
+    merchant: resolveReference(order.merchantId, refs?.merchants) ?? { id: order.merchantId },
+    courier: resolveCourierReference(order.courierId, refs?.couriers),
     status: order.status,
     items: (order.items as unknown as OrderItemResponse[]) ?? [],
     total: order.total.toString(),
@@ -57,12 +97,12 @@ export const presentOrder = (order: OrderWithHistory): OrderResponse => {
         id: history.id,
         fromStatus: history.fromStatus,
         toStatus: history.toStatus,
-        changedBy: history.changedBy,
+        changedBy: resolveReference(history.changedBy, refs?.users) ?? { id: history.changedBy },
         changedAt: history.changedAt.toISOString()
       }))
   };
 };
 
-export const presentOrders = (orders: OrderWithHistory[]): OrderResponse[] => {
-  return orders.map(presentOrder);
+export const presentOrders = (orders: OrderWithHistory[], refs?: OrderReferenceLookup): OrderResponse[] => {
+  return orders.map(order => presentOrder(order, refs));
 };

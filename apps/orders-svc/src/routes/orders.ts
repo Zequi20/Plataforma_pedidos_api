@@ -13,15 +13,17 @@ import { env } from '../env';
 import { namespacedIdempotencyKey } from '../infra/idempotency-store';
 import { ensurePermission } from '../middleware/ensure-permission';
 import { createRateLimiter } from '../middleware/rate-limit';
-import { presentOrder, presentOrders } from '../modules/orders/order-presenter';
+import { presentOrder, presentOrders, type OrderReferenceLookup } from '../modules/orders/order-presenter';
 import {
   OrderService,
   type AssignCourierInput,
   type CreateOrderInput,
   type ListOrdersFilters,
   type OrderItemInput,
+  type OrderWithHistory,
   type UpdateStatusInput
 } from '../modules/orders/order-service';
+import type { AuthClient } from '../modules/auth/auth-client';
 import { ProductsClient, type ProductSnapshot } from '../modules/products/products-client';
 import type { OrdersGateway } from '../ws/orders-gateway';
 
@@ -32,6 +34,7 @@ interface OrdersDependencies {
   gateway: OrdersGateway;
   authenticate: RequestHandler;
   productsClient: ProductsClient;
+  authClient: AuthClient;
 }
 
 const orderItemSchema = z.object({
@@ -88,6 +91,28 @@ const listOrdersQuerySchema = z.object({
   cursor: numericIdSchema.optional(),
   roleScope: z.enum(['customer', 'merchant', 'courier', 'admin']).optional()
 });
+
+type OrderExpandField = 'customer' | 'merchant' | 'courier';
+
+const orderExpandFields = new Set<OrderExpandField>(['customer', 'merchant', 'courier']);
+
+const parseOrderExpand = (value: unknown): Set<OrderExpandField> => {
+  if (!value) {
+    return new Set<OrderExpandField>();
+  }
+
+  const rawValues = Array.isArray(value) ? value : String(value).split(',');
+  const expanded = new Set<OrderExpandField>();
+
+  for (const raw of rawValues) {
+    const normalized = raw.trim().toLowerCase();
+    if (orderExpandFields.has(normalized as OrderExpandField)) {
+      expanded.add(normalized as OrderExpandField);
+    }
+  }
+
+  return expanded;
+};
 
 type OrderItemRequest = z.infer<typeof orderItemSchema>;
 type CreateOrderBody = z.infer<typeof createOrderSchema>;
@@ -185,6 +210,78 @@ const normalizeCurrency = (currency?: string): string | undefined => {
   if (!currency) return undefined;
   const trimmed = currency.trim();
   return trimmed ? trimmed.toUpperCase() : undefined;
+};
+
+const buildReferenceMap = <T extends { id: number }>(items: T[]): Record<number, T> => {
+  return items.reduce((acc, item) => {
+    acc[item.id] = item;
+    return acc;
+  }, {} as Record<number, T>);
+};
+
+const resolveOrderReferences = async (
+  orders: OrderWithHistory[],
+  expand: Set<OrderExpandField>,
+  authClient: AuthClient
+): Promise<OrderReferenceLookup | undefined> => {
+  if (expand.size === 0) {
+    return undefined;
+  }
+
+  const includeUsers = expand.has('customer');
+  const includeMerchants = expand.has('merchant');
+  const includeCouriers = expand.has('courier');
+
+  const userIds = new Set<number>();
+  const merchantIds = new Set<number>();
+  const courierIds = new Set<number>();
+
+  for (const order of orders) {
+    if (includeUsers) {
+      userIds.add(order.customerId);
+      for (const history of order.statusHistory) {
+        userIds.add(history.changedBy);
+      }
+    }
+
+    if (includeMerchants) {
+      merchantIds.add(order.merchantId);
+    }
+
+    if (includeCouriers && order.courierId) {
+      courierIds.add(order.courierId);
+    }
+  }
+
+  if (
+    (!includeUsers || userIds.size === 0) &&
+    (!includeMerchants || merchantIds.size === 0) &&
+    (!includeCouriers || courierIds.size === 0)
+  ) {
+    return undefined;
+  }
+
+  const lookup = await authClient.lookupReferences({
+    userIds: includeUsers ? Array.from(userIds) : undefined,
+    merchantIds: includeMerchants ? Array.from(merchantIds) : undefined,
+    courierIds: includeCouriers ? Array.from(courierIds) : undefined
+  });
+
+  const references: OrderReferenceLookup = {};
+
+  if (includeUsers) {
+    references.users = buildReferenceMap(lookup.users);
+  }
+
+  if (includeMerchants) {
+    references.merchants = buildReferenceMap(lookup.merchants);
+  }
+
+  if (includeCouriers) {
+    references.couriers = buildReferenceMap(lookup.couriers);
+  }
+
+  return references;
 };
 
 const assertMerchantScopeForOrder = (actor: AuthenticatedUser, merchantId: number): void => {
@@ -564,10 +661,12 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
     wrapAsync(async (req, res) => {
       const actor = requireActor(req);
       const query = listOrdersQuerySchema.parse(req.query);
+      const expand = parseOrderExpand(req.query.expand);
       const filters = resolveListFilters(query, actor);
       const orders = await orderService.listOrders(filters);
+      const references = await resolveOrderReferences(orders, expand, deps.authClient);
       res.status(200).json({
-        data: presentOrders(orders),
+        data: presentOrders(orders, references),
         cursor: orders.length > 0 ? orders[orders.length - 1]?.id : null
       });
     })
@@ -580,6 +679,7 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
     wrapAsync(async (req, res) => {
       const actor = requireActor(req);
       const orderId = requireOrderId(req.params);
+      const expand = parseOrderExpand(req.query.expand);
       const order = await orderService.getOrderById(orderId);
       if (!order) {
         throw new HttpError(404, {
@@ -603,7 +703,8 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
         }
       }
 
-      res.status(200).json(presentOrder(order));
+      const references = await resolveOrderReferences([order], expand, deps.authClient);
+      res.status(200).json(presentOrder(order, references));
     })
   );
 

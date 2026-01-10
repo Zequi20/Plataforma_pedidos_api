@@ -28,6 +28,24 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
           }
         },
         schemas: {
+          EntityReference: {
+            type: 'object',
+            properties: {
+              id: { type: 'integer', format: 'int32' },
+              email: { type: 'string', format: 'email' },
+              name: { type: 'string' },
+              phone: { type: 'string' }
+            },
+            required: ['id']
+          },
+          CourierReference: {
+            type: 'object',
+            properties: {
+              id: { type: 'integer', format: 'int32' },
+              user: { $ref: '#/components/schemas/EntityReference' }
+            },
+            required: ['id']
+          },
           OrderItem: {
             type: 'object',
             properties: {
@@ -48,7 +66,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
                 type: 'string',
                 enum: ['PLACED', 'CONFIRMED', 'ASSIGNED', 'PICKED_UP', 'DELIVERED', 'CANCELED']
               },
-              changedBy: { type: 'integer', format: 'int32' },
+              changedBy: { $ref: '#/components/schemas/EntityReference' },
               changedAt: { type: 'string', format: 'date-time' }
             },
             required: ['id', 'toStatus', 'changedBy', 'changedAt']
@@ -57,9 +75,9 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
             type: 'object',
             properties: {
               id: { type: 'integer', format: 'int32' },
-              customerId: { type: 'integer', format: 'int32' },
-              merchantId: { type: 'integer', format: 'int32' },
-              courierId: { type: 'integer', format: 'int32', nullable: true },
+              customer: { $ref: '#/components/schemas/EntityReference' },
+              merchant: { $ref: '#/components/schemas/EntityReference' },
+              courier: { $ref: '#/components/schemas/CourierReference', nullable: true },
               status: {
                 type: 'string',
                 enum: ['PLACED', 'CONFIRMED', 'ASSIGNED', 'PICKED_UP', 'DELIVERED', 'CANCELED']
@@ -82,8 +100,8 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
             },
             required: [
               'id',
-              'customerId',
-              'merchantId',
+              'customer',
+              'merchant',
               'status',
               'items',
               'total',
@@ -178,6 +196,12 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
                 description: 'Comma-separated statuses'
               },
               {
+                name: 'expand',
+                in: 'query',
+                schema: { type: 'string', example: 'customer,merchant,courier' },
+                description: 'Comma-separated relations to expand (customer,merchant,courier)'
+              },
+              {
                 name: 'roleScope',
                 in: 'query',
                 schema: { type: 'string', enum: ['customer', 'merchant', 'courier', 'admin'] }
@@ -216,6 +240,12 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
                 in: 'path',
                 required: true,
                 schema: { type: 'integer', format: 'int32' }
+              },
+              {
+                name: 'expand',
+                in: 'query',
+                schema: { type: 'string', example: 'customer,merchant,courier' },
+                description: 'Comma-separated relations to expand (customer,merchant,courier)'
               }
             ],
             responses: {

@@ -10,11 +10,12 @@ Colección lista para importar y probar los cuatro microservicios (`auth-svc`, `
      - `Register admin user` → crea un usuario admin con email único y guarda `access_token`, `refresh_token`, `user_id`, `user_email`.
      - `Login with registered user` → refresca tokens si necesitas volver a iniciar sesión.
      - (Opcional) `Assign MERCHANT role to current user` y luego vuelve a hacer `Login` si quieres probar restricciones de comerciante.
-     - (Opcional) `List users` → lista usuarios con paginación (`users_limit`/`users_cursor`) y filtro por `list_user_id`.
+    - (Opcional) `List users` → lista usuarios con paginación (`users_limit`/`users_cursor`) y filtro por `list_user_id`.
+      - Usa `user_expand` para expandir `merchant` y/o `courier` en la respuesta.
      - (Opcional) `Deactivate user (admin)` → desactiva el usuario indicado por `delete_user_id` (por defecto toma `user_id`). Úsalo al final porque invalida tokens.
      - (Opcional) `Reactivate user (admin)` → reactiva el usuario indicado por `reactivate_user_id` (por defecto toma `delete_user_id` o `user_id`).
-     - (Opcional) `Create courier profile` → crea/actualiza perfil de courier y guarda `courier_id` y `courier_user_id`.
-     - (Opcional) `Get courier profile` y `Update courier profile` para verificar.
+    - (Opcional) `Create courier profile` → crea/actualiza perfil de courier y guarda `courier_id` y `courier_user_id`.
+    - (Opcional) `Get courier profile` y `Update courier profile` para verificar (usa `courier_expand=user` si quieres el detalle del usuario).
   - **Products Service**
     - `Create product` → crea un producto y guarda `product_id`, `product_sku`, `product_price`, `product_currency`, `merchant_id`.
     - `Get product by id` y `List products` para verificar.
@@ -25,7 +26,7 @@ Colección lista para importar y probar los cuatro microservicios (`auth-svc`, `
     - `Update status to CONFIRMED` → usa `order_version` actualizado.
     - `Assign courier` → asigna repartidor y actualiza `order_version`.
     - (Opcional) duplica el request de update status y envía `PICKED_UP` y luego `DELIVERED` con el `expectedVersion` correcto.
-    - `List orders (admin scope)` o `Get order by id` para verificar.
+    - `List orders (admin scope)` o `Get order by id` para verificar (usa `order_expand` para expandir `customer`, `merchant`, `courier`).
     - (Opcional) `Delete order`.
    - **Notify Service**
      - `Register device token` → usa `fcm_token` generado automáticamente.
@@ -48,6 +49,9 @@ Colección lista para importar y probar los cuatro microservicios (`auth-svc`, `
 - `order_id`, `order_version`: se guardan desde `Create order`, `Assign courier`, `Update status` y `List orders`.
 - `courier_user_id`: se usa para crear el perfil de courier (por defecto toma `user_id`).
 - `courier_id`: se guarda desde `Create courier profile` o usa un valor por defecto.
+- `user_expand`: relaciones a expandir en responses de usuarios (`merchant,courier` por defecto).
+- `courier_expand`: relaciones a expandir en responses de couriers (`user` por defecto).
+- `order_expand`: relaciones a expandir en responses de orders (`customer,merchant,courier` por defecto; `courier` incluye `courier.user`).
 - `fcm_token`, `idempotency_key`: se generan automáticamente con GUID/UUID.
 
 ## Endpoints cubiertos
@@ -63,3 +67,4 @@ Colección lista para importar y probar los cuatro microservicios (`auth-svc`, `
 - `Idempotency-Key` se genera en cada request de creación de producto y pedido para evitar conflictos.
 - Al desactivar un usuario se revocan sus refresh tokens y no podrá iniciar sesión.
 - Si los servicios no corren en los puertos por defecto, ajusta las variables de colección y vuelve a ejecutar.
+- Las respuestas de usuarios, couriers y orders ahora retornan relaciones anidadas con `id`; usa `expand` para incluir `email/name/phone` cuando aplique.

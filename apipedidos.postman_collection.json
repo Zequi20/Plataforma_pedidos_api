@@ -271,7 +271,7 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{auth_base_url}}/auth/me"
+            "url": "{{auth_base_url}}/auth/me?expand={{user_expand}}"
           }
         },
         {
@@ -302,7 +302,7 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{auth_base_url}}/users?limit={{users_limit}}&cursor={{users_cursor}}&userId={{list_user_id}}"
+            "url": "{{auth_base_url}}/users?limit={{users_limit}}&cursor={{users_cursor}}&userId={{list_user_id}}&expand={{user_expand}}"
           }
         },
         {
@@ -464,7 +464,7 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{auth_base_url}}/couriers/{{courier_id}}"
+            "url": "{{auth_base_url}}/couriers/{{courier_id}}?expand={{courier_expand}}"
           }
         },
         {
@@ -524,7 +524,7 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{auth_base_url}}/couriers?limit=20"
+            "url": "{{auth_base_url}}/couriers?limit=20&expand={{courier_expand}}"
           }
         },
         {
@@ -1079,7 +1079,7 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{orders_base_url}}/orders/{{order_id}}"
+            "url": "{{orders_base_url}}/orders/{{order_id}}?expand={{order_expand}}"
           }
         },
         {
@@ -1113,7 +1113,7 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{orders_base_url}}/orders?roleScope=admin&limit=20"
+            "url": "{{orders_base_url}}/orders?roleScope=admin&limit=20&expand={{order_expand}}"
           }
         },
         {
@@ -1352,6 +1352,18 @@
     {
       "key": "device_platform",
       "value": "web"
+    },
+    {
+      "key": "user_expand",
+      "value": "merchant,courier"
+    },
+    {
+      "key": "courier_expand",
+      "value": "user"
+    },
+    {
+      "key": "order_expand",
+      "value": "customer,merchant,courier"
     }
   ]
 }
