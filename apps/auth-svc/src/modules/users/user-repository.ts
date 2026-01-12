@@ -183,6 +183,28 @@ export class UserRepository {
     });
   }
 
+  updateUser(
+    userId: number,
+    data: { email?: string; phone?: string | null },
+    client?: TransactionClient
+  ): Promise<User> {
+    const db = this.getClient(client);
+    const update: Prisma.UserUpdateInput = {};
+
+    if (data.email !== undefined) {
+      update.email = data.email.toLowerCase();
+    }
+
+    if (data.phone !== undefined) {
+      update.phone = data.phone;
+    }
+
+    return db.user.update({
+      where: { id: userId },
+      data: update
+    });
+  }
+
   updatePassword(userId: number, passwordHash: string, client?: TransactionClient): Promise<User> {
     const db = this.getClient(client);
 

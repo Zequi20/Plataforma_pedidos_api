@@ -306,6 +306,69 @@
           }
         },
         {
+          "name": "Update user (admin)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const target = pm.collectionVariables.get('update_user_id');",
+                  "if (!target) {",
+                  "  const current = pm.collectionVariables.get('user_id');",
+                  "  if (current) pm.collectionVariables.set('update_user_id', current);",
+                  "}",
+                  "const email = pm.collectionVariables.get('update_user_email');",
+                  "if (!email) {",
+                  "  const now = Date.now();",
+                  "  pm.collectionVariables.set('update_user_email', `updated+${now}@example.com`);",
+                  "}",
+                  "const phone = pm.collectionVariables.get('update_user_phone');",
+                  "if (!phone) {",
+                  "  pm.collectionVariables.set('update_user_phone', '+34999999998');",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "try {",
+                  "  const data = pm.response.json();",
+                  "  if (data.id !== undefined) pm.collectionVariables.set('user_id', data.id);",
+                  "  if (data.email) pm.collectionVariables.set('user_email', data.email);",
+                  "} catch (e) {}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{update_user_email}}\",\n  \"phone\": \"{{update_user_phone}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{auth_base_url}}/users/{{update_user_id}}?expand={{user_expand}}"
+          }
+        },
+        {
           "name": "Deactivate user (admin)",
           "event": [
             {
@@ -1275,6 +1338,18 @@
     },
     {
       "key": "users_cursor",
+      "value": ""
+    },
+    {
+      "key": "update_user_id",
+      "value": ""
+    },
+    {
+      "key": "update_user_email",
+      "value": ""
+    },
+    {
+      "key": "update_user_phone",
       "value": ""
     },
     {

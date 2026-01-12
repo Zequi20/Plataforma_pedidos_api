@@ -14,6 +14,13 @@ const listQuerySchema = z.object({
   cursor: z.coerce.number().int().positive().optional()
 });
 
+const updateSchema = z.object({
+  email: z.string().email().optional(),
+  phone: z.string().min(5).max(20).optional().nullable()
+}).refine(data => Object.keys(data).length > 0, {
+  message: 'At least one field must be provided'
+});
+
 
 export class UserController {
   constructor(
@@ -35,6 +42,18 @@ export class UserController {
       data: users.map(user => presentUser(user, expand)),
       cursor: query.userId ? null : (users.length > 0 ? users[users.length - 1].id : null)
     });
+  };
+
+  update = async (req: Request, res: Response): Promise<void> => {
+    const userId = userIdSchema.parse(req.params.userId);
+    const body = updateSchema.parse(req.body);
+    const expand = parseUserExpand(req.query.expand);
+    const updated = await this.userService.updateUser(userId, {
+      email: body.email,
+      phone: body.phone
+    });
+
+    res.status(200).json(presentUser(updated, expand));
   };
 
   remove = async (req: Request, res: Response): Promise<void> => {

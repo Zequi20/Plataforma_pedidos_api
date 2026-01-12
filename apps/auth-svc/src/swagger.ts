@@ -122,6 +122,14 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
           },
           required: ['email', 'password']
         },
+        UpdateUserRequest: {
+          type: 'object',
+          properties: {
+            email: { type: 'string', format: 'email' },
+            phone: { type: 'string', minLength: 5, maxLength: 20, nullable: true }
+          },
+          minProperties: 1
+        },
         LoginRequest: {
           type: 'object',
           properties: {
@@ -562,6 +570,52 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
         }
       },
       '/users/{userId}': {
+        patch: {
+          summary: 'Update a user',
+          tags: ['Users'],
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            {
+              name: 'userId',
+              in: 'path',
+              required: true,
+              schema: { type: 'integer', format: 'int32' }
+            },
+            {
+              name: 'expand',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', example: 'merchant,courier' },
+              description: 'Comma-separated relations to expand (merchant,courier)'
+            }
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/UpdateUserRequest' }
+              }
+            }
+          },
+          responses: {
+            '200': {
+              description: 'User updated',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/User' }
+                }
+              }
+            },
+            default: {
+              description: 'Error response',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Problem' }
+                }
+              }
+            }
+          }
+        },
         delete: {
           summary: 'Deactivate a user',
           tags: ['Users'],

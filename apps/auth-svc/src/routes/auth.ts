@@ -91,6 +91,13 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
     asRequestHandler(userController.list)
   );
 
+  router.patch(
+    '/users/:userId',
+    authenticate,
+    authorize('auth.users:manage'),
+    asRequestHandler(userController.update)
+  );
+
   router.delete(
     '/users/:userId',
     authenticate,

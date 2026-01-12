@@ -19,6 +19,11 @@ export interface CreateUserInput {
   merchantId?: number | null;
 }
 
+export interface UpdateUserInput {
+  email?: string;
+  phone?: string | null;
+}
+
 export interface EntityReference {
   id: number;
   email?: string;
@@ -231,6 +236,56 @@ export class UserService {
       cursor: filter.cursor
     }, client);
     return records.map(record => mapUser(record)!);
+  }
+
+  async updateUser(
+    userId: number,
+    input: UpdateUserInput,
+    client?: TransactionClient
+  ): Promise<UserProfile> {
+    const db = this.getClient(client);
+    const existing = await this.userRepository.findById(userId, db);
+
+    if (!existing) {
+      throw new HttpError(404, {
+        title: 'User not found',
+        detail: 'User does not exist'
+      });
+    }
+
+    if (input.email === undefined && input.phone === undefined) {
+      throw new HttpError(400, {
+        title: 'Invalid request',
+        detail: 'At least one field must be provided'
+      });
+    }
+
+    try {
+      await this.userRepository.updateUser(userId, {
+        email: input.email,
+        phone: input.phone
+      }, db);
+    } catch (error) {
+      if (error instanceof PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new HttpError(409, {
+          title: 'Email already registered',
+          detail: 'An account with this email already exists'
+        });
+      }
+
+      this.logger.error({ error }, 'Failed to update user');
+      throw error;
+    }
+
+    const updated = await this.userRepository.findWithRolesById(userId, db);
+    if (!updated) {
+      throw new HttpError(500, {
+        title: 'User update failed',
+        detail: 'Unable to retrieve updated user'
+      });
+    }
+
+    return mapUser(updated)!;
   }
 
   async deactivateUser(userId: number, client?: TransactionClient): Promise<boolean> {
