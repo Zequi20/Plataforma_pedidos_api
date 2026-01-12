@@ -56,6 +56,7 @@ const presentCourier = (
 
   return {
     id: courier.id,
+    name: courier.name ?? undefined,
     user: courier.user ? presentReference(courier.user, true) : undefined
   };
 };

@@ -29,7 +29,8 @@
           "setIfEmpty('device_platform', 'web');",
           "const defaultCourierUserId = pm.collectionVariables.get('user_id') || '1';",
           "setIfEmpty('courier_user_id', defaultCourierUserId);",
-          "setIfEmpty('courier_id', '42');"
+          "setIfEmpty('courier_id', '42');",
+          "setIfEmpty('courier_name', 'Courier Demo');"
         ]
       }
     }
@@ -507,7 +508,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"userId\": {{courier_user_id}},\n  \"metadata\": {\n    \"vehicle\": \"motorbike\",\n    \"licensePlate\": \"ABC-123\"\n  }\n}",
+              "raw": "{\n  \"userId\": {{courier_user_id}},\n  \"name\": \"{{courier_name}}\",\n  \"metadata\": {\n    \"vehicle\": \"motorbike\",\n    \"licensePlate\": \"ABC-123\"\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -546,7 +547,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"metadata\": {\n    \"vehicle\": \"van\",\n    \"licensePlate\": \"XYZ-987\"\n  }\n}",
+              "raw": "{\n  \"name\": \"{{courier_name}}\",\n  \"metadata\": {\n    \"vehicle\": \"van\",\n    \"licensePlate\": \"XYZ-987\"\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1399,6 +1400,10 @@
     {
       "key": "courier_user_id",
       "value": ""
+    },
+    {
+      "key": "courier_name",
+      "value": "Courier Demo"
     },
     {
       "key": "courier_id",

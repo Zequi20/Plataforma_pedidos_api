@@ -16,8 +16,8 @@ Colección lista para importar y probar los cuatro microservicios (`auth-svc`, `
       - Usa `update_user_email` y `update_user_phone` (para limpiar teléfono envía `null` en el body).
     - (Opcional) `Deactivate user (admin)` → desactiva el usuario indicado por `delete_user_id` (por defecto toma `user_id`). Úsalo al final porque invalida tokens.
     - (Opcional) `Reactivate user (admin)` → reactiva el usuario indicado por `reactivate_user_id` (por defecto toma `delete_user_id` o `user_id`).
-    - (Opcional) `Create courier profile` → crea/actualiza perfil de courier y guarda `courier_id` y `courier_user_id`.
-    - (Opcional) `Get courier profile` y `Update courier profile` para verificar (usa `courier_expand=user` si quieres el detalle del usuario).
+    - (Opcional) `Create courier profile` → crea/actualiza perfil de courier y guarda `courier_id` y `courier_user_id` (usa `courier_name` si quieres definir el nombre).
+    - (Opcional) `Get courier profile` y `Update courier profile` para verificar (usa `courier_name` para actualizar el nombre y `courier_expand=user` si quieres el detalle del usuario).
   - **Products Service**
     - `Create product` → crea un producto y guarda `product_id`, `product_sku`, `product_price`, `product_currency`, `merchant_id`.
     - `Get product by id` y `List products` para verificar.
@@ -53,6 +53,7 @@ Colección lista para importar y probar los cuatro microservicios (`auth-svc`, `
 - `order_id`, `order_version`: se guardan desde `Create order`, `Assign courier`, `Update status` y `List orders`.
 - `courier_user_id`: se usa para crear el perfil de courier (por defecto toma `user_id`).
 - `courier_id`: se guarda desde `Create courier profile` o usa un valor por defecto.
+- `courier_name`: nombre del courier para `Create courier profile` y `Update courier profile`.
 - `user_expand`: relaciones a expandir en responses de usuarios (`merchant,courier` por defecto).
 - `courier_expand`: relaciones a expandir en responses de couriers (`user` por defecto).
 - `order_expand`: relaciones a expandir en responses de orders (`customer,merchant,courier` por defecto; `courier` incluye `courier.user`).

@@ -11,6 +11,7 @@ import { CourierRepository, type CourierWithUser } from './courier-repository';
 
 export interface CourierProfile {
   id: number;
+  name: string | null;
   user: EntityReference;
   isActive: boolean;
   metadata: Prisma.JsonValue | null;
@@ -20,11 +21,13 @@ export interface CourierProfile {
 
 export interface CreateCourierInput {
   userId: number;
+  name?: string | null;
   metadata?: Prisma.InputJsonValue | null;
 }
 
 export interface UpdateCourierInput {
-  metadata: Prisma.InputJsonValue | null;
+  name?: string | null;
+  metadata?: Prisma.InputJsonValue | null;
 }
 
 export interface ListCouriersFilters {
@@ -46,6 +49,7 @@ export class CourierService {
   private mapCourier(record: CourierWithUser): CourierProfile {
     return {
       id: record.id,
+      name: record.name ?? null,
       user: {
         id: record.userId,
         email: record.user.email,
@@ -87,13 +91,17 @@ export class CourierService {
         courierRecord = await this.courierRepository.createForUser(
           input.userId,
           input.metadata ?? null,
+          input.name ?? null,
           tx
         );
         created = true;
-      } else if (input.metadata !== undefined) {
-        courierRecord = await this.courierRepository.updateMetadata(
+      } else if (input.metadata !== undefined || input.name !== undefined) {
+        courierRecord = await this.courierRepository.updateProfile(
           courierRecord.id,
-          input.metadata,
+          {
+            metadata: input.metadata,
+            name: input.name
+          },
           tx
         );
       }
@@ -158,7 +166,17 @@ export class CourierService {
       });
     }
 
-    const updated = await this.courierRepository.updateMetadata(id, input.metadata);
+    if (input.metadata === undefined && input.name === undefined) {
+      throw new HttpError(400, {
+        title: 'Invalid request',
+        detail: 'At least one field must be provided'
+      });
+    }
+
+    const updated = await this.courierRepository.updateProfile(id, {
+      metadata: input.metadata,
+      name: input.name
+    });
     return this.mapCourier(updated);
   }
 

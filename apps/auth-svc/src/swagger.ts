@@ -74,6 +74,7 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
           type: 'object',
           properties: {
             id: { type: 'integer', format: 'int32' },
+            name: { type: 'string' },
             user: { $ref: '#/components/schemas/EntityReference' }
           },
           required: ['id']
@@ -175,6 +176,7 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
           type: 'object',
           properties: {
             id: { type: 'integer', format: 'int32' },
+            name: { type: 'string', nullable: true },
             user: { $ref: '#/components/schemas/EntityReference' },
             isActive: { type: 'boolean' },
             metadata: { type: 'object', additionalProperties: true, nullable: true },
@@ -187,6 +189,7 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
           type: 'object',
           properties: {
             userId: { type: 'integer', format: 'int32' },
+            name: { type: 'string', nullable: true, minLength: 1, maxLength: 255 },
             metadata: { type: 'object', additionalProperties: true, nullable: true }
           },
           required: ['userId']
@@ -194,9 +197,10 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
         CourierUpdateRequest: {
           type: 'object',
           properties: {
+            name: { type: 'string', nullable: true, minLength: 1, maxLength: 255 },
             metadata: { type: 'object', additionalProperties: true, nullable: true }
           },
-          required: ['metadata']
+          minProperties: 1
         },
         CourierListResponse: {
           type: 'object',

@@ -9,6 +9,7 @@ export interface EntityReference {
 
 export interface CourierReference {
   id: number;
+  name?: string;
   user?: EntityReference;
 }
 
@@ -57,6 +58,7 @@ export class LookupService {
             where: { id: { in: courierIds } },
             select: {
               id: true,
+              name: true,
               userId: true,
               user: {
                 select: { email: true, phone: true }
@@ -79,6 +81,7 @@ export class LookupService {
       })),
       couriers: couriers.map(courier => ({
         id: courier.id,
+        name: courier.name ?? undefined,
         user: {
           id: courier.userId,
           email: courier.user.email,

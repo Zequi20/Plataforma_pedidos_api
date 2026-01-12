@@ -42,6 +42,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
             type: 'object',
             properties: {
               id: { type: 'integer', format: 'int32' },
+              name: { type: 'string' },
               user: { $ref: '#/components/schemas/EntityReference' }
             },
             required: ['id']

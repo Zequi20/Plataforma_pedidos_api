@@ -11,6 +11,7 @@ export interface EntityReference {
 
 export interface CourierReference {
   id: number;
+  name?: string;
   user?: EntityReference;
 }
 

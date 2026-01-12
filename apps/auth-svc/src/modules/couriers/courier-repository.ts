@@ -45,12 +45,14 @@ export class CourierRepository {
   createForUser(
     userId: number,
     metadata: Prisma.InputJsonValue | null,
+    name: string | null,
     client?: TransactionClient
   ): Promise<CourierWithUser> {
     return this.db(client).courier.create({
       data: {
         userId,
-        metadata
+        metadata,
+        name
       },
       include: {
         user: {
@@ -60,14 +62,24 @@ export class CourierRepository {
     });
   }
 
-  updateMetadata(
+  updateProfile(
     id: number,
-    metadata: Prisma.InputJsonValue | null,
+    data: { metadata?: Prisma.InputJsonValue | null; name?: string | null },
     client?: TransactionClient
   ): Promise<CourierWithUser> {
+    const update: Prisma.CourierUpdateInput = {};
+
+    if (data.metadata !== undefined) {
+      update.metadata = data.metadata;
+    }
+
+    if (data.name !== undefined) {
+      update.name = data.name;
+    }
+
     return this.db(client).courier.update({
       where: { id },
-      data: { metadata },
+      data: update,
       include: {
         user: {
           select: { email: true, isActive: true, phone: true }

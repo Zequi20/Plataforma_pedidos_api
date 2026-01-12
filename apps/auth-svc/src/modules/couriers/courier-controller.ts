@@ -12,11 +12,15 @@ const metadataSchema = z.record(z.unknown()).nullable();
 
 const createSchema = z.object({
   userId: z.coerce.number().int().positive(),
+  name: z.string().min(1).max(255).optional().nullable(),
   metadata: metadataSchema.optional()
 });
 
 const updateSchema = z.object({
-  metadata: metadataSchema
+  name: z.string().min(1).max(255).optional().nullable(),
+  metadata: metadataSchema.optional()
+}).refine(data => Object.keys(data).length > 0, {
+  message: 'At least one field must be provided'
 });
 
 const listQuerySchema = z.object({
@@ -59,6 +63,7 @@ export class CourierController {
     const actorId = req.user?.id;
     const result = await this.courierService.createCourier({
       userId: body.userId,
+      name: body.name,
       metadata: body.metadata as Prisma.InputJsonValue | null | undefined
     }, actorId);
 
@@ -69,7 +74,8 @@ export class CourierController {
     const courierId = courierIdSchema.parse(req.params.courierId);
     const body = updateSchema.parse(req.body);
     const courier = await this.courierService.updateCourier(courierId, {
-      metadata: body.metadata as Prisma.InputJsonValue | null
+      name: body.name,
+      metadata: body.metadata as Prisma.InputJsonValue | null | undefined
     });
 
     res.status(200).json(presentCourier(courier, new Set<CourierExpandField>()));

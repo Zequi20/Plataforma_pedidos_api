@@ -33,6 +33,7 @@ export interface EntityReference {
 
 export interface CourierReference {
   id: number;
+  name?: string;
   user?: EntityReference;
 }
 
@@ -81,6 +82,7 @@ const mapUser = (record: UserWithRoles | null): UserProfile | null => {
   const courier = courierProfile
     ? {
         id: courierProfile.id,
+        name: courierProfile.name ?? undefined,
         user: {
           id: record.id,
           email: record.email,
