@@ -24,7 +24,7 @@
           "",
           "setIfEmpty('auth_password', 'Password123!');",
           "setIfEmpty('merchant_id', '1');",
-          "setIfEmpty('product_currency', 'USD');",
+          "setIfEmpty('product_currency', 'PYG');",
           "setIfEmpty('product_price', '12.50');",
           "setIfEmpty('device_platform', 'web');",
           "const defaultCourierUserId = pm.collectionVariables.get('user_id') || '1';",
@@ -710,7 +710,7 @@
                   "pm.collectionVariables.set('product_name', `Product ${now}`);",
                   "const price = (10 + Math.random() * 10).toFixed(2);",
                   "pm.collectionVariables.set('product_price', price);",
-                  "pm.collectionVariables.set('product_currency', 'USD');",
+                  "pm.collectionVariables.set('product_currency', 'PYG');",
                   "pm.collectionVariables.set('idempotency_key', pm.variables.replaceIn('{{$guid}}'));"
                 ]
               }
@@ -1387,7 +1387,7 @@
     },
     {
       "key": "product_currency",
-      "value": "USD"
+      "value": "PYG"
     },
     {
       "key": "order_id",

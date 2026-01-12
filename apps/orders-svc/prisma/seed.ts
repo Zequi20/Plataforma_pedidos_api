@@ -18,7 +18,7 @@ const seed = async (): Promise<void> => {
         }
       ],
       total: new Prisma.Decimal(39.9),
-      currency: 'USD',
+      currency: 'PYG',
       address: '123 Main St, Springfield',
       notes: 'Seeded order',
       statusHistory: {

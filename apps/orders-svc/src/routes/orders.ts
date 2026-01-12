@@ -401,7 +401,7 @@ const buildValidatedOrderItems = async (
     });
   }
 
-  const resolvedCurrency = productCurrencies[0] ?? normalizedCurrency ?? 'USD';
+  const resolvedCurrency = productCurrencies[0] ?? normalizedCurrency ?? 'PYG';
 
   if (normalizedCurrency && normalizedCurrency !== resolvedCurrency) {
     throw new HttpError(409, {

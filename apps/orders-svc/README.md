@@ -63,7 +63,7 @@ curl -X POST http://localhost:3002/api/v1/orders \
   -d '{
     "merchantId": 101,
     "address": "742 Evergreen Terrace",
-    "currency": "USD",
+    "currency": "PYG",
     "items": [
       { "productId": 1001, "quantity": 2 }
     ],

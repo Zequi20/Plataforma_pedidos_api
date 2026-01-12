@@ -64,7 +64,7 @@ const catalogProducts = new Map<number, unknown>([
       sku: 'SKU-TEST-1001',
       name: 'Test Item',
       price: 19.95,
-      currency: 'USD',
+      currency: 'PYG',
       available: true
     }
   ]

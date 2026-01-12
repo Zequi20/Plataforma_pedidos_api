@@ -144,7 +144,7 @@ export class OrderService {
           status: OrderStatus.PLACED,
           items: serializedItems,
           total,
-          currency: input.currency ?? 'USD',
+          currency: input.currency ?? 'PYG',
           address: input.address,
           notes: input.notes ?? null,
           statusHistory: {

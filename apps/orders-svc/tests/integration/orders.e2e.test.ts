@@ -23,7 +23,7 @@ afterAll(async () => {
 const createOrderPayload = () => ({
   merchantId: 101,
   address: '742 Evergreen Terrace, Springfield',
-  currency: 'USD',
+  currency: 'PYG',
   items: [
     {
       productId: 1001,

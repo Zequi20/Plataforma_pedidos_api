@@ -31,7 +31,7 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => ({
           name: { type: 'string' },
           description: { type: 'string', nullable: true },
           price: { type: 'number', format: 'float' },
-          currency: { type: 'string', example: 'USD' },
+          currency: { type: 'string', example: 'PYG' },
           available: { type: 'boolean' },
           metadata: { type: 'object', additionalProperties: true, nullable: true },
           createdAt: { type: 'string', format: 'date-time' },
@@ -54,7 +54,7 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => ({
           name: { type: 'string' },
           description: { type: 'string' },
           price: { type: 'number', format: 'float' },
-          currency: { type: 'string', example: 'USD' },
+          currency: { type: 'string', example: 'PYG' },
           available: { type: 'boolean' },
           metadata: { type: 'object', additionalProperties: true }
         }
@@ -67,7 +67,7 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => ({
           name: { type: 'string' },
           description: { type: 'string' },
           price: { type: 'number', format: 'float' },
-          currency: { type: 'string', example: 'USD' },
+          currency: { type: 'string', example: 'PYG' },
           available: { type: 'boolean' },
           metadata: { type: 'object', additionalProperties: true }
         }

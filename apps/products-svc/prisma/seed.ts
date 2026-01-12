@@ -10,7 +10,7 @@ const seedProducts = [
     name: 'Demo Burger',
     description: 'Hamburguesa clásica con queso',
     price: new Prisma.Decimal(7.5),
-    currency: 'USD',
+    currency: 'PYG',
     available: true,
     metadata: { category: 'food' }
   },
@@ -21,7 +21,7 @@ const seedProducts = [
     name: 'Papas fritas',
     description: 'Porción mediana',
     price: new Prisma.Decimal(3.5),
-    currency: 'USD',
+    currency: 'PYG',
     available: true,
     metadata: { category: 'food' }
   }

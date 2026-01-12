@@ -155,7 +155,7 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
        -H "Authorization: Bearer <merchant-or-admin-token>" \
        -H "Content-Type: application/json" \
        -H "Idempotency-Key: PROD-001" \
-       -d '{ "merchantId": 101, "sku": "SKU-01", "name": "Burger", "price": 7.50, "currency": "USD", "available": true }'
+       -d '{ "merchantId": 101, "sku": "SKU-01", "name": "Burger", "price": 7.50, "currency": "PYG", "available": true }'
      ```
    - Listar productos:
      ```bash
@@ -181,7 +181,7 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
        -H 'Authorization: Bearer <customer-token>' \
        -H 'Content-Type: application/json' \
        -H 'Idempotency-Key: ORD-001' \
-       -d '{ "merchantId": 101, "address": "742 Evergreen Terrace", "currency": "USD", "items": [{ "productId": 1001, "quantity": 2 }] }'
+       -d '{ "merchantId": 101, "address": "742 Evergreen Terrace", "currency": "PYG", "items": [{ "productId": 1001, "quantity": 2 }] }'
      ```
    - Cambiar estado con control de versión:
      ```bash
