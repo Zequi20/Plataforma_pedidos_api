@@ -98,9 +98,11 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             permissions: {
               type: 'array',
               items: { type: 'string' }
-            }
+            },
+            createdAt: { type: 'string', format: 'date-time' },
+            updatedAt: { type: 'string', format: 'date-time' }
           },
-          required: ['id', 'email', 'isActive', 'roles', 'permissions']
+          required: ['id', 'email', 'isActive', 'roles', 'permissions', 'createdAt', 'updatedAt']
         },
         TokenPair: {
           type: 'object',

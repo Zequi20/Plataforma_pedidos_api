@@ -67,6 +67,8 @@ export type UserResponse = Pick<
 > & {
   merchant?: EntityReference;
   courier?: CourierReference;
+  createdAt: string;
+  updatedAt: string;
 };
 
 export const presentUser = (profile: UserProfile, expand: Set<UserExpandField>): UserResponse => ({
@@ -77,5 +79,7 @@ export const presentUser = (profile: UserProfile, expand: Set<UserExpandField>):
   merchant: presentReference(profile.merchant, expand.has('merchant')),
   courier: presentCourier(profile.courier, expand.has('courier')),
   roles: profile.roles,
-  permissions: profile.permissions
+  permissions: profile.permissions,
+  createdAt: profile.createdAt.toISOString(),
+  updatedAt: profile.updatedAt.toISOString()
 });
