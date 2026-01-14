@@ -24,6 +24,8 @@
           "",
           "setIfEmpty('auth_password', 'Password123!');",
           "setIfEmpty('merchant_id', '1');",
+          "setIfEmpty('merchant_name', 'Merchant Demo');",
+          "setIfEmpty('merchant_contact_email', 'merchant@example.com');",
           "setIfEmpty('product_currency', 'PYG');",
           "setIfEmpty('product_price', '12.50');",
           "setIfEmpty('device_platform', 'web');",
@@ -475,6 +477,180 @@
               }
             },
             "url": "{{auth_base_url}}/roles/assign"
+          }
+        },
+        {
+          "name": "Create merchant",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const now = Date.now();",
+                  "pm.collectionVariables.set('merchant_name', `Merchant ${now}`);",
+                  "pm.collectionVariables.set('merchant_contact_email', `merchant+${now}@example.com`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "try {",
+                  "  const data = pm.response.json();",
+                  "  if (data.id !== undefined) pm.collectionVariables.set('merchant_id', data.id);",
+                  "  if (data.name) pm.collectionVariables.set('merchant_name', data.name);",
+                  "  if (data.contactEmail) pm.collectionVariables.set('merchant_contact_email', data.contactEmail);",
+                  "} catch (e) {}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{merchant_name}}\",\n  \"contactEmail\": \"{{merchant_contact_email}}\",\n  \"metadata\": {\n    \"category\": \"restaurant\",\n    \"city\": \"Asuncion\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{auth_base_url}}/merchants"
+          }
+        },
+        {
+          "name": "Get merchant",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{auth_base_url}}/merchants/{{merchant_id}}"
+          }
+        },
+        {
+          "name": "Update merchant",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const currentName = pm.collectionVariables.get('merchant_name');",
+                  "if (!currentName) {",
+                  "  const now = Date.now();",
+                  "  pm.collectionVariables.set('merchant_name', `Merchant Updated ${now}`);",
+                  "}",
+                  "const currentEmail = pm.collectionVariables.get('merchant_contact_email');",
+                  "if (!currentEmail) {",
+                  "  const now = Date.now();",
+                  "  pm.collectionVariables.set('merchant_contact_email', `merchant.updated+${now}@example.com`);",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "try {",
+                  "  const data = pm.response.json();",
+                  "  if (data.id !== undefined) pm.collectionVariables.set('merchant_id', data.id);",
+                  "  if (data.name) pm.collectionVariables.set('merchant_name', data.name);",
+                  "  if (data.contactEmail) pm.collectionVariables.set('merchant_contact_email', data.contactEmail);",
+                  "} catch (e) {}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{merchant_name}}\",\n  \"contactEmail\": \"{{merchant_contact_email}}\",\n  \"metadata\": {\n    \"category\": \"restaurant\",\n    \"city\": \"Asuncion\",\n    \"status\": \"active\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{auth_base_url}}/merchants/{{merchant_id}}"
+          }
+        },
+        {
+          "name": "List merchants",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "try {",
+                  "  const data = pm.response.json();",
+                  "  if (data && Array.isArray(data.data) && data.data.length > 0) {",
+                  "    const current = pm.collectionVariables.get('merchant_id');",
+                  "    if (!current) {",
+                  "      const merchant = data.data[0];",
+                  "      if (merchant.id !== undefined) pm.collectionVariables.set('merchant_id', merchant.id);",
+                  "      if (merchant.name) pm.collectionVariables.set('merchant_name', merchant.name);",
+                  "      if (merchant.contactEmail) pm.collectionVariables.set('merchant_contact_email', merchant.contactEmail);",
+                  "    }",
+                  "  }",
+                  "} catch (e) {}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{auth_base_url}}/merchants?limit=20"
+          }
+        },
+        {
+          "name": "Delete merchant",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{auth_base_url}}/merchants/{{merchant_id}}"
           }
         },
         {
@@ -1368,6 +1544,14 @@
     {
       "key": "merchant_id",
       "value": "1"
+    },
+    {
+      "key": "merchant_name",
+      "value": "Merchant Demo"
+    },
+    {
+      "key": "merchant_contact_email",
+      "value": "merchant@example.com"
     },
     {
       "key": "product_id",

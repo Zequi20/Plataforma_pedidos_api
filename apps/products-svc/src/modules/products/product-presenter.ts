@@ -1,8 +1,20 @@
 import type { Product } from '#prisma/client';
 
+export interface MerchantReference {
+  id: number;
+  name?: string;
+  contactEmail?: string | null;
+  metadata?: Record<string, unknown> | null;
+}
+
+export interface ProductReferenceLookup {
+  merchants?: Record<number, MerchantReference>;
+}
+
 export interface ProductResponse {
   id: number;
   merchantId: string;
+  merchant?: MerchantReference;
   sku: string;
   name: string;
   description?: string | null;
@@ -14,8 +26,15 @@ export interface ProductResponse {
   updatedAt: string;
 }
 
-export const presentProduct = (product: Product): ProductResponse => {
-  return {
+const resolveMerchantReference = (
+  merchantId: number,
+  map?: Record<number, MerchantReference>
+): MerchantReference => {
+  return map?.[merchantId] ?? { id: merchantId };
+};
+
+export const presentProduct = (product: Product, refs?: ProductReferenceLookup): ProductResponse => {
+  const response: ProductResponse = {
     id: product.id,
     merchantId: product.merchantId.toString(),
     sku: product.sku,
@@ -28,8 +47,14 @@ export const presentProduct = (product: Product): ProductResponse => {
     createdAt: product.createdAt.toISOString(),
     updatedAt: product.updatedAt.toISOString()
   };
+
+  if (refs) {
+    response.merchant = resolveMerchantReference(product.merchantId, refs.merchants);
+  }
+
+  return response;
 };
 
-export const presentProducts = (products: Product[]): ProductResponse[] => {
-  return products.map(presentProduct);
+export const presentProducts = (products: Product[], refs?: ProductReferenceLookup): ProductResponse[] => {
+  return products.map(product => presentProduct(product, refs));
 };

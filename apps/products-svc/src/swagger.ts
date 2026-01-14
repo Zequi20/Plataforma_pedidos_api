@@ -22,11 +22,22 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => ({
       }
     },
     schemas: {
+      MerchantSummary: {
+        type: 'object',
+        properties: {
+          id: { type: 'integer', format: 'int64' },
+          name: { type: 'string' },
+          contactEmail: { type: 'string', format: 'email', nullable: true },
+          metadata: { type: 'object', additionalProperties: true, nullable: true }
+        },
+        required: ['id', 'name']
+      },
       Product: {
         type: 'object',
         properties: {
           id: { type: 'integer', format: 'int64' },
           merchantId: { type: 'string', pattern: '^\\d+$' },
+          merchant: { $ref: '#/components/schemas/MerchantSummary' },
           sku: { type: 'string' },
           name: { type: 'string' },
           description: { type: 'string', nullable: true },
@@ -83,7 +94,13 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => ({
           { in: 'query', name: 'available', schema: { type: 'boolean' } },
           { in: 'query', name: 'q', schema: { type: 'string' } },
           { in: 'query', name: 'limit', schema: { type: 'integer', maximum: 100 } },
-          { in: 'query', name: 'cursor', schema: { type: 'integer', format: 'int64' } }
+          { in: 'query', name: 'cursor', schema: { type: 'integer', format: 'int64' } },
+          {
+            in: 'query',
+            name: 'expand',
+            schema: { type: 'string' },
+            description: 'Comma-separated relations to expand (merchant)'
+          }
         ],
         responses: {
           200: {

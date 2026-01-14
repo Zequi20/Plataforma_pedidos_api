@@ -16,6 +16,8 @@ import { RoleController } from '../modules/roles/role-controller';
 import { RoleService } from '../modules/roles/role-service';
 import { UserService } from '../modules/users/user-service';
 import { UserController } from '../modules/users/user-controller';
+import { MerchantController } from '../modules/merchants/merchant-controller';
+import { MerchantService } from '../modules/merchants/merchant-service';
 import { CourierController } from '../modules/couriers/courier-controller';
 import { CourierService } from '../modules/couriers/courier-service';
 import { LookupController } from '../modules/internal/lookup-controller';
@@ -57,6 +59,8 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
   const userController = new UserController(deps.prisma, userService, tokenService);
   const roleService = new RoleService(deps.prisma, deps.logger);
   const roleController = new RoleController(roleService);
+  const merchantService = new MerchantService(deps.prisma, deps.logger);
+  const merchantController = new MerchantController(merchantService);
   const courierService = new CourierService(deps.prisma, deps.logger);
   const courierController = new CourierController(courierService);
   const lookupService = new LookupService(deps.prisma);
@@ -131,6 +135,41 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
     authenticate,
     authorize('auth.users:manage'),
     asRequestHandler(roleController.remove)
+  );
+
+  router.post(
+    '/merchants',
+    authenticate,
+    authorize('auth.users:manage'),
+    asRequestHandler(merchantController.create)
+  );
+
+  router.get(
+    '/merchants',
+    authenticate,
+    authorize('auth.users:read'),
+    asRequestHandler(merchantController.list)
+  );
+
+  router.get(
+    '/merchants/:merchantId',
+    authenticate,
+    authorize('auth.users:read'),
+    asRequestHandler(merchantController.get)
+  );
+
+  router.patch(
+    '/merchants/:merchantId',
+    authenticate,
+    authorize('auth.users:manage'),
+    asRequestHandler(merchantController.update)
+  );
+
+  router.delete(
+    '/merchants/:merchantId',
+    authenticate,
+    authorize('auth.users:manage'),
+    asRequestHandler(merchantController.remove)
   );
 
   router.post(

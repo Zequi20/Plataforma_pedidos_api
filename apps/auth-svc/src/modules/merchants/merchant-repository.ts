@@ -24,6 +24,52 @@ export class MerchantRepository {
     });
   }
 
+  updateById(
+    id: number,
+    data: { name?: string; contactEmail?: string | null; metadata?: Prisma.InputJsonValue | null },
+    client?: TransactionClient
+  ): Promise<Merchant> {
+    const update: Prisma.MerchantUpdateInput = {};
+
+    if (data.name !== undefined) {
+      update.name = data.name;
+    }
+
+    if (data.contactEmail !== undefined) {
+      update.contactEmail = data.contactEmail;
+    }
+
+    if (data.metadata !== undefined) {
+      update.metadata = data.metadata;
+    }
+
+    return this.db(client).merchant.update({
+      where: { id },
+      data: update
+    });
+  }
+
+  list(
+    options: { take: number; cursor?: number },
+    client?: TransactionClient
+  ): Promise<Merchant[]> {
+    const cursor = options.cursor ? { id: options.cursor } : undefined;
+    return this.db(client).merchant.findMany({
+      take: options.take,
+      orderBy: { createdAt: 'desc' },
+      ...(cursor
+        ? {
+            skip: 1,
+            cursor
+          }
+        : {})
+    });
+  }
+
+  deleteById(id: number, client?: TransactionClient): Promise<Merchant> {
+    return this.db(client).merchant.delete({ where: { id } });
+  }
+
   upsertMember(
     merchantId: number,
     userId: number,

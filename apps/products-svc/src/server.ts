@@ -51,7 +51,7 @@ export const createApp = ({ logger, prisma, redis }: AppDependencies): Express =
 
   const document = buildOpenApiSpecification();
   registerHealthRoutes(app, { logger, prisma, metrics });
-  registerProductRoutes(app, { logger, prisma, redis, authenticate });
+  registerProductRoutes(app, { logger, prisma, redis, authenticate, authClient });
 
   app.use(
     '/docs',

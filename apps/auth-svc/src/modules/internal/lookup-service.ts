@@ -1,10 +1,18 @@
-import type { PrismaClient } from '#prisma/client';
+import type { Prisma, PrismaClient } from '#prisma/client';
 
 export interface EntityReference {
   id: number;
   email?: string;
   name?: string;
   phone?: string;
+}
+
+export interface MerchantReference {
+  id: number;
+  name: string;
+  contactEmail: string | null;
+  metadata: Prisma.JsonValue | null;
+  email?: string;
 }
 
 export interface CourierReference {
@@ -21,7 +29,7 @@ export interface LookupInput {
 
 export interface LookupResult {
   users: EntityReference[];
-  merchants: EntityReference[];
+  merchants: MerchantReference[];
   couriers: CourierReference[];
 }
 
@@ -50,7 +58,7 @@ export class LookupService {
       merchantIds.length > 0
         ? this.prisma.merchant.findMany({
             where: { id: { in: merchantIds } },
-            select: { id: true, name: true, contactEmail: true }
+            select: { id: true, name: true, contactEmail: true, metadata: true }
           })
         : Promise.resolve([]),
       courierIds.length > 0
@@ -77,6 +85,8 @@ export class LookupService {
       merchants: merchants.map(merchant => ({
         id: merchant.id,
         name: merchant.name,
+        contactEmail: merchant.contactEmail ?? null,
+        metadata: merchant.metadata ?? null,
         email: merchant.contactEmail ?? undefined
       })),
       couriers: couriers.map(courier => ({

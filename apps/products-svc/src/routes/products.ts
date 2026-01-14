@@ -1,6 +1,6 @@
 import type { Express, Request, RequestHandler } from 'express';
 import { Router } from 'express';
-import type { PrismaClient } from '#prisma/client';
+import type { PrismaClient, Product } from '#prisma/client';
 import type { Redis } from 'ioredis';
 import type { Logger, AuthenticatedUser } from '@apipedidos/shared';
 import { HttpError } from '@apipedidos/shared';
@@ -9,19 +9,21 @@ import { z } from 'zod';
 import { env } from '../env';
 import { ensurePermission } from '../middleware/ensure-permission';
 import { createRateLimiter } from '../middleware/rate-limit';
+import type { AuthClient } from '../modules/auth/auth-client';
 import {
   ProductService,
   type CreateProductInput,
   type ListProductsFilters,
   type UpdateProductInput
 } from '../modules/products/product-service';
-import { presentProduct, presentProducts } from '../modules/products/product-presenter';
+import { presentProduct, presentProducts, type ProductReferenceLookup } from '../modules/products/product-presenter';
 
 interface ProductsDependencies {
   logger: Logger;
   prisma: PrismaClient;
   redis: Redis;
   authenticate: RequestHandler;
+  authClient: AuthClient;
 }
 
 const numericIdSchema = z.union([z.coerce.number().int().positive(), z.string().regex(/^\d+$/)]).transform(value =>
@@ -65,8 +67,31 @@ const listProductsQuerySchema = z.object({
     }),
   q: z.string().optional(),
   limit: z.coerce.number().int().positive().max(100).optional(),
-  cursor: z.coerce.number().int().positive().optional()
+  cursor: z.coerce.number().int().positive().optional(),
+  expand: z.union([z.string(), z.array(z.string())]).optional()
 });
+
+type ProductExpandField = 'merchant';
+
+const productExpandFields = new Set<ProductExpandField>(['merchant']);
+
+const parseProductExpand = (value: unknown): Set<ProductExpandField> => {
+  if (!value) {
+    return new Set<ProductExpandField>();
+  }
+
+  const rawValues = Array.isArray(value) ? value : String(value).split(',');
+  const expanded = new Set<ProductExpandField>();
+
+  for (const raw of rawValues) {
+    const normalized = raw.trim().toLowerCase();
+    if (productExpandFields.has(normalized as ProductExpandField)) {
+      expanded.add(normalized as ProductExpandField);
+    }
+  }
+
+  return expanded;
+};
 
 type AsyncRequestHandler = (
   ...args: Parameters<RequestHandler>
@@ -114,6 +139,13 @@ const requireProductId = (params: { productId?: string }): number => {
   });
 };
 
+const buildReferenceMap = <T extends { id: number }>(items: T[]): Record<number, T> => {
+  return items.reduce((acc, item) => {
+    acc[item.id] = item;
+    return acc;
+  }, {} as Record<number, T>);
+};
+
 const toCreateProductInput = (body: z.infer<typeof createProductSchema>): CreateProductInput => ({
   merchantId: body.merchantId,
   sku: body.sku,
@@ -147,6 +179,24 @@ const toListFilters = (query: z.infer<typeof listProductsQuerySchema>): ListProd
   limit: query.limit,
   cursor: query.cursor
 });
+
+const resolveProductReferences = async (
+  products: Product[],
+  expand: Set<ProductExpandField>,
+  authClient: AuthClient
+): Promise<ProductReferenceLookup | undefined> => {
+  if (!expand.has('merchant')) {
+    return undefined;
+  }
+
+  const merchantIds = Array.from(new Set(products.map(product => product.merchantId)));
+  if (merchantIds.length === 0) {
+    return { merchants: {} };
+  }
+
+  const merchants = await authClient.lookupMerchants(merchantIds);
+  return { merchants: buildReferenceMap(merchants) };
+};
 
 export const registerProductRoutes = (app: Express, deps: ProductsDependencies): void => {
   const router = Router();
@@ -197,6 +247,7 @@ export const registerProductRoutes = (app: Express, deps: ProductsDependencies):
     wrapAsync(async (req, res) => {
       const actor = requireActor(req);
       const query = listProductsQuerySchema.parse(req.query);
+      const expand = parseProductExpand(query.expand);
 
       if (actor.role !== 'ADMIN' && actor.merchantId && !query.merchantId) {
         query.merchantId = actor.merchantId;
@@ -204,9 +255,10 @@ export const registerProductRoutes = (app: Express, deps: ProductsDependencies):
 
       const filters = toListFilters(query);
       const products = await productService.listProducts(filters);
+      const references = await resolveProductReferences(products, expand, deps.authClient);
 
       res.status(200).json({
-        data: presentProducts(products),
+        data: presentProducts(products, references),
         cursor: products.length > 0 ? products[products.length - 1]?.id : null
       });
     })

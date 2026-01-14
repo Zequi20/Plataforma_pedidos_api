@@ -70,6 +70,17 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
           },
           required: ['id']
         },
+        MerchantReference: {
+          type: 'object',
+          properties: {
+            id: { type: 'integer', format: 'int32' },
+            name: { type: 'string' },
+            contactEmail: { type: 'string', format: 'email', nullable: true },
+            metadata: { type: 'object', additionalProperties: true, nullable: true },
+            email: { type: 'string', format: 'email' }
+          },
+          required: ['id', 'name']
+        },
         CourierReference: {
           type: 'object',
           properties: {
@@ -215,6 +226,47 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
           },
           required: ['data']
         },
+        Merchant: {
+          type: 'object',
+          properties: {
+            id: { type: 'integer', format: 'int32' },
+            name: { type: 'string' },
+            contactEmail: { type: 'string', format: 'email', nullable: true },
+            metadata: { type: 'object', additionalProperties: true, nullable: true },
+            createdAt: { type: 'string', format: 'date-time' },
+            updatedAt: { type: 'string', format: 'date-time' }
+          },
+          required: ['id', 'name', 'createdAt', 'updatedAt']
+        },
+        MerchantCreateRequest: {
+          type: 'object',
+          properties: {
+            name: { type: 'string', minLength: 1, maxLength: 255 },
+            contactEmail: { type: 'string', format: 'email', nullable: true },
+            metadata: { type: 'object', additionalProperties: true, nullable: true }
+          },
+          required: ['name']
+        },
+        MerchantUpdateRequest: {
+          type: 'object',
+          properties: {
+            name: { type: 'string', minLength: 1, maxLength: 255 },
+            contactEmail: { type: 'string', format: 'email', nullable: true },
+            metadata: { type: 'object', additionalProperties: true, nullable: true }
+          },
+          minProperties: 1
+        },
+        MerchantListResponse: {
+          type: 'object',
+          properties: {
+            data: {
+              type: 'array',
+              items: { $ref: '#/components/schemas/Merchant' }
+            },
+            cursor: { type: 'integer', format: 'int32', nullable: true }
+          },
+          required: ['data']
+        },
         InternalLookupRequest: {
           type: 'object',
           properties: {
@@ -241,7 +293,7 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             },
             merchants: {
               type: 'array',
-              items: { $ref: '#/components/schemas/EntityReference' }
+              items: { $ref: '#/components/schemas/MerchantReference' }
             },
             couriers: {
               type: 'array',
@@ -755,6 +807,172 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
           responses: {
             '204': {
               description: 'Role removed'
+            },
+            default: {
+              description: 'Error response',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Problem' }
+                }
+              }
+            }
+          }
+        }
+      },
+      '/merchants': {
+        get: {
+          summary: 'List merchants',
+          tags: ['Merchants'],
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            {
+              name: 'limit',
+              in: 'query',
+              schema: { type: 'integer', format: 'int32', minimum: 1, maximum: 100 }
+            },
+            {
+              name: 'cursor',
+              in: 'query',
+              schema: { type: 'integer', format: 'int32', minimum: 1 }
+            }
+          ],
+          responses: {
+            '200': {
+              description: 'Merchants listed',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/MerchantListResponse' }
+                }
+              }
+            },
+            default: {
+              description: 'Error response',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Problem' }
+                }
+              }
+            }
+          }
+        },
+        post: {
+          summary: 'Create a merchant',
+          tags: ['Merchants'],
+          security: [{ bearerAuth: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/MerchantCreateRequest' }
+              }
+            }
+          },
+          responses: {
+            '201': {
+              description: 'Merchant created',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Merchant' }
+                }
+              }
+            },
+            default: {
+              description: 'Error response',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Problem' }
+                }
+              }
+            }
+          }
+        }
+      },
+      '/merchants/{merchantId}': {
+        get: {
+          summary: 'Retrieve a merchant',
+          tags: ['Merchants'],
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            {
+              name: 'merchantId',
+              in: 'path',
+              required: true,
+              schema: { type: 'integer', format: 'int32' }
+            }
+          ],
+          responses: {
+            '200': {
+              description: 'Merchant retrieved',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Merchant' }
+                }
+              }
+            },
+            default: {
+              description: 'Error response',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Problem' }
+                }
+              }
+            }
+          }
+        },
+        patch: {
+          summary: 'Update a merchant',
+          tags: ['Merchants'],
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            {
+              name: 'merchantId',
+              in: 'path',
+              required: true,
+              schema: { type: 'integer', format: 'int32' }
+            }
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/MerchantUpdateRequest' }
+              }
+            }
+          },
+          responses: {
+            '200': {
+              description: 'Merchant updated',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Merchant' }
+                }
+              }
+            },
+            default: {
+              description: 'Error response',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Problem' }
+                }
+              }
+            }
+          }
+        },
+        delete: {
+          summary: 'Delete a merchant',
+          tags: ['Merchants'],
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            {
+              name: 'merchantId',
+              in: 'path',
+              required: true,
+              schema: { type: 'integer', format: 'int32' }
+            }
+          ],
+          responses: {
+            '204': {
+              description: 'Merchant deleted'
             },
             default: {
               description: 'Error response',
