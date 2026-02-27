@@ -42,7 +42,7 @@ El repositorio incluye `.devcontainer/devcontainer.json` para iniciar en Codespa
 
 Al crear el Codespace se ejecuta automáticamente:
 
-- `pnpm install`
+- `pnpm install --frozen-lockfile` (instalación reproducible usando `pnpm-lock.yaml`)
 - Copia de `.env.example` a `.env` por servicio (si el archivo no existe)
 - Copia de `.dev.docker.example` a `.dev.docker` (si el archivo no existe)
 

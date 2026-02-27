@@ -41,6 +41,6 @@
       "onAutoForward": "silent"
     }
   },
-  "postCreateCommand": "corepack enable && corepack prepare pnpm@9.12.2 --activate && pnpm install && for svc in auth-svc products-svc orders-svc notify-svc; do [ -f apps/$svc/.env ] || cp apps/$svc/.env.example apps/$svc/.env; done && [ -f .dev.docker ] || cp .dev.docker.example .dev.docker",
+  "postCreateCommand": "corepack enable && corepack prepare pnpm@9.12.2 --activate && pnpm install --frozen-lockfile && for svc in auth-svc products-svc orders-svc notify-svc; do [ -f apps/$svc/.env ] || cp apps/$svc/.env.example apps/$svc/.env; done && [ -f .dev.docker ] || cp .dev.docker.example .dev.docker",
   "remoteUser": "node"
 }

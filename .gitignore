@@ -1,7 +1,6 @@
 node_modules/
 **/.prisma/
 .pnpm-store/
-pnpm-lock.yaml
 .env
 .dev.docker
 .env.local
