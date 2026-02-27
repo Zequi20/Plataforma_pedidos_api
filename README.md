@@ -36,6 +36,22 @@ packages/
 - Instancias locales de PostgreSQL para la base de datos de cada servicio
 - Instancia Redis para almacenamiento de claves de idempotencia
 
+## GitHub Codespaces
+
+El repositorio incluye `.devcontainer/devcontainer.json` para iniciar en Codespaces con Node 20, soporte Docker y puertos de servicios preconfigurados.
+
+Al crear el Codespace se ejecuta automáticamente:
+
+- `pnpm install`
+- Copia de `.env.example` a `.env` por servicio (si el archivo no existe)
+- Copia de `.dev.docker.example` a `.dev.docker` (si el archivo no existe)
+
+Para levantar todo dentro del Codespace:
+
+```bash
+docker compose --env-file .dev.docker up --build
+```
+
 ## Primeros pasos
 
 1. Instalar dependencias
@@ -54,12 +70,12 @@ packages/
 
 3. Ejecutar migraciones de base de datos
    ```bash
-   pnpm run -r --filter ./apps/... migrate
+   pnpm run -r --filter "./apps/*" migrate
    ```
 
 4. (Opcional) Sembrar datos de desarrollo
    ```bash
-   pnpm run -r --filter ./apps/... db:seed
+   pnpm run -r --filter "./apps/*" db:seed
    ```
 
 5. Iniciar servicios en modo watch
@@ -100,7 +116,8 @@ La configuración de Docker levanta Redis, PostgreSQL y los cuatro servicios en 
 
 Notas:
 - Las migraciones se ejecutan al iniciar cada servicio.
-- El `notify-svc` requiere credenciales FCM válidas para enviar notificaciones reales; configúralas en `apps/notify-svc/.env`.
+- `notify-svc` usa `PUSH_PROVIDER=noop` por defecto (útil para local/Codespaces sin Firebase).
+- Para envíos push reales, usa `PUSH_PROVIDER=firebase` y configura `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL` y `FCM_PRIVATE_KEY`.
 
 ## Guía de uso de los servicios
 
@@ -112,7 +129,7 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
 2. **Catálogo luego:** arranca `products-svc` si vas a gestionar productos/menús por comercio.
 3. **Pedidos después:** inicia `orders-svc`, configurando `AUTH_SVC_INTROSPECT_URL=http://localhost:3001/api/v1/introspect` y reutiliza el `JWT` obtenido del Auth.
 4. **Notificaciones al final:** parte `notify-svc` para que consuma los streams de Redis y reciba eventos del servicio de pedidos.
-5. **Semillas opcionales:** ejecuta `pnpm run -r --filter ./apps/... db:seed` para contar con usuarios, pedidos demo y tokens de prueba.
+5. **Semillas opcionales:** ejecuta `pnpm run -r --filter "./apps/*" db:seed` para contar con usuarios, pedidos demo y tokens de prueba.
 
 ### Servicio de Autenticación (`apps/auth-svc`, puerto 3001)
 
@@ -200,7 +217,7 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
 
 ### Servicio de Notificaciones (`apps/notify-svc`, puerto 3003)
 
-1. **Variables necesarias:** credenciales de FCM (`FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY`), endpoints del Auth y nombres de streams (`ORDERS_STREAM=orders.events` por defecto).
+1. **Variables necesarias:** define `PUSH_PROVIDER` (`noop` o `firebase`), endpoints del Auth y nombres de streams (`ORDERS_STREAM=orders.events` por defecto). Si eliges `firebase`, también configura `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL` y `FCM_PRIVATE_KEY`.
 2. **Preparar base y ejecutar**
    ```bash
    pnpm --filter @apipedidos/notify-svc prisma:generate

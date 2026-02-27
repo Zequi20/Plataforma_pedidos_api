@@ -33,6 +33,13 @@ JWT_AUDIENCE=apipedidos.clients
 ACCESS_TOKEN_TTL_MINUTES=15
 REFRESH_TOKEN_TTL_DAYS=7
 
+# Notify push provider
+# Use `noop` for local/Codespaces without Firebase credentials.
+PUSH_PROVIDER=noop
+FCM_PROJECT_ID=your-firebase-project
+FCM_CLIENT_EMAIL=firebase-adminsdk@example.iam.gserviceaccount.com
+FCM_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
+
 # Service ports
 # HOST_PORT maps host -> container port (SVC_PORT)
 AUTH_HOST_PORT=3001

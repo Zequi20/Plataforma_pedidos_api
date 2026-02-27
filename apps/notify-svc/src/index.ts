@@ -9,7 +9,7 @@ import { createApp } from './server';
 import { NotifyGateway } from './ws/notify-gateway';
 import { DeviceService } from './modules/devices/device-service';
 import { NotificationService } from './modules/notifications/notification-service';
-import { PushProvider } from './modules/notifications/push-provider';
+import { createPushProvider } from './modules/notifications/push-provider';
 import { PushQueue } from './modules/notifications/push-queue';
 import { AuthClient } from './modules/auth/auth-client';
 import { createAuthenticate } from './middleware/authenticate';
@@ -25,7 +25,7 @@ const bootstrap = async (): Promise<void> => {
   const authenticate = createAuthenticate(authClient);
   const notificationService = new NotificationService(prisma);
   const deviceService = new DeviceService(prisma);
-  const pushProvider = new PushProvider();
+  const pushProvider = createPushProvider(logger);
   const pushQueue = new PushQueue(redis, deviceService, notificationService, pushProvider, logger);
   pushQueue.start();
 

@@ -1,4 +1,5 @@
 import admin from 'firebase-admin';
+import type { Logger } from 'pino';
 
 import { env } from '../../env';
 
@@ -6,6 +7,10 @@ let firebaseApp: admin.app.App | undefined;
 
 const getFirebaseApp = (): admin.app.App => {
   if (!firebaseApp) {
+    if (!env.FCM_PROJECT_ID || !env.FCM_CLIENT_EMAIL || !env.FCM_PRIVATE_KEY) {
+      throw new Error('FCM credentials are required when PUSH_PROVIDER=firebase');
+    }
+
     firebaseApp = admin.initializeApp({
       credential: admin.credential.cert({
         projectId: env.FCM_PROJECT_ID,
@@ -35,7 +40,11 @@ export interface PushTarget {
   fcmToken: string;
 }
 
-export class PushProvider {
+export interface PushProvider {
+  sendToDevices(tokens: PushTarget[], payload: PushPayload): Promise<PushResult>;
+}
+
+class FirebasePushProvider implements PushProvider {
   private readonly messaging = getFirebaseApp().messaging();
 
   async sendToDevices(tokens: PushTarget[], payload: PushPayload): Promise<PushResult> {
@@ -87,3 +96,40 @@ export class PushProvider {
     } satisfies PushResult;
   }
 }
+
+class NoopPushProvider implements PushProvider {
+  constructor(private readonly logger: Logger) {}
+
+  async sendToDevices(tokens: PushTarget[], payload: PushPayload): Promise<PushResult> {
+    if (tokens.length === 0) {
+      return {
+        successCount: 0,
+        failureCount: 0,
+        failedTokens: [],
+        rawResponse: null
+      } satisfies PushResult;
+    }
+
+    this.logger.info(
+      { tokenCount: tokens.length, title: payload.title },
+      'Push provider noop active, skipping Firebase delivery'
+    );
+
+    return {
+      successCount: tokens.length,
+      failureCount: 0,
+      failedTokens: [],
+      rawResponse: { mode: 'noop' }
+    } satisfies PushResult;
+  }
+}
+
+export const createPushProvider = (logger: Logger): PushProvider => {
+  if (env.PUSH_PROVIDER === 'firebase') {
+    logger.info('Push provider configured as firebase');
+    return new FirebasePushProvider();
+  }
+
+  logger.info('Push provider configured as noop');
+  return new NoopPushProvider(logger);
+};

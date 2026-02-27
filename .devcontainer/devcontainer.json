@@ -1,0 +1,46 @@
+{
+  "name": "Yapido API",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:1-20-bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {}
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "dbaeumer.vscode-eslint",
+        "esbenp.prettier-vscode",
+        "Prisma.prisma",
+        "ms-azuretools.vscode-docker"
+      ]
+    }
+  },
+  "forwardPorts": [3001, 3002, 3003, 3004, 5432, 6379],
+  "portsAttributes": {
+    "3001": {
+      "label": "auth-svc",
+      "onAutoForward": "notify"
+    },
+    "3002": {
+      "label": "orders-svc",
+      "onAutoForward": "notify"
+    },
+    "3003": {
+      "label": "notify-svc",
+      "onAutoForward": "notify"
+    },
+    "3004": {
+      "label": "products-svc",
+      "onAutoForward": "notify"
+    },
+    "5432": {
+      "label": "postgres",
+      "onAutoForward": "silent"
+    },
+    "6379": {
+      "label": "redis",
+      "onAutoForward": "silent"
+    }
+  },
+  "postCreateCommand": "corepack enable && corepack prepare pnpm@9.12.2 --activate && pnpm install && for svc in auth-svc products-svc orders-svc notify-svc; do [ -f apps/$svc/.env ] || cp apps/$svc/.env.example apps/$svc/.env; done && [ -f .dev.docker ] || cp .dev.docker.example .dev.docker",
+  "remoteUser": "node"
+}

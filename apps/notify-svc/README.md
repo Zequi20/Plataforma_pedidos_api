@@ -13,7 +13,8 @@ Servicio responsable de enviar notificaciones push y entregar eventos en tiempo 
 ## Variables de entorno clave
 
 - `AUTH_SVC_INTROSPECT_URL`, `AUTH_SVC_TIMEOUT_MS`, `AUTH_SVC_API_KEY`
-- `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY`
+- `PUSH_PROVIDER` (`noop` por defecto o `firebase`)
+- `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY` (requeridas solo si `PUSH_PROVIDER=firebase`)
 - `ORDERS_STREAM`, `AUTH_STREAM`, `PUSH_QUEUE_NAME`
 - `SOCKET_PATH`, `SOCKET_CORS_ORIGIN`
 

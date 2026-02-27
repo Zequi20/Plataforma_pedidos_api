@@ -140,8 +140,6 @@ services:
       args:
         SERVICE_PACKAGE: '@apipedidos/notify-svc'
         SERVICE_PATH: 'apps/notify-svc'
-    env_file:
-      - ./apps/notify-svc/.env
     environment:
       NODE_ENV: "${NODE_ENV:-production}"
       SERVICE_NAME: "${NOTIFY_SERVICE_NAME:-notify-svc}"
@@ -152,6 +150,10 @@ services:
       AUTH_SVC_INTROSPECT_URL: "${AUTH_SVC_INTROSPECT_URL:-http://auth-svc:3001/api/v1/introspect}"
       AUTH_SVC_TIMEOUT_MS: "${AUTH_SVC_TIMEOUT_MS:-2000}"
       AUTH_SVC_API_KEY: "${AUTH_SVC_API_KEY:-dev-key}"
+      PUSH_PROVIDER: "${PUSH_PROVIDER:-noop}"
+      FCM_PROJECT_ID: "${FCM_PROJECT_ID:-your-firebase-project}"
+      FCM_CLIENT_EMAIL: "${FCM_CLIENT_EMAIL:-firebase-adminsdk@example.iam.gserviceaccount.com}"
+      FCM_PRIVATE_KEY: "${FCM_PRIVATE_KEY:-dev-private-key}"
       OUTBOX_DISPATCH_INTERVAL_MS: "${OUTBOX_DISPATCH_INTERVAL_MS:-5000}"
       ORDERS_STREAM: "${ORDERS_STREAM:-orders.events}"
       AUTH_STREAM: "${AUTH_STREAM:-auth.events}"
