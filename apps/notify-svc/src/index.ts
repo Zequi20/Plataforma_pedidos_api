@@ -43,7 +43,7 @@ const bootstrap = async (): Promise<void> => {
   const consumer = new StreamConsumer(redis, notificationService, pushQueue, gateway, logger);
   await consumer.start();
 
-  const server = httpServer.listen(env.PORT, () => {
+  const server = httpServer.listen(env.PORT, '0.0.0.0', () => {
     logger.info({ port: env.PORT }, 'Notify service listening');
   });
 

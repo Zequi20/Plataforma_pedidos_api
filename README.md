@@ -84,18 +84,23 @@ packages/
 
 La configuración de Docker levanta Redis, PostgreSQL y los cuatro servicios en contenedores. Se usa una sola base de datos `apipedidos` con esquemas separados por servicio (`auth`, `products`, `orders`, `notify`).
 
-1. Construir y levantar todo
+1. Crear archivo de configuración Docker para desarrollo
    ```bash
-   docker compose up --build
+   cp .dev.docker.example .dev.docker
    ```
-2. Para detener y limpiar volúmenes
+2. Ajustar puertos/variables en `.dev.docker` según tu entorno.
+3. Construir y levantar todo
    ```bash
-   docker compose down -v
+   docker compose --env-file .dev.docker up --build
+   ```
+4. Para detener y limpiar volúmenes
+   ```bash
+   docker compose --env-file .dev.docker down -v
    ```
 
 Notas:
 - Las migraciones se ejecutan al iniciar cada servicio.
-- El `notify-svc` requiere credenciales FCM válidas para enviar notificaciones reales; reemplaza `FCM_*` en `docker-compose.yml` si vas a probar envíos.
+- El `notify-svc` requiere credenciales FCM válidas para enviar notificaciones reales; configúralas en `apps/notify-svc/.env`.
 
 ## Guía de uso de los servicios
 

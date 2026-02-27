@@ -3,16 +3,16 @@ services:
     image: postgres:16-alpine
     container_name: apipedidos-postgres
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: apipedidos
+      POSTGRES_USER: "${POSTGRES_USER:-postgres}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-postgres}"
+      POSTGRES_DB: "${POSTGRES_DB:-apipedidos}"
     ports:
-      - '5432:5432'
+      - "${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U postgres -d apipedidos']
+      test: ['CMD-SHELL', "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-apipedidos}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -21,7 +21,7 @@ services:
     image: redis:7-alpine
     container_name: apipedidos-redis
     ports:
-      - '6379:6379'
+      - "${REDIS_HOST_PORT:-6379}:6379"
     healthcheck:
       test: ['CMD', 'redis-cli', 'ping']
       interval: 5s
@@ -36,22 +36,22 @@ services:
         SERVICE_PACKAGE: '@apipedidos/auth-svc'
         SERVICE_PATH: 'apps/auth-svc'
     environment:
-      NODE_ENV: production
-      SERVICE_NAME: auth-svc
-      PORT: 3001
-      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/apipedidos?schema=auth
-      DIRECT_URL: postgresql://postgres:postgres@postgres:5432/apipedidos?schema=auth
-      REDIS_URL: redis://redis:6379/0
-      JWT_ACCESS_SECRET: dev-access-secret-please-change-32-chars-min
-      JWT_REFRESH_SECRET: dev-refresh-secret-please-change-32-chars-min
-      JWT_ISSUER: apipedidos
-      JWT_AUDIENCE: apipedidos.clients
-      ACCESS_TOKEN_TTL_MINUTES: 15
-      REFRESH_TOKEN_TTL_DAYS: 7
-      OUTBOX_DISPATCH_INTERVAL_MS: 5000
-      AUTH_SVC_API_KEY: dev-key
+      NODE_ENV: "${NODE_ENV:-production}"
+      SERVICE_NAME: "${AUTH_SERVICE_NAME:-auth-svc}"
+      PORT: "${AUTH_SVC_PORT:-3001}"
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-apipedidos}?schema=auth"
+      DIRECT_URL: "postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-apipedidos}?schema=auth"
+      REDIS_URL: "redis://redis:6379/${REDIS_DB:-0}"
+      JWT_ACCESS_SECRET: "${JWT_ACCESS_SECRET:-dev-access-secret-please-change-32-chars-min}"
+      JWT_REFRESH_SECRET: "${JWT_REFRESH_SECRET:-dev-refresh-secret-please-change-32-chars-min}"
+      JWT_ISSUER: "${JWT_ISSUER:-apipedidos}"
+      JWT_AUDIENCE: "${JWT_AUDIENCE:-apipedidos.clients}"
+      ACCESS_TOKEN_TTL_MINUTES: "${ACCESS_TOKEN_TTL_MINUTES:-15}"
+      REFRESH_TOKEN_TTL_DAYS: "${REFRESH_TOKEN_TTL_DAYS:-7}"
+      OUTBOX_DISPATCH_INTERVAL_MS: "${OUTBOX_DISPATCH_INTERVAL_MS:-5000}"
+      AUTH_SVC_API_KEY: "${AUTH_SVC_API_KEY:-dev-key}"
     ports:
-      - '3001:3001'
+      - "${AUTH_HOST_PORT:-3001}:${AUTH_SVC_PORT:-3001}"
     depends_on:
       postgres:
         condition: service_healthy
@@ -71,18 +71,18 @@ services:
         SERVICE_PACKAGE: '@apipedidos/products-svc'
         SERVICE_PATH: 'apps/products-svc'
     environment:
-      NODE_ENV: production
-      SERVICE_NAME: products-svc
-      PORT: 3004
-      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/apipedidos?schema=products
-      DIRECT_URL: postgresql://postgres:postgres@postgres:5432/apipedidos?schema=products
-      REDIS_URL: redis://redis:6379/0
-      AUTH_SVC_INTROSPECT_URL: http://auth-svc:3001/api/v1/introspect
-      AUTH_SVC_TIMEOUT_MS: 2000
-      AUTH_SVC_API_KEY: dev-key
-      OUTBOX_DISPATCH_INTERVAL_MS: 5000
+      NODE_ENV: "${NODE_ENV:-production}"
+      SERVICE_NAME: "${PRODUCTS_SERVICE_NAME:-products-svc}"
+      PORT: "${PRODUCTS_SVC_PORT:-3004}"
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-apipedidos}?schema=products"
+      DIRECT_URL: "postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-apipedidos}?schema=products"
+      REDIS_URL: "redis://redis:6379/${REDIS_DB:-0}"
+      AUTH_SVC_INTROSPECT_URL: "${AUTH_SVC_INTROSPECT_URL:-http://auth-svc:3001/api/v1/introspect}"
+      AUTH_SVC_TIMEOUT_MS: "${AUTH_SVC_TIMEOUT_MS:-2000}"
+      AUTH_SVC_API_KEY: "${AUTH_SVC_API_KEY:-dev-key}"
+      OUTBOX_DISPATCH_INTERVAL_MS: "${OUTBOX_DISPATCH_INTERVAL_MS:-5000}"
     ports:
-      - '3004:3004'
+      - "${PRODUCTS_HOST_PORT:-3004}:${PRODUCTS_SVC_PORT:-3004}"
     depends_on:
       postgres:
         condition: service_healthy
@@ -103,22 +103,22 @@ services:
         SERVICE_PACKAGE: '@apipedidos/orders-svc'
         SERVICE_PATH: 'apps/orders-svc'
     environment:
-      NODE_ENV: production
-      SERVICE_NAME: orders-svc
-      PORT: 3002
-      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/apipedidos?schema=orders
-      DIRECT_URL: postgresql://postgres:postgres@postgres:5432/apipedidos?schema=orders
-      REDIS_URL: redis://redis:6379/0
-      AUTH_SVC_INTROSPECT_URL: http://auth-svc:3001/api/v1/introspect
-      AUTH_SVC_TIMEOUT_MS: 2000
-      AUTH_SVC_API_KEY: dev-key
-      PRODUCTS_SVC_BASE_URL: http://products-svc:3004/api/v1
-      PRODUCTS_SVC_TIMEOUT_MS: 2000
-      OUTBOX_DISPATCH_INTERVAL_MS: 5000
-      SOCKET_PATH: /ws
-      SOCKET_CORS_ORIGIN: http://localhost:4200
+      NODE_ENV: "${NODE_ENV:-production}"
+      SERVICE_NAME: "${ORDERS_SERVICE_NAME:-orders-svc}"
+      PORT: "${ORDERS_SVC_PORT:-3002}"
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-apipedidos}?schema=orders"
+      DIRECT_URL: "postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-apipedidos}?schema=orders"
+      REDIS_URL: "redis://redis:6379/${REDIS_DB:-0}"
+      AUTH_SVC_INTROSPECT_URL: "${AUTH_SVC_INTROSPECT_URL:-http://auth-svc:3001/api/v1/introspect}"
+      AUTH_SVC_TIMEOUT_MS: "${AUTH_SVC_TIMEOUT_MS:-2000}"
+      AUTH_SVC_API_KEY: "${AUTH_SVC_API_KEY:-dev-key}"
+      PRODUCTS_SVC_BASE_URL: "${PRODUCTS_SVC_BASE_URL:-http://products-svc:3004/api/v1}"
+      PRODUCTS_SVC_TIMEOUT_MS: "${PRODUCTS_SVC_TIMEOUT_MS:-2000}"
+      OUTBOX_DISPATCH_INTERVAL_MS: "${OUTBOX_DISPATCH_INTERVAL_MS:-5000}"
+      SOCKET_PATH: "${SOCKET_PATH:-/ws}"
+      SOCKET_CORS_ORIGIN: "${SOCKET_CORS_ORIGIN:-http://localhost:4200}"
     ports:
-      - '3002:3002'
+      - "${ORDERS_HOST_PORT:-3002}:${ORDERS_SVC_PORT:-3002}"
     depends_on:
       postgres:
         condition: service_healthy
@@ -143,23 +143,23 @@ services:
     env_file:
       - ./apps/notify-svc/.env
     environment:
-      NODE_ENV: production
-      SERVICE_NAME: notify-svc
-      PORT: 3003
-      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/apipedidos?schema=notify
-      DIRECT_URL: postgresql://postgres:postgres@postgres:5432/apipedidos?schema=notify
-      REDIS_URL: redis://redis:6379/0
-      AUTH_SVC_INTROSPECT_URL: http://auth-svc:3001/api/v1/introspect
-      AUTH_SVC_TIMEOUT_MS: 2000
-      AUTH_SVC_API_KEY: dev-key
-      OUTBOX_DISPATCH_INTERVAL_MS: 5000
-      ORDERS_STREAM: orders.events
-      AUTH_STREAM: auth.events
-      PUSH_QUEUE_NAME: push-send
-      SOCKET_PATH: /ws
-      SOCKET_CORS_ORIGIN: http://localhost:4200
+      NODE_ENV: "${NODE_ENV:-production}"
+      SERVICE_NAME: "${NOTIFY_SERVICE_NAME:-notify-svc}"
+      PORT: "${NOTIFY_SVC_PORT:-3003}"
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-apipedidos}?schema=notify"
+      DIRECT_URL: "postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-apipedidos}?schema=notify"
+      REDIS_URL: "redis://redis:6379/${REDIS_DB:-0}"
+      AUTH_SVC_INTROSPECT_URL: "${AUTH_SVC_INTROSPECT_URL:-http://auth-svc:3001/api/v1/introspect}"
+      AUTH_SVC_TIMEOUT_MS: "${AUTH_SVC_TIMEOUT_MS:-2000}"
+      AUTH_SVC_API_KEY: "${AUTH_SVC_API_KEY:-dev-key}"
+      OUTBOX_DISPATCH_INTERVAL_MS: "${OUTBOX_DISPATCH_INTERVAL_MS:-5000}"
+      ORDERS_STREAM: "${ORDERS_STREAM:-orders.events}"
+      AUTH_STREAM: "${AUTH_STREAM:-auth.events}"
+      PUSH_QUEUE_NAME: "${PUSH_QUEUE_NAME:-push-send}"
+      SOCKET_PATH: "${SOCKET_PATH:-/ws}"
+      SOCKET_CORS_ORIGIN: "${SOCKET_CORS_ORIGIN:-http://localhost:4200}"
     ports:
-      - '3003:3003'
+      - "${NOTIFY_HOST_PORT:-3003}:${NOTIFY_SVC_PORT:-3003}"
     depends_on:
       postgres:
         condition: service_healthy
@@ -176,3 +176,7 @@ services:
 
 volumes:
   postgres_data:
+
+networks:
+  default:
+    driver: bridge

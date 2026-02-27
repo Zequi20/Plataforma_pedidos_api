@@ -3,6 +3,7 @@ node_modules/
 .pnpm-store/
 pnpm-lock.yaml
 .env
+.dev.docker
 .env.local
 .env.development
 .env.test

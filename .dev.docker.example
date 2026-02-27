@@ -1,0 +1,50 @@
+# Copy this file to .dev.docker and adjust as needed.
+# Usage:
+#   docker compose --env-file .dev.docker up --build
+
+# Infrastructure
+POSTGRES_USER=postgres
+POSTGRES_PASSWORD=postgres
+POSTGRES_DB=apipedidos
+POSTGRES_HOST_PORT=5432
+REDIS_HOST_PORT=6379
+REDIS_DB=0
+
+# Shared runtime
+NODE_ENV=production
+AUTH_SERVICE_NAME=auth-svc
+PRODUCTS_SERVICE_NAME=products-svc
+ORDERS_SERVICE_NAME=orders-svc
+NOTIFY_SERVICE_NAME=notify-svc
+AUTH_SVC_API_KEY=dev-key
+AUTH_SVC_TIMEOUT_MS=2000
+PRODUCTS_SVC_TIMEOUT_MS=2000
+OUTBOX_DISPATCH_INTERVAL_MS=5000
+SOCKET_PATH=/ws
+SOCKET_CORS_ORIGIN=http://localhost:4200
+AUTH_SVC_INTROSPECT_URL=http://auth-svc:3001/api/v1/introspect
+PRODUCTS_SVC_BASE_URL=http://products-svc:3004/api/v1
+
+# Auth/JWT
+JWT_ACCESS_SECRET=dev-access-secret-please-change-32-chars-min
+JWT_REFRESH_SECRET=dev-refresh-secret-please-change-32-chars-min
+JWT_ISSUER=apipedidos
+JWT_AUDIENCE=apipedidos.clients
+ACCESS_TOKEN_TTL_MINUTES=15
+REFRESH_TOKEN_TTL_DAYS=7
+
+# Service ports
+# HOST_PORT maps host -> container port (SVC_PORT)
+AUTH_HOST_PORT=3001
+AUTH_SVC_PORT=3001
+PRODUCTS_HOST_PORT=3004
+PRODUCTS_SVC_PORT=3004
+ORDERS_HOST_PORT=3002
+ORDERS_SVC_PORT=3002
+NOTIFY_HOST_PORT=3003
+NOTIFY_SVC_PORT=3003
+
+# Streams/queues
+ORDERS_STREAM=orders.events
+AUTH_STREAM=auth.events
+PUSH_QUEUE_NAME=push-send

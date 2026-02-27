@@ -46,7 +46,7 @@ const bootstrap = async (): Promise<void> => {
     intervalMs: env.OUTBOX_DISPATCH_INTERVAL_MS
   });
 
-  const server = httpServer.listen(env.PORT);
+  const server = httpServer.listen(env.PORT, '0.0.0.0');
   await waitForServer(server);
   logger.info({ port: env.PORT }, 'Orders service listening');
 
