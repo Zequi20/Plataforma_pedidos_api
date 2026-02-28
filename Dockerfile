@@ -19,8 +19,8 @@ COPY tsconfig.base.json tsconfig.json tsconfig.eslint.json ./
 
 # Si tus packages/apps tienen package.json propios, conviene copiarlos sin el código:
 # (si no existen algunos, podés borrar estas líneas)
-COPY apps/**/package.json ./apps/
-COPY packages/**/package.json ./packages/
+COPY apps ./apps
+COPY packages ./packages
 
 # Cache de pnpm (BuildKit)
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
