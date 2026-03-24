@@ -23,7 +23,7 @@ services:
     region: ohio
     buildCommand: >-
       npm install -g pnpm@9.12.2 &&
-      pnpm install --frozen-lockfile &&
+      pnpm install --frozen-lockfile --prod=false &&
       pnpm --filter @apipedidos/shared build &&
       pnpm --filter @apipedidos/auth-svc prisma:generate &&
       pnpm --filter @apipedidos/auth-svc build
@@ -88,7 +88,7 @@ services:
     region: ohio
     buildCommand: >-
       npm install -g pnpm@9.12.2 &&
-      pnpm install --frozen-lockfile &&
+      pnpm install --frozen-lockfile --prod=false &&
       pnpm --filter @apipedidos/shared build &&
       pnpm --filter @apipedidos/products-svc prisma:generate &&
       pnpm --filter @apipedidos/products-svc build
@@ -146,7 +146,7 @@ services:
     region: ohio
     buildCommand: >-
       npm install -g pnpm@9.12.2 &&
-      pnpm install --frozen-lockfile &&
+      pnpm install --frozen-lockfile --prod=false &&
       pnpm --filter @apipedidos/shared build &&
       pnpm --filter @apipedidos/orders-svc prisma:generate &&
       pnpm --filter @apipedidos/orders-svc build
@@ -218,7 +218,7 @@ services:
     region: ohio
     buildCommand: >-
       npm install -g pnpm@9.12.2 &&
-      pnpm install --frozen-lockfile &&
+      pnpm install --frozen-lockfile --prod=false &&
       pnpm --filter @apipedidos/shared build &&
       pnpm --filter @apipedidos/notify-svc prisma:generate &&
       pnpm --filter @apipedidos/notify-svc build
