@@ -22,8 +22,7 @@ services:
     plan: free
     region: ohio
     buildCommand: >-
-      corepack enable &&
-      corepack prepare pnpm@9.12.2 --activate &&
+      npm install -g pnpm@9.12.2 &&
       pnpm install --frozen-lockfile &&
       pnpm --filter @apipedidos/shared build &&
       pnpm --filter @apipedidos/auth-svc prisma:generate &&
@@ -88,8 +87,7 @@ services:
     plan: free
     region: ohio
     buildCommand: >-
-      corepack enable &&
-      corepack prepare pnpm@9.12.2 --activate &&
+      npm install -g pnpm@9.12.2 &&
       pnpm install --frozen-lockfile &&
       pnpm --filter @apipedidos/shared build &&
       pnpm --filter @apipedidos/products-svc prisma:generate &&
@@ -147,8 +145,7 @@ services:
     plan: free
     region: ohio
     buildCommand: >-
-      corepack enable &&
-      corepack prepare pnpm@9.12.2 --activate &&
+      npm install -g pnpm@9.12.2 &&
       pnpm install --frozen-lockfile &&
       pnpm --filter @apipedidos/shared build &&
       pnpm --filter @apipedidos/orders-svc prisma:generate &&
@@ -220,8 +217,7 @@ services:
     plan: free
     region: ohio
     buildCommand: >-
-      corepack enable &&
-      corepack prepare pnpm@9.12.2 --activate &&
+      npm install -g pnpm@9.12.2 &&
       pnpm install --frozen-lockfile &&
       pnpm --filter @apipedidos/shared build &&
       pnpm --filter @apipedidos/notify-svc prisma:generate &&
