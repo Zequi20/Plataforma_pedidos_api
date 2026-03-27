@@ -23,6 +23,8 @@ type OpenApiDocument = {
   paths: Record<string, unknown>;
 };
 
+import { applyRfc9457ToOpenApi } from '@apipedidos/shared';
+
 import { env } from './env';
 
 export const buildOpenApiSpecification = (): OpenApiDocument => {
@@ -1241,5 +1243,5 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
     }
   };
 
-  return document;
+  return applyRfc9457ToOpenApi(document);
 };

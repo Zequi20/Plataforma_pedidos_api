@@ -7,7 +7,7 @@ ApiPedidos es un monorepo de Node.js de nivel producción basado en workspaces d
 Cada servicio expone una API HTTP en Express con observabilidad, seguridad y características operativas consistentes:
 
 - Configuración estricta de TypeScript apuntando a Node 20
-- Respuestas de error RFC7807 problem+json
+- Respuestas de error RFC9457 (`application/problem+json`)
 - Correlación de solicitudes, logging estructurado (`pino`) y métricas Prometheus (`/metrics`)
 - Documentación OpenAPI servida vía Swagger UI (`/docs`)
 - Probes de salud (`/health`) y readiness (`/ready`)
@@ -272,7 +272,7 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
 ## Utilidades compartidas (`packages/shared`)
 - Fábricas de logging (`pino`), request logger y middleware de request-id
 - Helper de métricas Prometheus con collectors por defecto
-- Manejo de errores conforme a RFC7807 + helpers de problem detail
+- Manejo de errores conforme a RFC9457 + helpers de problem detail
 - Middleware de idempotencia respaldado por Redis (replay de respuesta dentro de 24h)
 - Helpers de RBAC (`listPermissionsForRole`, `assertPermission`)
 - Tipos y helpers de eventos outbox usados en los servicios

@@ -1,7 +1,11 @@
 import type { Request } from 'express';
+import { STATUS_CODES } from 'node:http';
 import { ZodError } from 'zod';
 
 const DEFAULT_TYPE = 'about:blank';
+const RESERVED_PROBLEM_KEYS = new Set(['type', 'title', 'status', 'detail', 'instance']);
+
+export const PROBLEM_JSON_MEDIA_TYPE = 'application/problem+json';
 
 export interface ProblemDetails {
   type: string;
@@ -20,6 +24,26 @@ export interface HttpErrorOptions {
   extensions?: Record<string, unknown>;
 }
 
+const resolveDefaultTitle = (status: number): string => {
+  const statusTitle = STATUS_CODES[status];
+  if (typeof statusTitle === 'string') {
+    return statusTitle;
+  }
+
+  return 'An error occurred';
+};
+
+const sanitizeExtensions = (extensions: Record<string, unknown>): Record<string, unknown> => {
+  return Object.entries(extensions).reduce<Record<string, unknown>>((acc, [key, value]) => {
+    if (RESERVED_PROBLEM_KEYS.has(key) || value === undefined) {
+      return acc;
+    }
+
+    acc[key] = value;
+    return acc;
+  }, {});
+};
+
 export class HttpError extends Error {
   public readonly status: number;
   public readonly type: string;
@@ -33,19 +57,29 @@ export class HttpError extends Error {
     this.name = 'HttpError';
     this.status = status;
     this.type = options.type ?? DEFAULT_TYPE;
-    this.title = options.title ?? 'An error occurred';
+    this.title = options.title ?? resolveDefaultTitle(status);
     this.detail = options.detail;
     this.instance = options.instance;
-    this.extensions = options.extensions ?? {};
+    this.extensions = sanitizeExtensions(options.extensions ?? {});
   }
 
   toProblem(): ProblemDetails {
-    return {
+    const problem: ProblemDetails = {
       type: this.type,
       title: this.title,
       status: this.status,
-      detail: this.detail,
-      instance: this.instance,
+    };
+
+    if (this.detail !== undefined) {
+      problem.detail = this.detail;
+    }
+
+    if (this.instance !== undefined) {
+      problem.instance = this.instance;
+    }
+
+    return {
+      ...problem,
       ...this.extensions
     };
   }
@@ -57,22 +91,24 @@ export const isHttpError = (error: unknown): error is HttpError => {
 
 export const problemFromUnknown = (err: unknown, req: Request): ProblemDetails => {
   if (isHttpError(err)) {
-    return {
+    const problem = {
       ...err.toProblem(),
       instance: err.instance ?? req.originalUrl
     };
+
+    return problem;
   }
 
   if (err instanceof ZodError) {
     return {
-      type: 'https://zalando.github.io/problem/constraint-violation',
-      title: 'Validation error',
+      type: 'urn:apipedidos:problem:validation-error',
+      title: 'Bad Request',
       status: 400,
       detail: 'Request validation failed',
       instance: req.originalUrl,
-      violations: err.issues.map(issue => ({
-        path: issue.path.join('.'),
-        message: issue.message,
+      'invalid-params': err.issues.map(issue => ({
+        name: issue.path.join('.') || '(root)',
+        reason: issue.message,
         code: issue.code
       }))
     };

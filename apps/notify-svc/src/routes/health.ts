@@ -8,7 +8,7 @@ import type {
 import type { PrismaClient } from '#prisma/client';
 import type { Logger } from 'pino';
 
-import type { MetricsFeature } from '@apipedidos/shared';
+import { HttpError, type MetricsFeature } from '@apipedidos/shared';
 
 interface HealthDependencies {
   logger: Logger;
@@ -42,7 +42,9 @@ export const registerHealthRoutes = (
         res.status(200).json({ status: 'ready' });
       } catch (error) {
         logger.error({ error }, 'Notify readiness probe failed');
-        res.status(503).json({ status: 'degraded' });
+        throw new HttpError(503, {
+          detail: 'Notify readiness check failed'
+        });
       }
     })
   );

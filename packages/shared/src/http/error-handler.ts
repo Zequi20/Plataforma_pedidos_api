@@ -1,7 +1,7 @@
 import type { ErrorRequestHandler, Request } from 'express';
 import type { Logger } from 'pino';
 
-import { HttpError, problemFromUnknown } from './problem';
+import { HttpError, PROBLEM_JSON_MEDIA_TYPE, problemFromUnknown } from './problem';
 
 type RequestContext = Request & {
   requestId?: string;
@@ -15,6 +15,9 @@ export const createErrorHandler = (logger: Logger): ErrorRequestHandler => {
 
     const request = req as RequestContext;
     const problem = problemFromUnknown(err as unknown, req);
+    if (request.requestId && problem.requestId === undefined) {
+      problem.requestId = request.requestId;
+    }
     const log = logger.child({
       requestId: request.requestId,
       problem
@@ -31,7 +34,7 @@ export const createErrorHandler = (logger: Logger): ErrorRequestHandler => {
     }
 
     res.status(problem.status);
-    res.type('application/problem+json');
+    res.type(PROBLEM_JSON_MEDIA_TYPE);
     res.json(problem);
   };
 };

@@ -6,7 +6,13 @@ import express from 'express';
 import helmet from 'helmet';
 import swaggerUi from 'swagger-ui-express';
 
-import { createErrorHandler, createHttpMetrics, createRequestLogger, requestIdMiddleware } from '@apipedidos/shared';
+import {
+  createErrorHandler,
+  createHttpMetrics,
+  createNotFoundHandler,
+  createRequestLogger,
+  requestIdMiddleware
+} from '@apipedidos/shared';
 import type { PrismaClient } from '#prisma/client';
 import type { Logger } from 'pino';
 import type { Express, RequestHandler } from 'express';
@@ -56,6 +62,7 @@ export const createApp = ({ logger, prisma, authenticate, pushQueue }: AppDepend
   );
   app.get('/openapi.json', (_req, res) => res.json(document));
 
+  app.use(createNotFoundHandler());
   app.use(createErrorHandler(logger));
 
   return app;

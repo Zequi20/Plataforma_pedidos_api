@@ -1,8 +1,6 @@
 import type { Express } from 'express';
 import type { PrismaClient } from '#prisma/client';
-import type { Logger } from '@apipedidos/shared';
-
-import type { MetricsFeature } from '@apipedidos/shared';
+import { HttpError, type Logger, type MetricsFeature } from '@apipedidos/shared';
 
 interface HealthDependencies {
   logger: Logger;
@@ -18,16 +16,17 @@ export const registerHealthRoutes = (
     res.status(200).json({ status: 'healthy' });
   });
 
-  app.get('/ready', (_req, res) => {
-    prisma.$queryRaw`SELECT 1`
-      .then(() => {
-        res.status(200).json({ status: 'ready' });
-      })
-      .catch((error: unknown) => {
-        const message = error instanceof Error ? error.message : String(error);
-        logger.error({ message }, 'Orders readiness check failed');
-        res.status(503).json({ status: 'degraded' });
+  app.get('/ready', async (_req, res) => {
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+      res.status(200).json({ status: 'ready' });
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      logger.error({ message }, 'Orders readiness check failed');
+      throw new HttpError(503, {
+        detail: 'Orders readiness check failed'
       });
+    }
   });
 
   app.get('/metrics', (req, res, next) => {

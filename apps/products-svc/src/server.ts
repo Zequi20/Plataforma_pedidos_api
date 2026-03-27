@@ -10,6 +10,7 @@ import {
   createErrorHandler,
   createHttpMetrics,
   createIdempotencyMiddleware,
+  createNotFoundHandler,
   createRequestLogger,
   requestIdMiddleware,
   type Logger
@@ -62,6 +63,7 @@ export const createApp = ({ logger, prisma, redis }: AppDependencies): Express =
   );
   app.get('/openapi.json', (_req, res) => res.json(document));
 
+  app.use(createNotFoundHandler());
   app.use(createErrorHandler(logger));
 
   return app;

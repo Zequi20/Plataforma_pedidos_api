@@ -1,5 +1,6 @@
 import swaggerJsdoc from 'swagger-jsdoc';
 import type { OpenAPIV3_1 } from 'openapi-types';
+import { applyRfc9457ToOpenApi } from '@apipedidos/shared';
 
 import { env } from './env';
 
@@ -139,5 +140,5 @@ export const buildOpenApiSpecification = (): OpenAPIV3_1.Document => {
     }
   };
 
-  return swaggerJsdoc({ definition, apis: [] }) as OpenAPIV3_1.Document;
+  return applyRfc9457ToOpenApi(swaggerJsdoc({ definition, apis: [] }) as OpenAPIV3_1.Document);
 };

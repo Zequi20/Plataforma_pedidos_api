@@ -75,7 +75,7 @@ apps/<name>-svc/
 ## Uso de la libreria compartida
 `@apipedidos/shared` expone piezas comunes:
 - Logging (`createLogger`, request logger).
-- `HttpError` + `createErrorHandler` (problema RFC7807).
+- `HttpError` + `createErrorHandler` (problem details RFC9457).
 - Request id, metrics HTTP, idempotency middleware.
 - RBAC (`assertPermission`, `listPermissionsForRoles`).
 - Outbox/event helpers.

@@ -11,6 +11,7 @@ import {
   createErrorHandler,
   createHttpMetrics,
   createIdempotencyMiddleware,
+  createNotFoundHandler,
   createRequestLogger,
   requestIdMiddleware
 } from '@apipedidos/shared';
@@ -61,6 +62,7 @@ export const createApp = ({ logger, prisma, redis }: AppDependencies): Express =
     res.json(openApiDocument);
   });
 
+  app.use(createNotFoundHandler());
   app.use(createErrorHandler(logger));
 
   return app;

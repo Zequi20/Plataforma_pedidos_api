@@ -2,7 +2,7 @@ import type { Express, NextFunction, Request, RequestHandler, Response } from 'e
 import type { PrismaClient } from '#prisma/client';
 import type { Logger } from 'pino';
 
-import type { MetricsFeature } from '@apipedidos/shared';
+import { HttpError, type MetricsFeature } from '@apipedidos/shared';
 
 interface HealthDependencies {
   logger: Logger;
@@ -34,15 +34,17 @@ export const registerHealthRoutes = (app: Express, { logger, prisma, metrics }: 
     res.status(200).json({ status: 'healthy' });
   });
 
-  app.get('/ready', (_req, res)  => {
+  app.get('/ready', wrapHandler(async (_req, res) => {
     try {
-      prisma.$queryRaw`SELECT 1`;
+      await prisma.$queryRaw`SELECT 1`;
       res.status(200).json({ status: 'ready' });
     } catch (error) {
       logger.error({ error }, 'Auth service readiness probe failed');
-      res.status(503).json({ status: 'degraded' });
+      throw new HttpError(503, {
+        detail: 'Auth service readiness check failed'
+      });
     }
-  });
+  }));
 
   app.get('/metrics', wrapHandler(metrics.endpoint));
 };

@@ -1,4 +1,5 @@
 import swaggerJsdoc from 'swagger-jsdoc';
+import { applyRfc9457ToOpenApi } from '@apipedidos/shared';
 
 import { env } from './env';
 
@@ -362,5 +363,5 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
     apis: []
   }) as unknown;
 
-  return document as OpenApiSpecification;
+  return applyRfc9457ToOpenApi(document as OpenApiSpecification);
 };
