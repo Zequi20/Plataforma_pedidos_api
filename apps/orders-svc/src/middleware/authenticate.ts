@@ -68,6 +68,7 @@ export const createAuthenticate = (authClient: AuthClient): RequestHandler => {
       const primaryRole = roles[0] ?? 'CUSTOMER';
       const permissions = coercePermissions(introspection.perms);
       const merchantId = introspection.merchantId ? Number(introspection.merchantId) : undefined;
+      const courierId = introspection.courierId ? Number(introspection.courierId) : undefined;
 
       const user: AuthenticatedUser = {
         id: introspection.sub,
@@ -76,7 +77,7 @@ export const createAuthenticate = (authClient: AuthClient): RequestHandler => {
         permissions,
         email: introspection.email,
         merchantId: merchantId && Number.isFinite(merchantId) ? merchantId : undefined,
-        courierId: introspection.courierId
+        courierId: courierId && Number.isFinite(courierId) ? courierId : undefined
       };
 
       req.user = user;

@@ -7,12 +7,9 @@
     "declaration": true,
     "declarationMap": true,
     "noEmit": false,
-    "baseUrl": ".",
     "paths": {
-      "#prisma/client": [".prisma/orders-client/index"],
-      "#prisma/client/*": [
-        ".prisma/orders-client/*"
-      ]
+      "#prisma/client": ["./.prisma/orders-client/index"],
+      "#prisma/client/*": ["./.prisma/orders-client/*"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.d.ts", "scripts/**/*.ts", "prisma/**/*.ts", "tests/**/*.ts"],

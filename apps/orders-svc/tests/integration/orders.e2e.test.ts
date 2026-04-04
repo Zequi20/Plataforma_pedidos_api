@@ -5,7 +5,7 @@ import { OrderStatus } from '#prisma/client';
 import { makeCustomerToken, makeIdempotencyKey, makeMerchantToken } from '../setup-env';
 import { createTestApp, resetState, shutdown } from '../helpers/test-context';
 
-let request: ReturnType<typeof createTestApp>['request'];
+let request: Awaited<ReturnType<typeof createTestApp>>['request'];
 
 beforeAll(async () => {
   const app = await createTestApp();

@@ -1,9 +1,18 @@
 import type { Server as HttpServer } from 'node:http';
+import type { PrismaClient } from '#prisma/client';
 
-import { Server } from 'socket.io';
-import type { Logger } from '@apipedidos/shared';
+import { Server, type Socket } from 'socket.io';
+import {
+  hasPermission,
+  listPermissionsForRoles,
+  type AuthenticatedUser,
+  type Logger,
+  type Permission,
+  type RoleName
+} from '@apipedidos/shared';
 
 import { env } from '../env';
+import type { AuthClient, IntrospectResponse } from '../modules/auth/auth-client';
 
 export interface OrderRealtimePayload {
   id: string;
@@ -16,13 +25,123 @@ export interface OrderRealtimePayload {
   snapshot: unknown;
 }
 
-export class OrdersGateway {
-  private io: Server | undefined;
+interface OrdersJoinPayload {
+  orderId?: number | string;
+}
 
-  constructor(private readonly logger: Logger) {}
+interface UsersJoinPayload {
+  userId?: number | string;
+}
+
+interface SocketAck {
+  (result: { ok: boolean; error?: string }): void;
+}
+
+type EmptyEvents = Record<string, never>;
+type GatewaySocket = Socket<EmptyEvents, EmptyEvents, EmptyEvents, GatewaySocketData>;
+
+interface GatewaySocketData {
+  user?: AuthenticatedUser;
+}
+
+const ALL_ROLES: RoleName[] = ['ADMIN', 'MERCHANT', 'COURIER', 'CUSTOMER'];
+const KNOWN_ROLES = new Set<RoleName>(ALL_ROLES);
+const KNOWN_PERMISSIONS = new Set<Permission>(listPermissionsForRoles(ALL_ROLES));
+
+const isRoleName = (value: string): value is RoleName => KNOWN_ROLES.has(value as RoleName);
+const isPermission = (value: string): value is Permission =>
+  KNOWN_PERMISSIONS.has(value as Permission);
+
+const toOptionalPositiveInteger = (value: unknown): number | undefined => {
+  if (typeof value === 'number' && Number.isInteger(value) && value > 0) {
+    return value;
+  }
+
+  if (typeof value === 'string' && /^\d+$/.test(value)) {
+    const parsed = Number(value);
+    if (Number.isInteger(parsed) && parsed > 0) {
+      return parsed;
+    }
+  }
+
+  return undefined;
+};
+
+const parseBearerToken = (value: unknown): string | undefined => {
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+
+  const [scheme, token, ...rest] = trimmed.split(/\s+/);
+  if (rest.length > 0) {
+    return undefined;
+  }
+
+  if (token) {
+    return scheme.toLowerCase() === 'bearer' ? token : undefined;
+  }
+
+  return scheme;
+};
+
+const coerceRoles = (payload: { roles?: string[]; role?: string }): RoleName[] => {
+  const fromList = (payload.roles ?? []).filter(isRoleName);
+  if (fromList.length > 0) {
+    return fromList;
+  }
+
+  if (payload.role && isRoleName(payload.role)) {
+    return [payload.role];
+  }
+
+  return ['CUSTOMER'];
+};
+
+const coercePermissions = (perms?: string[]): Permission[] => {
+  if (!perms) {
+    return [];
+  }
+
+  return perms.filter(isPermission);
+};
+
+const toSocketUser = (introspection: IntrospectResponse): AuthenticatedUser | undefined => {
+  if (!introspection.active) {
+    return undefined;
+  }
+
+  const roles = coerceRoles(introspection);
+  const primaryRole = roles[0] ?? 'CUSTOMER';
+  const merchantId = toOptionalPositiveInteger(introspection.merchantId);
+  const courierId = toOptionalPositiveInteger(introspection.courierId);
+
+  return {
+    id: introspection.sub,
+    role: primaryRole,
+    roles,
+    permissions: coercePermissions(introspection.perms),
+    email: introspection.email,
+    merchantId,
+    courierId
+  };
+};
+
+export class OrdersGateway {
+  private io: Server<EmptyEvents, EmptyEvents, EmptyEvents, GatewaySocketData> | undefined;
+
+  constructor(
+    private readonly logger: Logger,
+    private readonly prisma: PrismaClient,
+    private readonly authClient: AuthClient
+  ) {}
 
   initialize(httpServer: HttpServer): void {
-    this.io = new Server(httpServer, {
+    this.io = new Server<EmptyEvents, EmptyEvents, EmptyEvents, GatewaySocketData>(httpServer, {
       path: env.SOCKET_PATH,
       cors: env.SOCKET_CORS_ORIGIN
         ? {
@@ -32,35 +151,42 @@ export class OrdersGateway {
         : undefined
     });
 
+    this.io.use((socket, next) => {
+      void this.authenticateSocket(socket)
+        .then(user => {
+          if (!user) {
+            next(new Error('Unauthorized'));
+            return;
+          }
+
+          socket.data.user = user;
+          next();
+        })
+        .catch((error: unknown) => {
+          this.logger.warn({ error }, 'Socket authentication failed');
+          next(new Error('Unauthorized'));
+        });
+    });
+
     this.io.on('connection', socket => {
-      this.logger.debug({ socketId: socket.id }, 'Socket connected');
+      const user = this.requireSocketUser(socket);
+      void socket.join(this.userRoom(user.id));
+      this.logger.debug({ socketId: socket.id, userId: user.id }, 'Socket connected');
 
-      socket.on('orders.join', ({ orderId }: { orderId?: string }) => {
-        if (!orderId) {
-          return;
-        }
-        void socket.join(`room:order:${orderId}`);
+      socket.on('orders.join', (payload: OrdersJoinPayload, ack?: SocketAck) => {
+        void this.joinOrderRoom(socket, payload, ack);
       });
 
-      socket.on('users.join', ({ userId }: { userId?: number | string }) => {
-        if (userId === undefined || userId === null) {
-          return;
-        }
-        void socket.join(`room:user:${String(userId)}`);
+      socket.on('users.join', (payload: UsersJoinPayload, ack?: SocketAck) => {
+        this.joinUserRoom(socket, payload, ack);
       });
 
-      socket.on('orders.leave', ({ orderId }: { orderId?: string }) => {
-        if (!orderId) {
-          return;
-        }
-        void socket.leave(`room:order:${orderId}`);
+      socket.on('orders.leave', (payload: OrdersJoinPayload, ack?: SocketAck) => {
+        this.leaveOrderRoom(socket, payload, ack);
       });
 
-      socket.on('users.leave', ({ userId }: { userId?: number | string }) => {
-        if (userId === undefined || userId === null) {
-          return;
-        }
-        void socket.leave(`room:user:${String(userId)}`);
+      socket.on('users.leave', (payload: UsersJoinPayload, ack?: SocketAck) => {
+        this.leaveUserRoom(socket, payload, ack);
       });
 
       socket.on('disconnect', reason => {
@@ -73,13 +199,189 @@ export class OrdersGateway {
     if (!this.io) {
       return;
     }
-    this.io.to(`room:order:${orderId}`).emit(event, payload);
+    this.io.to(this.orderRoom(orderId)).emit(event, payload);
   }
 
   emitToUser(userId: number, event: string, payload: OrderRealtimePayload): void {
     if (!this.io) {
       return;
     }
-    this.io.to(`room:user:${String(userId)}`).emit(event, payload);
+    this.io.to(this.userRoom(userId)).emit(event, payload);
+  }
+
+  private async authenticateSocket(socket: GatewaySocket): Promise<AuthenticatedUser | undefined> {
+    const token = this.extractToken(socket);
+    if (!token) {
+      return undefined;
+    }
+
+    const introspection = await this.authClient.introspect(token);
+    return toSocketUser(introspection);
+  }
+
+  private extractToken(socket: GatewaySocket): string | undefined {
+    const fromAuth = parseBearerToken((socket.handshake.auth as { token?: unknown } | undefined)?.token);
+    if (fromAuth) {
+      return fromAuth;
+    }
+
+    const authorization = socket.handshake.headers.authorization;
+    const fromHeader = parseBearerToken(Array.isArray(authorization) ? authorization[0] : authorization);
+    if (fromHeader) {
+      return fromHeader;
+    }
+
+    const tokenQuery = socket.handshake.query.token;
+    const firstQuery = Array.isArray(tokenQuery) ? tokenQuery[0] : tokenQuery;
+    return parseBearerToken(firstQuery);
+  }
+
+  private requireSocketUser(socket: GatewaySocket): AuthenticatedUser {
+    const user = socket.data.user;
+    if (!user) {
+      throw new Error('Socket user missing');
+    }
+    return user;
+  }
+
+  private respond(ack: SocketAck | undefined, result: { ok: boolean; error?: string }): void {
+    if (!ack) {
+      return;
+    }
+
+    ack(result);
+  }
+
+  private parseOrderId(payload: OrdersJoinPayload | undefined): string | undefined {
+    if (!payload || payload.orderId === undefined || payload.orderId === null) {
+      return undefined;
+    }
+
+    const parsed = toOptionalPositiveInteger(payload.orderId);
+    return parsed ? String(parsed) : undefined;
+  }
+
+  private parseUserId(payload: UsersJoinPayload | undefined, fallback: number): number | undefined {
+    if (!payload || payload.userId === undefined || payload.userId === null) {
+      return fallback;
+    }
+
+    return toOptionalPositiveInteger(payload.userId);
+  }
+
+  private async joinOrderRoom(socket: GatewaySocket, payload: OrdersJoinPayload, ack?: SocketAck): Promise<void> {
+    const user = this.requireSocketUser(socket);
+    if (!hasPermission(user, 'orders:read')) {
+      this.respond(ack, { ok: false, error: 'Missing orders:read permission' });
+      return;
+    }
+
+    const orderId = this.parseOrderId(payload);
+    if (!orderId) {
+      this.respond(ack, { ok: false, error: 'orderId is required' });
+      return;
+    }
+
+    const canJoin = await this.canJoinOrderRoom(user, orderId);
+    if (!canJoin) {
+      this.respond(ack, { ok: false, error: 'Forbidden order room' });
+      return;
+    }
+
+    await socket.join(this.orderRoom(orderId));
+    this.respond(ack, { ok: true });
+  }
+
+  private joinUserRoom(socket: GatewaySocket, payload: UsersJoinPayload, ack?: SocketAck): void {
+    const user = this.requireSocketUser(socket);
+    const requestedUserId = this.parseUserId(payload, user.id);
+
+    if (!requestedUserId) {
+      this.respond(ack, { ok: false, error: 'userId is invalid' });
+      return;
+    }
+
+    if (requestedUserId !== user.id) {
+      this.respond(ack, { ok: false, error: 'Forbidden user room' });
+      return;
+    }
+
+    void socket.join(this.userRoom(user.id));
+    this.respond(ack, { ok: true });
+  }
+
+  private leaveOrderRoom(socket: GatewaySocket, payload: OrdersJoinPayload, ack?: SocketAck): void {
+    const orderId = this.parseOrderId(payload);
+    if (!orderId) {
+      this.respond(ack, { ok: false, error: 'orderId is required' });
+      return;
+    }
+
+    void socket.leave(this.orderRoom(orderId));
+    this.respond(ack, { ok: true });
+  }
+
+  private leaveUserRoom(socket: GatewaySocket, payload: UsersJoinPayload, ack?: SocketAck): void {
+    const user = this.requireSocketUser(socket);
+    const requestedUserId = this.parseUserId(payload, user.id);
+
+    if (!requestedUserId) {
+      this.respond(ack, { ok: false, error: 'userId is invalid' });
+      return;
+    }
+
+    if (requestedUserId !== user.id) {
+      this.respond(ack, { ok: false, error: 'Forbidden user room' });
+      return;
+    }
+
+    void socket.leave(this.userRoom(user.id));
+    this.respond(ack, { ok: true });
+  }
+
+  private async canJoinOrderRoom(user: AuthenticatedUser, orderId: string): Promise<boolean> {
+    const parsedOrderId = Number(orderId);
+    if (!Number.isInteger(parsedOrderId) || parsedOrderId <= 0) {
+      return false;
+    }
+
+    if (user.roles.includes('ADMIN')) {
+      return true;
+    }
+
+    const order = await this.prisma.order.findUnique({
+      where: { id: parsedOrderId },
+      select: {
+        customerId: true,
+        merchantId: true,
+        courierId: true
+      }
+    });
+
+    if (!order) {
+      return false;
+    }
+
+    if (user.id === order.customerId) {
+      return true;
+    }
+
+    if (user.merchantId && user.merchantId === order.merchantId) {
+      return true;
+    }
+
+    if (user.courierId && order.courierId && user.courierId === order.courierId) {
+      return true;
+    }
+
+    return false;
+  }
+
+  private orderRoom(orderId: string): string {
+    return `room:order:${orderId}`;
+  }
+
+  private userRoom(userId: number): string {
+    return `room:user:${String(userId)}`;
   }
 }

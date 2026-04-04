@@ -213,7 +213,7 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
        -d '{ "toStatus": "CONFIRMED", "expectedVersion": 0 }'
      ```
    - Asignar repartidor (`POST /orders/{id}/assign`) y listar pedidos filtrando por `status`, `merchantId`, etc.
-4. **Tiempo real:** conecta un cliente Socket.IO (`path` por defecto `/ws`) y únete a `room:order:{orderId}` para recibir `orders.updated`.
+4. **Tiempo real:** conecta un cliente Socket.IO (`path` por defecto `/ws`) autenticado con Bearer token, y únete a `room:order:{orderId}` (vía `orders.join`) para recibir `orders.updated`.
 
 ### Servicio de Notificaciones (`apps/notify-svc`, puerto 3003)
 

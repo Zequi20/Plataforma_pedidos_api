@@ -4,8 +4,9 @@ import { vi } from 'vitest';
 
 process.env.NODE_ENV ??= 'test';
 process.env.SERVICE_NAME ??= 'orders-svc';
-process.env.PORT ??= '0';
+process.env.PORT ??= '3002';
 process.env.DATABASE_URL ??= 'postgresql://postgres:postgres@localhost:5432/orders_svc_test';
+process.env.DIRECT_URL ??= process.env.DATABASE_URL;
 process.env.REDIS_URL ??= 'redis://localhost:6379/1';
 process.env.AUTH_SVC_INTROSPECT_URL ??= 'http://auth-svc.test/api/v1/introspect';
 process.env.AUTH_SVC_TIMEOUT_MS ??= '500';
@@ -70,13 +71,15 @@ const catalogProducts = new Map<number, unknown>([
   ]
 ]);
 
-const toUrlString = (input: RequestInfo | URL): string => {
+type FetchInput = string | URL | Request;
+
+const toUrlString = (input: FetchInput): string => {
   if (typeof input === 'string') return input;
   if (input instanceof URL) return input.toString();
   return input.url;
 };
 
-vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+vi.stubGlobal('fetch', async (input: FetchInput, init?: RequestInit) => {
   const url = toUrlString(input);
   const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
 

@@ -2,7 +2,7 @@ import 'express-async-errors';
 
 import compression from 'compression';
 import cors from 'cors';
-import express, { type Express } from 'express';
+import express, { type Express, type RequestHandler } from 'express';
 import helmet from 'helmet';
 import swaggerUi from 'swagger-ui-express';
 
@@ -13,7 +13,7 @@ import {
   createNotFoundHandler,
   createRequestLogger,
   requestIdMiddleware,
-  type Logger
+  type Logger,
 } from '@apipedidos/shared';
 import type { PrismaClient } from '#prisma/client';
 import type { Redis } from 'ioredis';
@@ -33,13 +33,20 @@ export interface AppDependencies {
   prisma: PrismaClient;
   redis: Redis;
   gateway: OrdersGateway;
+  authClient?: AuthClient;
 }
 
-export const createApp = ({ logger, prisma, redis, gateway }: AppDependencies): Express => {
+export const createApp = ({
+  logger,
+  prisma,
+  redis,
+  gateway,
+  authClient: existingAuthClient,
+}: AppDependencies): Express => {
   const app = express();
   const metrics = createHttpMetrics(env.SERVICE_NAME);
   const idempotencyStore = new NamespacedIdempotencyStore(prisma, redis);
-  const authClient = new AuthClient(logger);
+  const authClient = existingAuthClient ?? new AuthClient(logger);
   const productsClient = new ProductsClient(logger);
   const authenticate = createAuthenticate(authClient);
 
@@ -50,20 +57,28 @@ export const createApp = ({ logger, prisma, redis, gateway }: AppDependencies): 
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: true }));
   app.use(requestIdMiddleware);
-  app.use(createRequestLogger(logger));
+  app.use(createRequestLogger(logger) as unknown as RequestHandler);
   app.use(metrics.middleware);
   app.use(createIdempotencyMiddleware(idempotencyStore));
 
   const document = buildOpenApiSpecification();
   registerHealthRoutes(app, { logger, prisma, metrics });
-  registerOrderRoutes(app, { logger, prisma, redis, gateway, authenticate, productsClient, authClient });
+  registerOrderRoutes(app, {
+    logger,
+    prisma,
+    redis,
+    gateway,
+    authenticate,
+    productsClient,
+    authClient,
+  });
 
   app.use(
     '/docs',
     swaggerUi.serve,
     swaggerUi.setup(undefined, {
-      swaggerOptions: { url: '/openapi.json' }
-    })
+      swaggerOptions: { url: '/openapi.json' },
+    }),
   );
   app.get('/openapi.json', (_req, res) => res.json(document));
 

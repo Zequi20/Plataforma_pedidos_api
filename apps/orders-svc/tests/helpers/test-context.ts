@@ -8,6 +8,7 @@ import type { Redis as RedisClient } from 'ioredis';
 import pino from 'pino';
 import request, { type SuperTest, type Test } from 'supertest';
 
+import { AuthClient } from '../../src/modules/auth/auth-client';
 import { createApp } from '../../src/server';
 import { OrdersGateway } from '../../src/ws/orders-gateway';
 
@@ -55,15 +56,22 @@ export const getRedis = (): RedisClient => {
     redis = new Redis();
   }
 
-  return redis;
+  return redis as RedisClient;
 };
 
 export const createTestApp = async () => {
   const prismaClient = await getPrisma();
   const redisClient = getRedis();
   const logger = pino({ level: 'silent' });
-  const gateway = new OrdersGateway(logger);
-  const app = createApp({ logger, prisma: prismaClient, redis: redisClient as unknown as RedisClient, gateway });
+  const authClient = new AuthClient(logger);
+  const gateway = new OrdersGateway(logger, prismaClient, authClient);
+  const app = createApp({
+    logger,
+    prisma: prismaClient,
+    redis: redisClient as unknown as RedisClient,
+    gateway,
+    authClient
+  });
   const server = createServer(app);
   gateway.initialize(server);
 

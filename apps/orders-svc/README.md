@@ -103,10 +103,20 @@ curl 'http://localhost:3002/api/v1/orders?status=PLACED,CONFIRMED' \
 - Salas por pedido: `room:order:{orderId}`
 - Salas por usuario: `room:user:{userId}`
 - Eventos emitidos: `orders.updated`, `order.created`, `order.assigned`, `order.updated`
+- Requiere token Bearer válido en el handshake (`auth.token`, header `Authorization` o `?token=`).
+- El usuario se une automáticamente a su `room:user:{userId}`.
+- `orders.join` valida permisos y ownership del pedido antes de unir a la sala.
 
 ```
-const socket = io('http://localhost:3002', { path: '/ws' });
-socket.emit('orders.join', { orderId: '<orderId>' });
+const socket = io('http://localhost:3002', {
+  path: '/ws',
+  auth: { token: 'Bearer <jwt>' }
+});
+
+socket.emit('orders.join', { orderId: '<orderId>' }, result => {
+  if (!result.ok) console.error(result.error);
+});
+
 socket.on('orders.updated', payload => console.log(payload));
 ```
 
