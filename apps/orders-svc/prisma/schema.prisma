@@ -18,6 +18,11 @@ enum OrderStatus {
   CANCELED
 }
 
+enum OrderFulfillmentType {
+  DELIVERY
+  PICKUP
+}
+
 enum OutboxStatus {
   PENDING
   PROCESSING
@@ -30,11 +35,12 @@ model Order {
   customerId  Int
   merchantId  Int
   courierId   Int?
+  fulfillmentType OrderFulfillmentType @default(DELIVERY)
   status      OrderStatus @default(PLACED)
   items       Json
   total       Decimal     @db.Decimal(12, 2)
   currency    String      @db.VarChar(3)
-  address     String
+  address     String?
   notes       String?
   version     Int         @default(0)
   createdAt   DateTime    @default(now())

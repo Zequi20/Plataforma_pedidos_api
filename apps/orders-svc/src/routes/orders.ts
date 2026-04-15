@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import type { Express, Request, RequestHandler } from 'express';
 import { Router } from 'express';
-import { OrderStatus, type PrismaClient } from '#prisma/client';
+import { OrderFulfillmentType, OrderStatus, type PrismaClient } from '#prisma/client';
 import type { Redis } from 'ioredis';
 import type { Logger } from '@apipedidos/shared';
 import { z } from 'zod';
@@ -24,7 +24,7 @@ import {
   type UpdateStatusInput
 } from '../modules/orders/order-service';
 import type { AuthClient } from '../modules/auth/auth-client';
-import { ProductsClient, type ProductSnapshot } from '../modules/products/products-client';
+import type { ProductSnapshot, ProductsClient } from '../modules/products/products-client';
 import type { OrdersGateway } from '../ws/orders-gateway';
 
 interface OrdersDependencies {
@@ -49,13 +49,24 @@ const numericIdSchema = z.union([z.coerce.number().int().positive(), z.string().
   Number(value)
 );
 
-const createOrderSchema = z.object({
-  merchantId: numericIdSchema,
-  address: z.string().min(1).max(1024),
-  items: z.array(orderItemSchema).min(1),
-  currency: z.string().length(3).optional(),
-  notes: z.string().max(1000).optional()
-});
+const createOrderSchema = z
+  .object({
+    merchantId: numericIdSchema,
+    fulfillmentType: z.nativeEnum(OrderFulfillmentType).default(OrderFulfillmentType.DELIVERY),
+    address: z.string().max(1024).optional(),
+    items: z.array(orderItemSchema).min(1),
+    currency: z.string().length(3).optional(),
+    notes: z.string().max(1000).optional()
+  })
+  .superRefine((value, ctx) => {
+    if (value.fulfillmentType === OrderFulfillmentType.DELIVERY && !value.address?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['address'],
+        message: 'Address is required for delivery orders'
+      });
+    }
+  });
 
 const assignCourierSchema = z.object({
   courierId: numericIdSchema,
@@ -105,7 +116,7 @@ const parseOrderExpand = (value: unknown): Set<OrderExpandField> => {
   const expanded = new Set<OrderExpandField>();
 
   for (const raw of rawValues) {
-    const normalized = raw.trim().toLowerCase();
+    const normalized = String(raw).trim().toLowerCase();
     if (orderExpandFields.has(normalized as OrderExpandField)) {
       expanded.add(normalized as OrderExpandField);
     }
@@ -210,6 +221,12 @@ const normalizeCurrency = (currency?: string): string | undefined => {
   if (!currency) return undefined;
   const trimmed = currency.trim();
   return trimmed ? trimmed.toUpperCase() : undefined;
+};
+
+const normalizeAddress = (address?: string): string | null => {
+  if (!address) return null;
+  const trimmed = address.trim();
+  return trimmed ? trimmed : null;
 };
 
 const buildReferenceMap = <T extends { id: number }>(items: T[]): Record<number, T> => {
@@ -460,7 +477,8 @@ const toCreateOrderInput = (
 ): CreateOrderInput => ({
   merchantId: body.merchantId,
   customerId: actor.id,
-  address: body.address,
+  fulfillmentType: body.fulfillmentType,
+  address: normalizeAddress(body.address),
   items,
   currency,
   notes: body.notes ?? null,

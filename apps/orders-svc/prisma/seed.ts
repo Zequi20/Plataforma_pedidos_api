@@ -1,4 +1,4 @@
-import { PrismaClient, OrderStatus, Prisma } from '#prisma/client';
+import { PrismaClient, OrderStatus, OrderFulfillmentType, Prisma } from '#prisma/client';
 
 const prisma = new PrismaClient();
 
@@ -8,6 +8,7 @@ const seed = async (): Promise<void> => {
       customerId: 201,
       merchantId: 1,
       courierId: null,
+      fulfillmentType: OrderFulfillmentType.DELIVERY,
       status: OrderStatus.PLACED,
       items: [
         {
@@ -37,6 +38,6 @@ seed()
     console.error('Orders seed failed', error);
     process.exit(1);
   })
-  .finally(async () => {
-    await prisma.$disconnect();
+  .finally(() => {
+    void prisma.$disconnect();
   });

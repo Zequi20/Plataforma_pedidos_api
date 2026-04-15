@@ -34,7 +34,8 @@ const applyMigrations = () => {
     cwd: projectRoot,
     env: {
       ...process.env,
-      DATABASE_URL: databaseUrl
+      DATABASE_URL: databaseUrl,
+      DIRECT_URL: process.env.DIRECT_URL ?? databaseUrl
     },
     stdio: 'ignore'
   });

@@ -62,6 +62,7 @@ curl -X POST http://localhost:3002/api/v1/orders \
   -H 'Idempotency-Key: ORD-001' \
   -d '{
     "merchantId": 101,
+    "fulfillmentType": "DELIVERY",
     "address": "742 Evergreen Terrace",
     "currency": "PYG",
     "items": [
@@ -72,6 +73,25 @@ curl -X POST http://localhost:3002/api/v1/orders \
 
 `productId` y `quantity` son obligatorios; `sku`, `name` y `unitPrice` se validan contra el catálogo y se sobrescriben con los datos oficiales.
 ```
+
+### Crear pedido pickup (cliente)
+
+```
+curl -X POST http://localhost:3002/api/v1/orders \
+  -H 'Authorization: Bearer <customer-token>' \
+  -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: ORD-002' \
+  -d '{
+    "merchantId": 101,
+    "fulfillmentType": "PICKUP",
+    "currency": "PYG",
+    "items": [
+      { "productId": 1001, "quantity": 1 }
+    ]
+  }'
+```
+
+`address` es obligatorio para `DELIVERY` y opcional para `PICKUP`.
 
 ### Confirmar pedido (comercio)
 

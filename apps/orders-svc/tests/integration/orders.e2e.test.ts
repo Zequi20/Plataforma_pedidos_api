@@ -1,6 +1,6 @@
 import { describe, beforeAll, afterAll, beforeEach, it, expect } from 'vitest';
 
-import { OrderStatus } from '#prisma/client';
+import { OrderFulfillmentType, OrderStatus } from '#prisma/client';
 
 import { makeCustomerToken, makeIdempotencyKey, makeMerchantToken } from '../setup-env';
 import { createTestApp, resetState, shutdown } from '../helpers/test-context';
@@ -32,6 +32,18 @@ const createOrderPayload = () => ({
   ]
 });
 
+const createPickupOrderPayload = () => ({
+  merchantId: 101,
+  fulfillmentType: OrderFulfillmentType.PICKUP,
+  currency: 'PYG',
+  items: [
+    {
+      productId: 1001,
+      quantity: 1
+    }
+  ]
+});
+
 const customerHeaders = () => ({
   authorization: `Bearer ${makeCustomerToken()}`,
   'content-type': 'application/json'
@@ -43,6 +55,80 @@ const merchantHeaders = () => ({
 });
 
 describe('Orders API', () => {
+  it('creates pickup orders without address', async () => {
+    const created = await request()
+      .post('/api/v1/orders')
+      .set(customerHeaders())
+      .set('idempotency-key', makeIdempotencyKey())
+      .send(createPickupOrderPayload())
+      .expect(201);
+
+    expect(created.body.fulfillmentType).toBe(OrderFulfillmentType.PICKUP);
+    expect(created.body.address).toBeNull();
+  });
+
+  it('allows pickup orders to go from confirmed to delivered without assignment', async () => {
+    const created = await request()
+      .post('/api/v1/orders')
+      .set(customerHeaders())
+      .set('idempotency-key', makeIdempotencyKey())
+      .send(createPickupOrderPayload())
+      .expect(201);
+
+    const orderId = created.body.id as number;
+
+    const confirmed = await request()
+      .patch(`/api/v1/orders/${orderId}/status`)
+      .set(merchantHeaders())
+      .send({
+        toStatus: OrderStatus.CONFIRMED,
+        expectedVersion: 0
+      })
+      .expect(200);
+
+    expect(confirmed.body.status).toBe(OrderStatus.CONFIRMED);
+
+    const delivered = await request()
+      .patch(`/api/v1/orders/${orderId}/status`)
+      .set(merchantHeaders())
+      .send({
+        toStatus: OrderStatus.DELIVERED,
+        expectedVersion: confirmed.body.version
+      })
+      .expect(200);
+
+    expect(delivered.body.status).toBe(OrderStatus.DELIVERED);
+  });
+
+  it('rejects courier assignment for pickup orders', async () => {
+    const created = await request()
+      .post('/api/v1/orders')
+      .set(customerHeaders())
+      .set('idempotency-key', makeIdempotencyKey())
+      .send(createPickupOrderPayload())
+      .expect(201);
+
+    const orderId = created.body.id as number;
+
+    const confirmed = await request()
+      .patch(`/api/v1/orders/${orderId}/status`)
+      .set(merchantHeaders())
+      .send({
+        toStatus: OrderStatus.CONFIRMED,
+        expectedVersion: 0
+      })
+      .expect(200);
+
+    await request()
+      .post(`/api/v1/orders/${orderId}/assign`)
+      .set(merchantHeaders())
+      .send({
+        courierId: 501,
+        expectedVersion: confirmed.body.version
+      })
+      .expect(409);
+  });
+
   it('reuses the same response for duplicate idempotent create requests', async () => {
     const payload = createOrderPayload();
     const idempotencyKey = makeIdempotencyKey();

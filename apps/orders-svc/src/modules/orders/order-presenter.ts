@@ -1,4 +1,4 @@
-import type { OrderStatus } from '#prisma/client';
+import type { OrderFulfillmentType, OrderStatus } from '#prisma/client';
 
 import type { OrderWithHistory } from './order-service';
 
@@ -42,11 +42,12 @@ export interface OrderResponse {
   customer: EntityReference;
   merchant: EntityReference;
   courier: CourierReference | null;
+  fulfillmentType: OrderFulfillmentType;
   status: OrderStatus;
   items: OrderItemResponse[];
   total: string;
   currency: string;
-  address: string;
+  address: string | null;
   notes: string | null;
   version: number;
   createdAt: string;
@@ -82,11 +83,12 @@ export const presentOrder = (order: OrderWithHistory, refs?: OrderReferenceLooku
     customer: resolveReference(order.customerId, refs?.users) ?? { id: order.customerId },
     merchant: resolveReference(order.merchantId, refs?.merchants) ?? { id: order.merchantId },
     courier: resolveCourierReference(order.courierId, refs?.couriers),
+    fulfillmentType: order.fulfillmentType,
     status: order.status,
     items: (order.items as unknown as OrderItemResponse[]) ?? [],
     total: order.total.toString(),
     currency: order.currency,
-    address: order.address,
+    address: order.address ?? null,
     notes: order.notes ?? null,
     version: order.version,
     createdAt: order.createdAt.toISOString(),

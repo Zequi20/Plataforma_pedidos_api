@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { OrderStatus, Prisma, type PrismaClient } from '#prisma/client';
+import { OrderFulfillmentType, OrderStatus, Prisma, type PrismaClient } from '#prisma/client';
 import type { Logger } from '@apipedidos/shared';
 
 import {
@@ -14,11 +14,20 @@ import {
 import type { OrdersGateway, OrderRealtimePayload } from '../../ws/orders-gateway';
 import { OrderRepository } from './order-repository';
 
-const ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
+const DELIVERY_ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   PLACED: [OrderStatus.CONFIRMED, OrderStatus.CANCELED],
   CONFIRMED: [OrderStatus.ASSIGNED, OrderStatus.CANCELED],
   ASSIGNED: [OrderStatus.PICKED_UP, OrderStatus.CANCELED],
   PICKED_UP: [OrderStatus.DELIVERED],
+  DELIVERED: [],
+  CANCELED: []
+};
+
+const PICKUP_ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
+  PLACED: [OrderStatus.CONFIRMED, OrderStatus.CANCELED],
+  CONFIRMED: [OrderStatus.DELIVERED, OrderStatus.CANCELED],
+  ASSIGNED: [],
+  PICKED_UP: [],
   DELIVERED: [],
   CANCELED: []
 };
@@ -65,7 +74,8 @@ export interface OrderItemInput {
 export interface CreateOrderInput {
   merchantId: number;
   customerId: number;
-  address: string;
+  fulfillmentType: OrderFulfillmentType;
+  address?: string | null;
   items: OrderItemInput[];
   currency?: string;
   notes?: string | null;
@@ -141,11 +151,12 @@ export class OrderService {
           customerId: input.customerId,
           merchantId: input.merchantId,
           courierId: null,
+          fulfillmentType: input.fulfillmentType,
           status: OrderStatus.PLACED,
           items: serializedItems,
           total,
           currency: input.currency ?? 'PYG',
-          address: input.address,
+          address: input.address ?? null,
           notes: input.notes ?? null,
           statusHistory: {
             create: {
@@ -166,9 +177,11 @@ export class OrderService {
           customerId: order.customerId,
           merchantId: order.merchantId,
           status: order.status,
+          fulfillmentType: order.fulfillmentType,
           items: serializedItems,
           total: total.toString(),
           currency: order.currency,
+          address: order.address,
           createdAt: order.createdAt.toISOString()
         }
       );
@@ -201,6 +214,13 @@ export class OrderService {
       }
 
       this.ensureAssignmentAllowed(order, input);
+
+      if (order.fulfillmentType === OrderFulfillmentType.PICKUP) {
+        throw new HttpError(409, {
+          title: 'Order cannot be assigned',
+          detail: 'Pickup orders do not require courier assignment'
+        });
+      }
 
       if (!ASSIGNMENT_ALLOWED_STATUSES.includes(order.status)) {
         throw new HttpError(409, {
@@ -284,7 +304,7 @@ export class OrderService {
         return;
       }
 
-      const allowedStatuses = ORDER_TRANSITIONS[order.status] ?? [];
+      const allowedStatuses = this.resolveAllowedTransitions(order.status, order.fulfillmentType);
       if (!allowedStatuses.includes(input.toStatus)) {
         throw new HttpError(409, {
           title: 'Invalid transition',
@@ -462,5 +482,17 @@ export class OrderService {
     if (order.courierId) {
       this.gateway.emitToUser(order.courierId, event, payload);
     }
+  }
+
+  private resolveAllowedTransitions(
+    currentStatus: OrderStatus,
+    fulfillmentType: OrderFulfillmentType
+  ): OrderStatus[] {
+    const transitions =
+      fulfillmentType === OrderFulfillmentType.PICKUP
+        ? PICKUP_ORDER_TRANSITIONS
+        : DELIVERY_ORDER_TRANSITIONS;
+
+    return transitions[currentStatus] ?? [];
   }
 }

@@ -80,6 +80,10 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               customer: { $ref: '#/components/schemas/EntityReference' },
               merchant: { $ref: '#/components/schemas/EntityReference' },
               courier: { $ref: '#/components/schemas/CourierReference', nullable: true },
+              fulfillmentType: {
+                type: 'string',
+                enum: ['DELIVERY', 'PICKUP']
+              },
               status: {
                 type: 'string',
                 enum: ['PLACED', 'CONFIRMED', 'ASSIGNED', 'PICKED_UP', 'DELIVERED', 'CANCELED']
@@ -90,7 +94,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               },
               total: { type: 'string' },
               currency: { type: 'string' },
-              address: { type: 'string' },
+              address: { type: 'string', nullable: true },
               notes: { type: 'string', nullable: true },
               version: { type: 'integer' },
               createdAt: { type: 'string', format: 'date-time' },
@@ -104,6 +108,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               'id',
               'customer',
               'merchant',
+              'fulfillmentType',
               'status',
               'items',
               'total',
@@ -119,7 +124,16 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
             type: 'object',
             properties: {
               merchantId: { type: 'integer', format: 'int32' },
-              address: { type: 'string' },
+              fulfillmentType: {
+                type: 'string',
+                enum: ['DELIVERY', 'PICKUP'],
+                default: 'DELIVERY'
+              },
+              address: {
+                type: 'string',
+                nullable: true,
+                description: 'Required when fulfillmentType is DELIVERY'
+              },
               currency: { type: 'string', minLength: 3, maxLength: 3 },
               notes: { type: 'string' },
               items: {
@@ -127,7 +141,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
                 items: { $ref: '#/components/schemas/OrderItem' }
               }
             },
-            required: ['merchantId', 'address', 'items']
+            required: ['merchantId', 'items']
           },
           AssignCourierRequest: {
             type: 'object',

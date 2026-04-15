@@ -203,7 +203,15 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
        -H 'Authorization: Bearer <customer-token>' \
        -H 'Content-Type: application/json' \
        -H 'Idempotency-Key: ORD-001' \
-       -d '{ "merchantId": 101, "address": "742 Evergreen Terrace", "currency": "PYG", "items": [{ "productId": 1001, "quantity": 2 }] }'
+       -d '{ "merchantId": 101, "fulfillmentType": "DELIVERY", "address": "742 Evergreen Terrace", "currency": "PYG", "items": [{ "productId": 1001, "quantity": 2 }] }'
+     ```
+   - Crear pedido para retiro en tienda (sin repartidor):
+     ```bash
+     curl -X POST http://localhost:3002/api/v1/orders \
+       -H 'Authorization: Bearer <customer-token>' \
+       -H 'Content-Type: application/json' \
+       -H 'Idempotency-Key: ORD-002' \
+       -d '{ "merchantId": 101, "fulfillmentType": "PICKUP", "currency": "PYG", "items": [{ "productId": 1001, "quantity": 1 }] }'
      ```
    - Cambiar estado con control de versión:
      ```bash
