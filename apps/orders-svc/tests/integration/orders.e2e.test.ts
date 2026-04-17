@@ -151,6 +151,74 @@ describe('Orders API', () => {
     expect(second.body.version).toBe(first.body.version);
   });
 
+  it('adds products to an existing order and recalculates totals', async () => {
+    const created = await request()
+      .post('/api/v1/orders')
+      .set(customerHeaders())
+      .set('idempotency-key', makeIdempotencyKey())
+      .send(createOrderPayload())
+      .expect(201);
+
+    const orderId = created.body.id as number;
+
+    const updated = await request()
+      .patch(`/api/v1/orders/${orderId}/items`)
+      .set(customerHeaders())
+      .send({
+        expectedVersion: created.body.version,
+        items: [{ productId: 1002, quantity: 1 }]
+      })
+      .expect(200);
+
+    expect(updated.body.version).toBe(created.body.version + 1);
+    expect(updated.body.total).toBe('49.90');
+
+    const items = updated.body.items as Array<{ productId: number; quantity: number }>;
+    const existingItem = items.find(item => item.productId === 1001);
+    const appendedItem = items.find(item => item.productId === 1002);
+
+    expect(existingItem?.quantity).toBe(2);
+    expect(appendedItem?.quantity).toBe(1);
+  });
+
+  it('rejects adding items when the order is already assigned', async () => {
+    const created = await request()
+      .post('/api/v1/orders')
+      .set(customerHeaders())
+      .set('idempotency-key', makeIdempotencyKey())
+      .send(createOrderPayload())
+      .expect(201);
+
+    const orderId = created.body.id as number;
+
+    const confirmed = await request()
+      .patch(`/api/v1/orders/${orderId}/status`)
+      .set(merchantHeaders())
+      .send({
+        toStatus: OrderStatus.CONFIRMED,
+        expectedVersion: created.body.version
+      })
+      .expect(200);
+
+    const assigned = await request()
+      .post(`/api/v1/orders/${orderId}/assign`)
+      .set(merchantHeaders())
+      .send({
+        courierId: 501,
+        expectedVersion: confirmed.body.version
+      })
+      .expect(200);
+
+    await request()
+      .patch(`/api/v1/orders/${orderId}/items`)
+      .set(customerHeaders())
+      .send({
+        expectedVersion: assigned.body.version,
+        items: [{ productId: 1002, quantity: 1 }]
+      })
+      .expect(409);
+  });
+
   it('detects optimistic locking conflicts on stale status updates', async () => {
     const payload = createOrderPayload();
 

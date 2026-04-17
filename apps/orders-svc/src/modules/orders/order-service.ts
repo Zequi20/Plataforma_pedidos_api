@@ -33,6 +33,7 @@ const PICKUP_ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
 };
 
 const ASSIGNMENT_ALLOWED_STATUSES: OrderStatus[] = [OrderStatus.CONFIRMED];
+const ITEMS_UPDATE_ALLOWED_STATUSES: OrderStatus[] = [OrderStatus.PLACED, OrderStatus.CONFIRMED];
 
 const advisoryKey = (orderId: number | string): bigint => {
   const hash = createHash('sha256').update(orderId.toString()).digest('hex');
@@ -48,6 +49,85 @@ const serializeOrderItems = (items: OrderItemInput[]): Prisma.InputJsonValue =>
     quantity: item.quantity,
     unitPrice: item.unitPrice
   })) as Prisma.JsonArray;
+
+const parseOrderItems = (items: Prisma.JsonValue): OrderItemInput[] => {
+  if (!Array.isArray(items)) {
+    return [];
+  }
+
+  return items
+    .map(item => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        return null;
+      }
+
+      const candidate = item as Record<string, unknown>;
+      const productId = Number(candidate.productId);
+      const quantity = Number(candidate.quantity);
+      const unitPrice = Number(candidate.unitPrice);
+      const name = candidate.name;
+      const sku = candidate.sku;
+
+      if (
+        !Number.isInteger(productId) ||
+        productId <= 0 ||
+        !Number.isInteger(quantity) ||
+        quantity <= 0 ||
+        !Number.isFinite(unitPrice) ||
+        unitPrice <= 0 ||
+        typeof name !== 'string' ||
+        name.length === 0
+      ) {
+        return null;
+      }
+
+      return {
+        productId,
+        quantity,
+        unitPrice,
+        name,
+        sku: typeof sku === 'string' ? sku : undefined
+      } satisfies OrderItemInput;
+    })
+    .filter((item): item is OrderItemInput => item !== null);
+};
+
+const mergeOrderItems = (existingItems: OrderItemInput[], incomingItems: OrderItemInput[]): OrderItemInput[] => {
+  const merged = existingItems.map(item => ({ ...item }));
+  const indexByProductId = new Map<number, number>();
+
+  merged.forEach((item, index) => {
+    indexByProductId.set(item.productId, index);
+  });
+
+  for (const incoming of incomingItems) {
+    const existingIndex = indexByProductId.get(incoming.productId);
+    if (existingIndex === undefined) {
+      merged.push({ ...incoming });
+      indexByProductId.set(incoming.productId, merged.length - 1);
+      continue;
+    }
+
+    const current = merged[existingIndex];
+    if (!current) {
+      continue;
+    }
+
+    current.quantity += incoming.quantity;
+    current.name = incoming.name;
+    current.sku = incoming.sku;
+    current.unitPrice = incoming.unitPrice;
+  }
+
+  return merged;
+};
+
+const calculateOrderTotal = (items: OrderItemInput[]): Prisma.Decimal =>
+  items.reduce((sum, item) => {
+    const price = new Prisma.Decimal(item.unitPrice);
+    const line = price.mul(item.quantity);
+    return sum.add(line);
+  }, new Prisma.Decimal(0));
 
 const formatOrderId = (orderId: number | string): string => orderId.toString();
 
@@ -102,6 +182,15 @@ export interface UpdateStatusInput {
   courierId?: number | null;
 }
 
+export interface AddOrderItemsInput {
+  orderId: number;
+  expectedVersion: number;
+  items: OrderItemInput[];
+  actorId: number;
+  actorRoles: RoleName[];
+  merchantId?: number | null;
+}
+
 export interface ListOrdersFilters {
   customerId?: number;
   merchantId?: number;
@@ -138,11 +227,7 @@ export class OrderService {
   }
 
   async createOrder(input: CreateOrderInput): Promise<OrderWithHistory> {
-    const total = input.items.reduce((sum, item) => {
-      const price = new Prisma.Decimal(item.unitPrice);
-      const line = price.mul(item.quantity);
-      return sum.add(line);
-    }, new Prisma.Decimal(0));
+    const total = calculateOrderTotal(input.items);
     const serializedItems = serializeOrderItems(input.items);
 
     const orderId = await this.prisma.$transaction(async tx => {
@@ -367,6 +452,83 @@ export class OrderService {
     return order;
   }
 
+  async addItems(input: AddOrderItemsInput): Promise<OrderWithHistory> {
+    const orderId = input.orderId;
+
+    await this.prisma.$transaction(async tx => {
+      const order = await this.repository.findById(orderId, tx);
+      if (!order) {
+        throw new HttpError(404, {
+          title: 'Order not found',
+          detail: 'Order does not exist'
+        });
+      }
+
+      this.ensureItemsUpdateAllowed(order, input);
+
+      if (!ITEMS_UPDATE_ALLOWED_STATUSES.includes(order.status)) {
+        throw new HttpError(409, {
+          title: 'Order cannot be updated',
+          detail: `Order status ${order.status} does not allow adding items`
+        });
+      }
+
+      const currentItems = parseOrderItems(order.items);
+      const mergedItems = mergeOrderItems(currentItems, input.items);
+      const total = calculateOrderTotal(mergedItems);
+      const serializedItems = serializeOrderItems(mergedItems);
+      const addedItems = serializeOrderItems(input.items);
+
+      try {
+        await this.repository.updateByIdAndVersion(
+          orderId,
+          input.expectedVersion,
+          {
+            items: serializedItems,
+            total,
+            version: { increment: 1 }
+          },
+          tx
+        );
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+          throw new HttpError(409, {
+            title: 'Version conflict',
+            detail: 'Order has been modified, please reload'
+          });
+        }
+        throw error;
+      }
+
+      const outbox = createOutboxEvent<Prisma.InputJsonValue>(
+        'orders.order.items_updated',
+        formatOrderId(orderId),
+        {
+          orderId: formatOrderId(orderId),
+          customerId: order.customerId,
+          merchantId: order.merchantId,
+          courierId: order.courierId,
+          addedItems,
+          items: serializedItems,
+          total: total.toString(),
+          currency: order.currency,
+          updatedBy: input.actorId,
+          updatedAt: new Date().toISOString()
+        }
+      );
+
+      await this.persistOutboxEvent(tx, outbox);
+
+      this.logger.info({ orderId, addedItems: input.items.length }, 'Order items updated');
+    }, {
+      isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead
+    });
+
+    const order = await this.getOrderByIdOrThrow(orderId);
+    this.publishRealtimeSnapshot(order, 'order.items_updated');
+    return order;
+  }
+
   async getOrderById(orderId: number): Promise<OrderWithHistory | null> {
     return this.repository.findDetailedById(orderId);
   }
@@ -435,6 +597,30 @@ export class OrderService {
     throw new HttpError(403, {
       title: 'Forbidden',
       detail: 'Actor cannot mutate order status'
+    });
+  }
+
+  private ensureItemsUpdateAllowed(
+    order: { customerId: number; merchantId: number },
+    input: AddOrderItemsInput
+  ): void {
+    if (input.actorRoles.includes('ADMIN')) {
+      return;
+    }
+
+    const customerAllowed = input.actorRoles.includes('CUSTOMER') && input.actorId === order.customerId;
+    const merchantAllowed =
+      input.actorRoles.includes('MERCHANT') &&
+      input.merchantId !== undefined &&
+      input.merchantId === order.merchantId;
+
+    if (customerAllowed || merchantAllowed) {
+      return;
+    }
+
+    throw new HttpError(403, {
+      title: 'Forbidden',
+      detail: 'Only order owner, merchant or admin can add items to this order'
     });
   }
 

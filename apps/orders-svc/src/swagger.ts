@@ -162,6 +162,17 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
             },
             required: ['toStatus', 'expectedVersion']
           },
+          AddOrderItemsRequest: {
+            type: 'object',
+            properties: {
+              items: {
+                type: 'array',
+                items: { $ref: '#/components/schemas/OrderItem' }
+              },
+              expectedVersion: { type: 'integer' }
+            },
+            required: ['items', 'expectedVersion']
+          },
           OrdersListResponse: {
             type: 'object',
             properties: {
@@ -332,6 +343,42 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               },
               '409': {
                 description: 'Version conflict'
+              }
+            }
+          }
+        },
+        '/orders/{orderId}/items': {
+          patch: {
+            summary: 'Add items to existing order',
+            security: [{ bearerAuth: [] }],
+            tags: ['Orders'],
+            parameters: [
+              {
+                name: 'orderId',
+                in: 'path',
+                required: true,
+                schema: { type: 'integer', format: 'int32' }
+              }
+            ],
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/AddOrderItemsRequest' }
+                }
+              }
+            },
+            responses: {
+              '200': {
+                description: 'Order items updated',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/Order' }
+                  }
+                }
+              },
+              '409': {
+                description: 'Version conflict or non-mutable order status'
               }
             }
           }

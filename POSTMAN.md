@@ -21,6 +21,7 @@ Colección lista para importar y probar los cuatro microservicios (`auth-svc`, `
 ### 3) Orders Service
 Flujo DELIVERY:
 - `Create order`
+- `Add products to order`
 - `Update status to CONFIRMED`
 - `Assign courier`
 - `Update status to PICKED_UP`
@@ -67,11 +68,12 @@ Verificación:
   - Salud: `/health` (fuera de `/api/v1`)
 
 - **products-svc** (`/api/v1`): `/products`, `/products/:productId`; salud `/health`
-- **orders-svc** (`/api/v1`): `/orders`, `/orders/:orderId`, `/orders/:orderId/status`, `/orders/:orderId/assign`; salud `/health`
+- **orders-svc** (`/api/v1`): `/orders`, `/orders/:orderId`, `/orders/:orderId/items`, `/orders/:orderId/status`, `/orders/:orderId/assign`; salud `/health`
 - **notify-svc** (`/api/v1`): `/devices/register`, `/devices/:token`, `/notify/test`, `/ws/ping`; salud `/health`
 
 ## Notas
 - `Assign courier` usa `courier_id` existente: ejecuta antes `Create courier profile` si no tienes uno.
+- `Add products to order` usa `order_version` y la incrementa automáticamente para encadenar los siguientes requests del flujo.
 - Para evitar conflictos, la colección genera `Idempotency-Key` automáticamente en creaciones sensibles.
 - Orders valida catálogo: crea al menos un producto antes de crear pedidos.
 - En respuestas con referencias (`user`, `merchant`, `courier`) se devuelve al menos `id`; usa `expand` para enriquecer datos.

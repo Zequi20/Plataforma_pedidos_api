@@ -15,6 +15,7 @@ import { ensurePermission } from '../middleware/ensure-permission';
 import { createRateLimiter } from '../middleware/rate-limit';
 import { presentOrder, presentOrders, type OrderReferenceLookup } from '../modules/orders/order-presenter';
 import {
+  type AddOrderItemsInput,
   OrderService,
   type AssignCourierInput,
   type CreateOrderInput,
@@ -75,6 +76,11 @@ const assignCourierSchema = z.object({
 
 const updateStatusSchema = z.object({
   toStatus: z.nativeEnum(OrderStatus),
+  expectedVersion: z.number().int().nonnegative()
+});
+
+const addOrderItemsSchema = z.object({
+  items: z.array(orderItemSchema).min(1),
   expectedVersion: z.number().int().nonnegative()
 });
 
@@ -348,6 +354,28 @@ const assertOrderDeleteAccess = (actor: AuthenticatedUser, order: { merchantId: 
   }
 };
 
+const assertOrderItemsUpdateAccess = (
+  actor: AuthenticatedUser,
+  order: { customerId: number; merchantId: number }
+): void => {
+  if (actor.roles.includes('ADMIN')) {
+    return;
+  }
+
+  if (actor.roles.includes('CUSTOMER') && actor.id === order.customerId) {
+    return;
+  }
+
+  if (actor.roles.includes('MERCHANT') && actor.merchantId === order.merchantId) {
+    return;
+  }
+
+  throw new HttpError(403, {
+    title: 'Forbidden',
+    detail: 'Cannot update items for this order'
+  });
+};
+
 const pricesMatch = (candidate: number | undefined, expected: number): boolean => {
   if (candidate === undefined) return true;
   return Math.abs(candidate - expected) < 0.0001;
@@ -513,6 +541,20 @@ const toUpdateStatusInput = (
   courierId: actor.courierId
 });
 
+const toAddOrderItemsInput = (
+  orderId: number,
+  body: z.infer<typeof addOrderItemsSchema>,
+  actor: AuthenticatedUser,
+  items: OrderItemInput[]
+): AddOrderItemsInput => ({
+  orderId,
+  expectedVersion: body.expectedVersion,
+  items,
+  actorId: actor.id,
+  actorRoles: actor.roles,
+  merchantId: actor.merchantId
+});
+
 const resolveListFilters = (
   query: z.infer<typeof listOrdersQuerySchema>,
   actor: AuthenticatedUser
@@ -655,6 +697,40 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
       const body = assignCourierSchema.parse(req.body);
       const order = await orderService.assignCourier(toAssignCourierInput(orderId, body, actor));
       res.status(200).json(presentOrder(order));
+    })
+  );
+
+  router.patch(
+    '/orders/:orderId/items',
+    deps.authenticate,
+    ensurePermission('orders:update-items'),
+    mutateOrderLimiter,
+    wrapAsync(async (req, res) => {
+      const actor = requireActor(req);
+      const orderId = requireOrderId(req.params);
+      const body = addOrderItemsSchema.parse(req.body);
+      const authorization = req.header('authorization');
+      if (!authorization) {
+        throw new HttpError(401, {
+          title: 'Unauthorized',
+          detail: 'Authorization header missing'
+        });
+      }
+
+      const order = await orderService.getOrderByIdOrThrow(orderId);
+      assertOrderItemsUpdateAccess(actor, order);
+      const validated = await buildValidatedOrderItems(
+        body.items,
+        order.merchantId,
+        order.currency,
+        deps.productsClient,
+        authorization
+      );
+
+      const updatedOrder = await orderService.addItems(
+        toAddOrderItemsInput(orderId, body, actor, validated.items)
+      );
+      res.status(200).json(presentOrder(updatedOrder));
     })
   );
 

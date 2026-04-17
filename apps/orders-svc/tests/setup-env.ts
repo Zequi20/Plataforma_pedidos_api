@@ -22,7 +22,7 @@ const defaultResponses = new Map<string, unknown>([
       active: true,
       sub: 201,
       roles: ['CUSTOMER'],
-      perms: ['orders:create', 'orders:read', 'products:read']
+      perms: ['orders:create', 'orders:read', 'orders:update-items', 'products:read']
     }
   ],
   [
@@ -31,7 +31,14 @@ const defaultResponses = new Map<string, unknown>([
       active: true,
       sub: 301,
       roles: ['MERCHANT'],
-      perms: ['orders:read', 'orders:assign', 'orders:update-status', 'orders:manage', 'products:read'],
+      perms: [
+        'orders:read',
+        'orders:assign',
+        'orders:update-items',
+        'orders:update-status',
+        'orders:manage',
+        'products:read'
+      ],
       merchantId: 101
     }
   ],
@@ -51,7 +58,7 @@ const defaultResponses = new Map<string, unknown>([
       active: true,
       sub: 1,
       roles: ['ADMIN'],
-      perms: ['orders:manage', 'orders:read', 'orders:update-status', 'orders:assign']
+      perms: ['orders:manage', 'orders:read', 'orders:update-items', 'orders:update-status', 'orders:assign']
     }
   ]
 ]);
@@ -65,6 +72,18 @@ const catalogProducts = new Map<number, unknown>([
       sku: 'SKU-TEST-1001',
       name: 'Test Item',
       price: 19.95,
+      currency: 'PYG',
+      available: true
+    }
+  ],
+  [
+    1002,
+    {
+      id: 1002,
+      merchantId: 101,
+      sku: 'SKU-TEST-1002',
+      name: 'Combo Item',
+      price: 10,
       currency: 'PYG',
       available: true
     }
