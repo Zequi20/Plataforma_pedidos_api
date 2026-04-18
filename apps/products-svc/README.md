@@ -1,6 +1,6 @@
 # Products Service (`products-svc`)
 
-Servicio HTTP para administrar un catálogo de productos por comercio.
+Servicio HTTP para administrar un catálogo de productos y servicios por comercio.
 
 ## Arranque rápido
 
@@ -23,15 +23,15 @@ Servicio HTTP para administrar un catálogo de productos por comercio.
 Swagger: `http://localhost:3004/docs`
 
 ## Endpoints principales (`/api/v1`)
-- `POST /products` — crear producto (requiere `products:create`)
-- `GET /products` — listar con filtros `merchantId`, `available`, `q`, `limit`, `cursor` (requiere `products:read`)
+- `POST /products` — crear ítem de catálogo (`type=PRODUCT|SERVICE`, por defecto `PRODUCT`) (requiere `products:create`)
+- `GET /products` — listar con filtros `merchantId`, `type`, `available`, `q`, `limit`, `cursor` (requiere `products:read`)
 - `GET /products/{id}` — detalle (requiere `products:read`)
 - `PATCH /products/{id}` — actualizar (requiere `products:update`)
 
 `Idempotency-Key` es opcional en `POST /products` (mismo middleware que otros servicios).
 
 ## Modelo de datos
-- `Product`: `id (int)`, `merchantId`, `sku (único)`, `name`, `description?`, `price Decimal(12,2)`, `currency (3)`, `available`, `metadata?`, timestamps.
+- `Product`: `id (int)`, `merchantId`, `type (PRODUCT|SERVICE)`, `sku (único)`, `name`, `description?`, `price Decimal(12,2)`, `currency (3)`, `available`, `metadata?`, timestamps.
 - `IdempotencyKey`: almacena respuestas idempotentes para repeticiones de POST.
 
 ## Notas de permisos

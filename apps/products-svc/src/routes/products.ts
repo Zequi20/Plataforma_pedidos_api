@@ -1,6 +1,6 @@
 import type { Express, Request, RequestHandler } from 'express';
 import { Router } from 'express';
-import type { PrismaClient, Product } from '#prisma/client';
+import { CatalogItemType, type PrismaClient, type Product } from '#prisma/client';
 import type { Redis } from 'ioredis';
 import type { Logger, AuthenticatedUser } from '@apipedidos/shared';
 import { HttpError } from '@apipedidos/shared';
@@ -30,8 +30,11 @@ const numericIdSchema = z.union([z.coerce.number().int().positive(), z.string().
   Number(value)
 );
 
+const catalogItemTypeSchema = z.string().trim().toUpperCase().pipe(z.nativeEnum(CatalogItemType));
+
 const createProductSchema = z.object({
   merchantId: numericIdSchema,
+  type: catalogItemTypeSchema.optional(),
   sku: z.string().min(1).max(120),
   name: z.string().min(1).max(255),
   description: z.string().max(2000).optional(),
@@ -57,6 +60,7 @@ const listProductsQuerySchema = z.object({
     .regex(/^\d+$/)
     .optional()
     .transform(value => (value === undefined ? undefined : Number(value))),
+  type: catalogItemTypeSchema.optional(),
   available: z
     .union([z.string(), z.boolean()])
     .optional()
@@ -80,7 +84,7 @@ const parseProductExpand = (value: unknown): Set<ProductExpandField> => {
     return new Set<ProductExpandField>();
   }
 
-  const rawValues = Array.isArray(value) ? value : String(value).split(',');
+  const rawValues = (Array.isArray(value) ? value : String(value).split(',')).map(raw => String(raw));
   const expanded = new Set<ProductExpandField>();
 
   for (const raw of rawValues) {
@@ -148,6 +152,7 @@ const buildReferenceMap = <T extends { id: number }>(items: T[]): Record<number,
 
 const toCreateProductInput = (body: z.infer<typeof createProductSchema>): CreateProductInput => ({
   merchantId: body.merchantId,
+  type: body.type,
   sku: body.sku,
   name: body.name,
   description: body.description,
@@ -163,6 +168,7 @@ const toUpdateProductInput = (
 ): UpdateProductInput => ({
   id: productId,
   merchantId: body.merchantId,
+  type: body.type,
   sku: body.sku,
   name: body.name,
   description: body.description,
@@ -174,6 +180,7 @@ const toUpdateProductInput = (
 
 const toListFilters = (query: z.infer<typeof listProductsQuerySchema>): ListProductsFilters => ({
   merchantId: query.merchantId,
+  type: query.type,
   available: query.available,
   query: query.q,
   limit: query.limit,

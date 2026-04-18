@@ -51,7 +51,11 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
           OrderItem: {
             type: 'object',
             properties: {
-              productId: { type: 'integer', format: 'int32' },
+              productId: {
+                type: 'integer',
+                format: 'int32',
+                description: 'Catalog item id (PRODUCT or SERVICE)'
+              },
               sku: { type: 'string' },
               name: { type: 'string' },
               quantity: { type: 'integer' },

@@ -9,9 +9,15 @@ datasource db {
   directUrl = env("DIRECT_URL")
 }
 
+enum CatalogItemType {
+  PRODUCT
+  SERVICE
+}
+
 model Product {
   id          Int      @id @default(autoincrement())
   merchantId  Int
+  type        CatalogItemType @default(PRODUCT)
   sku         String   @unique
   name        String
   description String?
@@ -23,6 +29,8 @@ model Product {
   updatedAt   DateTime @updatedAt
 
   @@index([merchantId])
+  @@index([type])
+  @@index([merchantId, type])
   @@index([available])
 }
 

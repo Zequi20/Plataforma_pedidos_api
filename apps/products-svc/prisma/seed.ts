@@ -24,6 +24,18 @@ const seedProducts = [
     currency: 'PYG',
     available: true,
     metadata: { category: 'food' }
+  },
+  {
+    id: 4444,
+    merchantId: 1,
+    type: 'SERVICE',
+    sku: 'SRV-100',
+    name: 'Entrega express',
+    description: 'Servicio de entrega prioritaria en menos de 30 minutos',
+    price: new Prisma.Decimal(5),
+    currency: 'PYG',
+    available: true,
+    metadata: { category: 'service', durationMinutes: 30 }
   }
 ];
 

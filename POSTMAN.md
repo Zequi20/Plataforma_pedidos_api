@@ -14,14 +14,17 @@ Colección lista para importar y probar los cuatro microservicios (`auth-svc`, `
 - Opcionales de roles/perfiles: `Assign MERCHANT role to current user`, `Remove MERCHANT role from current user`, `Create merchant`, `Create courier profile`
 
 ### 2) Products Service
-- `Create product` (guarda `product_id`, `product_sku`, `product_price`, `product_currency`, `merchant_id`)
+- `Create product` (guarda `product_id`, `product_sku`, `product_price`, `product_currency`, `product_type`, `merchant_id`)
+- `Create service` (guarda `service_id`, `service_sku`, `service_price`, `service_currency`, `merchant_id`)
 - `List products` / `Get product by id`
+- `List services` / `Get service by id`
 - Opcionales: `Update product`, `Delete product`
 
 ### 3) Orders Service
 Flujo DELIVERY:
 - `Create order`
-- `Add products to order`
+- `Create order (service item)` (opcional para probar servicios)
+- `Add items to order`
 - `Update status to CONFIRMED`
 - `Assign courier`
 - `Update status to PICKED_UP`
@@ -51,7 +54,7 @@ Verificación:
 - Base de servicio (sin `/api/v1`, usadas para health): `auth_service_url`, `products_service_url`, `orders_service_url`, `notify_service_url`
 - Auth: `auth_email`, `auth_password`, `access_token`, `refresh_token`, `user_id`, `user_email`
 - Usuarios: `users_limit`, `update_user_id`, `update_user_email`, `update_user_phone`, `delete_user_id`, `reactivate_user_id`
-- Catálogo: `merchant_id`, `merchant_name`, `merchant_contact_email`, `product_id`, `product_sku`, `product_name`, `product_price`, `product_currency`
+- Catálogo: `merchant_id`, `merchant_name`, `merchant_contact_email`, `product_id`, `product_sku`, `product_name`, `product_price`, `product_currency`, `product_type`, `service_id`, `service_sku`, `service_name`, `service_price`, `service_currency`
 - Couriers: `courier_user_id`, `courier_id`, `courier_name`, `courier_expand`
 - Orders delivery: `order_id`, `order_version`, `order_expand`
 - Orders pickup: `pickup_order_id`, `pickup_order_version`
@@ -67,14 +70,15 @@ Verificación:
   - Couriers: `/couriers`, `/couriers/:courierId`
   - Salud: `/health` (fuera de `/api/v1`)
 
-- **products-svc** (`/api/v1`): `/products`, `/products/:productId`; salud `/health`
+- **products-svc** (`/api/v1`): `/products`, `/products/:productId` (soporta `type=PRODUCT|SERVICE`); salud `/health`
 - **orders-svc** (`/api/v1`): `/orders`, `/orders/:orderId`, `/orders/:orderId/items`, `/orders/:orderId/status`, `/orders/:orderId/assign`; salud `/health`
 - **notify-svc** (`/api/v1`): `/devices/register`, `/devices/:token`, `/notify/test`, `/ws/ping`; salud `/health`
 
 ## Notas
 - `Assign courier` usa `courier_id` existente: ejecuta antes `Create courier profile` si no tienes uno.
-- `Add products to order` usa `order_version` y la incrementa automáticamente para encadenar los siguientes requests del flujo.
+- `Add items to order` usa `order_version` y la incrementa automáticamente para encadenar los siguientes requests del flujo.
 - Para evitar conflictos, la colección genera `Idempotency-Key` automáticamente en creaciones sensibles.
-- Orders valida catálogo: crea al menos un producto antes de crear pedidos.
+- Orders valida catálogo: crea al menos un producto o servicio antes de crear pedidos.
+- En Orders se mantiene el campo `productId` por compatibilidad; ese id referencia un ítem de catálogo (`PRODUCT` o `SERVICE`).
 - En respuestas con referencias (`user`, `merchant`, `courier`) se devuelve al menos `id`; usa `expand` para enriquecer datos.
 - `list_user_id` y `users_cursor` siguen como variables disponibles por si quieres personalizar manualmente el request de listado.

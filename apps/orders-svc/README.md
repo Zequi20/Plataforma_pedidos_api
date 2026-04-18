@@ -71,7 +71,7 @@ curl -X POST http://localhost:3002/api/v1/orders \
     "notes": "Entregar en portería"
   }'
 
-`productId` y `quantity` son obligatorios; `sku`, `name` y `unitPrice` se validan contra el catálogo y se sobrescriben con los datos oficiales.
+`productId` y `quantity` son obligatorios; `productId` referencia un ítem de catálogo (`PRODUCT` o `SERVICE`). `sku`, `name` y `unitPrice` se validan contra el catálogo y se sobrescriben con los datos oficiales.
 ```
 
 ### Crear pedido pickup (cliente)

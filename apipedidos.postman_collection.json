@@ -34,6 +34,9 @@
           "setIfEmpty('merchant_contact_email', 'merchant@example.com');",
           "setIfEmpty('product_currency', 'PYG');",
           "setIfEmpty('product_price', '12.50');",
+          "setIfEmpty('product_type', 'PRODUCT');",
+          "setIfEmpty('service_currency', 'PYG');",
+          "setIfEmpty('service_price', '8.00');",
           "setIfEmpty('device_platform', 'web');",
           "const defaultCourierUserId = pm.collectionVariables.get('user_id') || pm.collectionVariables.get('courier_user_id') || '1';",
           "setIfEmpty('courier_user_id', defaultCourierUserId);",
@@ -910,6 +913,7 @@
                   "const price = (10 + Math.random() * 10).toFixed(2);",
                   "pm.collectionVariables.set('product_price', price);",
                   "pm.collectionVariables.set('product_currency', 'PYG');",
+                  "pm.collectionVariables.set('product_type', 'PRODUCT');",
                   "pm.collectionVariables.set('idempotency_key', pm.variables.replaceIn('{{$guid}}'));"
                 ]
               }
@@ -926,6 +930,7 @@
                   "  if (data.name) pm.collectionVariables.set('product_name', data.name);",
                   "  if (data.price !== undefined) pm.collectionVariables.set('product_price', data.price);",
                   "  if (data.currency) pm.collectionVariables.set('product_currency', data.currency);",
+                  "  if (data.type) pm.collectionVariables.set('product_type', data.type);",
                   "  if (data.merchantId) pm.collectionVariables.set('merchant_id', data.merchantId);",
                   "} catch (e) {}"
                 ]
@@ -950,7 +955,71 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"merchantId\": {{merchant_id}},\n  \"sku\": \"{{product_sku}}\",\n  \"name\": \"{{product_name}}\",\n  \"price\": {{product_price}},\n  \"currency\": \"{{product_currency}}\",\n  \"available\": true\n}",
+              "raw": "{\n  \"merchantId\": {{merchant_id}},\n  \"type\": \"{{product_type}}\",\n  \"sku\": \"{{product_sku}}\",\n  \"name\": \"{{product_name}}\",\n  \"price\": {{product_price}},\n  \"currency\": \"{{product_currency}}\",\n  \"available\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{products_base_url}}/products"
+          }
+        },
+        {
+          "name": "Create service",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const now = Date.now();",
+                  "pm.collectionVariables.set('service_sku', `SRV-${now}`);",
+                  "pm.collectionVariables.set('service_name', `Service ${now}`);",
+                  "const price = (6 + Math.random() * 8).toFixed(2);",
+                  "pm.collectionVariables.set('service_price', price);",
+                  "pm.collectionVariables.set('service_currency', 'PYG');",
+                  "pm.collectionVariables.set('idempotency_key', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "try {",
+                  "  const data = pm.response.json();",
+                  "  if (data.id !== undefined) pm.collectionVariables.set('service_id', data.id);",
+                  "  if (data.sku) pm.collectionVariables.set('service_sku', data.sku);",
+                  "  if (data.name) pm.collectionVariables.set('service_name', data.name);",
+                  "  if (data.price !== undefined) pm.collectionVariables.set('service_price', data.price);",
+                  "  if (data.currency) pm.collectionVariables.set('service_currency', data.currency);",
+                  "  if (data.merchantId) pm.collectionVariables.set('merchant_id', data.merchantId);",
+                  "} catch (e) {}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotency_key}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"merchantId\": {{merchant_id}},\n  \"type\": \"SERVICE\",\n  \"sku\": \"{{service_sku}}\",\n  \"name\": \"{{service_name}}\",\n  \"price\": {{service_price}},\n  \"currency\": \"{{service_currency}}\",\n  \"available\": true,\n  \"metadata\": {\n    \"durationMinutes\": 60,\n    \"requiresAppointment\": true\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -979,6 +1048,7 @@
                   "      pm.collectionVariables.set('product_name', product.name);",
                   "      pm.collectionVariables.set('product_price', product.price);",
                   "      pm.collectionVariables.set('product_currency', product.currency);",
+                  "      if (product.type) pm.collectionVariables.set('product_type', product.type);",
                   "      if (product.merchantId) pm.collectionVariables.set('merchant_id', product.merchantId);",
                   "    }",
                   "  }",
@@ -995,7 +1065,45 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{products_base_url}}/products?merchantId={{merchant_id}}&limit=20"
+            "url": "{{products_base_url}}/products?merchantId={{merchant_id}}&type={{product_type}}&limit=20"
+          }
+        },
+        {
+          "name": "List services",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "try {",
+                  "  const data = pm.response.json();",
+                  "  if (data && Array.isArray(data.data) && data.data.length > 0) {",
+                  "    const current = pm.collectionVariables.get('service_id');",
+                  "    if (!current) {",
+                  "      const service = data.data[0];",
+                  "      pm.collectionVariables.set('service_id', service.id);",
+                  "      pm.collectionVariables.set('service_sku', service.sku);",
+                  "      pm.collectionVariables.set('service_name', service.name);",
+                  "      pm.collectionVariables.set('service_price', service.price);",
+                  "      pm.collectionVariables.set('service_currency', service.currency);",
+                  "      if (service.merchantId) pm.collectionVariables.set('merchant_id', service.merchantId);",
+                  "    }",
+                  "  }",
+                  "} catch (e) {}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{products_base_url}}/products?merchantId={{merchant_id}}&type=SERVICE&limit=20"
           }
         },
         {
@@ -1009,6 +1117,19 @@
               }
             ],
             "url": "{{products_base_url}}/products/{{product_id}}"
+          }
+        },
+        {
+          "name": "Get service by id",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{products_base_url}}/products/{{service_id}}"
           }
         },
         {
@@ -1149,7 +1270,66 @@
           }
         },
         {
-          "name": "Add products to order",
+          "name": "Create order (service item)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const serviceId = pm.collectionVariables.get('service_id');",
+                  "if (!serviceId) {",
+                  "  console.warn('service_id is empty. Run \"Create service\" in Products Service first.');",
+                  "}",
+                  "pm.collectionVariables.set('idempotency_key', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "try {",
+                  "  const data = pm.response.json();",
+                  "  if (data.id !== undefined) pm.collectionVariables.set('order_id', data.id);",
+                  "  if (data.version !== undefined) pm.collectionVariables.set('order_version', data.version);",
+                  "  if (data.merchant && data.merchant.id !== undefined) pm.collectionVariables.set('merchant_id', data.merchant.id);",
+                  "} catch (e) {}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotency_key}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"merchantId\": {{merchant_id}},\n  \"fulfillmentType\": \"DELIVERY\",\n  \"address\": \"742 Evergreen Terrace\",\n  \"currency\": \"{{service_currency}}\",\n  \"items\": [\n    { \"productId\": {{service_id}}, \"quantity\": 1 }\n  ],\n  \"notes\": \"Service booking\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{orders_base_url}}/orders"
+          }
+        },
+        {
+          "name": "Add items to order",
           "event": [
             {
               "listen": "test",
@@ -1874,6 +2054,30 @@
     {
       "key": "pickup_order_version",
       "value": "0"
+    },
+    {
+      "key": "product_type",
+      "value": "PRODUCT"
+    },
+    {
+      "key": "service_id",
+      "value": ""
+    },
+    {
+      "key": "service_sku",
+      "value": ""
+    },
+    {
+      "key": "service_name",
+      "value": ""
+    },
+    {
+      "key": "service_price",
+      "value": "8.00"
+    },
+    {
+      "key": "service_currency",
+      "value": "PYG"
     }
   ]
 }

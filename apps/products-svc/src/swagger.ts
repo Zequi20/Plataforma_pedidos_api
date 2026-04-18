@@ -8,7 +8,7 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
     info: {
       title: 'Products Service API',
       version: '1.0.0',
-      description: 'CRUD de productos para catálogos por comercio.'
+      description: 'CRUD de catálogo (productos y servicios) por comercio.'
     },
     servers: [
       {
@@ -41,6 +41,7 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
             id: { type: 'integer', format: 'int64' },
             merchantId: { type: 'string', pattern: '^\\d+$' },
             merchant: { $ref: '#/components/schemas/MerchantSummary' },
+            type: { type: 'string', enum: ['PRODUCT', 'SERVICE'], default: 'PRODUCT' },
             sku: { type: 'string' },
             name: { type: 'string' },
             description: { type: 'string', nullable: true },
@@ -64,6 +65,7 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
           required: ['merchantId', 'sku', 'name', 'price', 'currency'],
           properties: {
             merchantId: { type: 'string', pattern: '^\\d+$' },
+            type: { type: 'string', enum: ['PRODUCT', 'SERVICE'], default: 'PRODUCT' },
             sku: { type: 'string' },
             name: { type: 'string' },
             description: { type: 'string' },
@@ -77,6 +79,7 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
           type: 'object',
           properties: {
             merchantId: { type: 'string', pattern: '^\\d+$' },
+            type: { type: 'string', enum: ['PRODUCT', 'SERVICE'] },
             sku: { type: 'string' },
             name: { type: 'string' },
             description: { type: 'string' },
@@ -94,6 +97,7 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
           summary: 'List products',
           parameters: [
             { in: 'query', name: 'merchantId', schema: { type: 'string', pattern: '^\\d+$' } },
+            { in: 'query', name: 'type', schema: { type: 'string', enum: ['PRODUCT', 'SERVICE'] } },
             { in: 'query', name: 'available', schema: { type: 'boolean' } },
             { in: 'query', name: 'q', schema: { type: 'string' } },
             { in: 'query', name: 'limit', schema: { type: 'integer', maximum: 100 } },

@@ -1,7 +1,13 @@
-import { Prisma, type PrismaClient, type Product } from '#prisma/client';
+import {
+  Prisma,
+  type CatalogItemType,
+  type PrismaClient,
+  type Product
+} from '#prisma/client';
 
 export interface CreateProductInput {
   merchantId: number;
+  type?: CatalogItemType;
   sku: string;
   name: string;
   description?: string;
@@ -14,6 +20,7 @@ export interface CreateProductInput {
 export interface UpdateProductInput {
   id: number;
   merchantId?: number;
+  type?: CatalogItemType;
   sku?: string;
   name?: string;
   description?: string | null;
@@ -25,6 +32,7 @@ export interface UpdateProductInput {
 
 export interface ListProductsFilters {
   merchantId?: number;
+  type?: CatalogItemType;
   available?: boolean;
   query?: string;
   limit?: number;
@@ -48,6 +56,7 @@ export class ProductService {
     return this.prisma.product.create({
       data: {
         merchantId: input.merchantId,
+        type: input.type ?? 'PRODUCT',
         sku: input.sku,
         name: input.name,
         description: input.description,
@@ -64,6 +73,10 @@ export class ProductService {
 
     if (filters.merchantId) {
       where.merchantId = filters.merchantId;
+    }
+
+    if (filters.type) {
+      where.type = filters.type;
     }
 
     if (typeof filters.available === 'boolean') {
@@ -100,6 +113,7 @@ export class ProductService {
     const data: Prisma.ProductUpdateInput = {};
 
     if (input.merchantId !== undefined) data.merchantId = input.merchantId;
+    if (input.type !== undefined) data.type = input.type;
     if (input.sku !== undefined) data.sku = input.sku;
     if (input.name !== undefined) data.name = input.name;
     if (input.description !== undefined) data.description = input.description;

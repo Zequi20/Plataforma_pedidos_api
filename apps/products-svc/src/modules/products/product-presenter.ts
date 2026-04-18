@@ -15,6 +15,7 @@ export interface ProductResponse {
   id: number;
   merchantId: string;
   merchant?: MerchantReference;
+  type: Product['type'];
   sku: string;
   name: string;
   description?: string | null;
@@ -37,6 +38,7 @@ export const presentProduct = (product: Product, refs?: ProductReferenceLookup):
   const response: ProductResponse = {
     id: product.id,
     merchantId: product.merchantId.toString(),
+    type: product.type,
     sku: product.sku,
     name: product.name,
     description: product.description,

@@ -171,17 +171,17 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
    pnpm --filter @apipedidos/products-svc dev
    ```
 3. **Operaciones clave**
-   - Crear producto (permiso `products:create`):
+   - Crear ítem de catálogo (producto o servicio, permiso `products:create`):
      ```bash
      curl -X POST http://localhost:3004/api/v1/products \
        -H "Authorization: Bearer <merchant-or-admin-token>" \
        -H "Content-Type: application/json" \
        -H "Idempotency-Key: PROD-001" \
-       -d '{ "merchantId": 101, "sku": "SKU-01", "name": "Burger", "price": 7.50, "currency": "PYG", "available": true }'
+       -d '{ "merchantId": 101, "type": "PRODUCT", "sku": "SKU-01", "name": "Burger", "price": 7.50, "currency": "PYG", "available": true }'
      ```
-   - Listar productos:
+   - Listar catálogo por tipo:
      ```bash
-     curl -X GET "http://localhost:3004/api/v1/products?merchantId=101&limit=20" \
+     curl -X GET "http://localhost:3004/api/v1/products?merchantId=101&type=SERVICE&limit=20" \
        -H "Authorization: Bearer <token>"
      ```
    - Obtener/actualizar por id: `GET /products/{id}`, `PATCH /products/{id}` (permiso `products:update`).
@@ -221,6 +221,7 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
        -d '{ "toStatus": "CONFIRMED", "expectedVersion": 0 }'
      ```
    - Asignar repartidor (`POST /orders/{id}/assign`) y listar pedidos filtrando por `status`, `merchantId`, etc.
+   - `productId` se mantiene por compatibilidad y referencia un ítem de catálogo (`PRODUCT` o `SERVICE`).
 4. **Tiempo real:** conecta un cliente Socket.IO (`path` por defecto `/ws`) autenticado con Bearer token, y únete a `room:order:{orderId}` (vía `orders.join`) para recibir `orders.updated`.
 
 ### Servicio de Notificaciones (`apps/notify-svc`, puerto 3003)

@@ -398,7 +398,7 @@ const loadProductsById = async (
   if (missing.length > 0) {
     throw new HttpError(409, {
       title: 'Invalid items',
-      detail: `Products not found: ${missing.join(', ')}`
+      detail: `Catalog items not found: ${missing.join(', ')}`
     });
   }
 
@@ -419,8 +419,8 @@ const buildValidatedOrderItems = async (
     .map(product => product.id);
   if (unavailable.length > 0) {
     throw new HttpError(409, {
-      title: 'Unavailable products',
-      detail: `Products not available: ${unavailable.join(', ')}`
+      title: 'Unavailable items',
+      detail: `Catalog items not available: ${unavailable.join(', ')}`
     });
   }
 
@@ -430,7 +430,7 @@ const buildValidatedOrderItems = async (
   if (wrongMerchant.length > 0) {
     throw new HttpError(409, {
       title: 'Invalid items',
-      detail: `Products do not belong to merchant ${merchantId}: ${wrongMerchant.join(', ')}`
+      detail: `Catalog items do not belong to merchant ${merchantId}: ${wrongMerchant.join(', ')}`
     });
   }
 
@@ -460,28 +460,28 @@ const buildValidatedOrderItems = async (
     if (!product) {
       throw new HttpError(409, {
         title: 'Invalid items',
-        detail: `Product ${item.productId} not found`
+        detail: `Catalog item ${item.productId} not found`
       });
     }
 
     if (item.sku && item.sku !== product.sku) {
       throw new HttpError(409, {
         title: 'Invalid items',
-        detail: `SKU mismatch for product ${item.productId}`
+        detail: `SKU mismatch for catalog item ${item.productId}`
       });
     }
 
     if (item.name && item.name !== product.name) {
       throw new HttpError(409, {
         title: 'Invalid items',
-        detail: `Name mismatch for product ${item.productId}`
+        detail: `Name mismatch for catalog item ${item.productId}`
       });
     }
 
     if (!pricesMatch(item.unitPrice, product.price)) {
       throw new HttpError(409, {
         title: 'Invalid items',
-        detail: `Price mismatch for product ${item.productId}`
+        detail: `Price mismatch for catalog item ${item.productId}`
       });
     }
 

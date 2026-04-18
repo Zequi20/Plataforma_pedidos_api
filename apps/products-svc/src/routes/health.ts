@@ -16,17 +16,20 @@ export const registerHealthRoutes = (
     res.status(200).json({ status: 'healthy' });
   });
 
-  app.get('/ready', async (_req, res) => {
-    try {
-      await prisma.$queryRaw`SELECT 1`;
-      res.status(200).json({ status: 'ready' });
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      logger.error({ message }, 'Products readiness check failed');
-      throw new HttpError(503, {
-        detail: 'Products readiness check failed'
+  app.get('/ready', (_req, res, next) => {
+    void prisma.$queryRaw`SELECT 1`
+      .then(() => {
+        res.status(200).json({ status: 'ready' });
+      })
+      .catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        logger.error({ message }, 'Products readiness check failed');
+        next(
+          new HttpError(503, {
+            detail: 'Products readiness check failed'
+          })
+        );
       });
-    }
   });
 
   app.get('/metrics', (req, res, next) => {
