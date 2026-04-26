@@ -13,26 +13,34 @@ const metadataSchema = z.record(z.unknown()).nullable();
 const createSchema = z.object({
   name: z.string().min(1).max(255),
   contactEmail: z.string().email().optional().nullable(),
-  metadata: metadataSchema.optional()
+  deliveryCost: z.coerce.number().nonnegative().optional(),
+  isOpen: z.boolean().optional(),
+  metadata: metadataSchema.optional(),
 });
 
-const updateSchema = z.object({
-  name: z.string().min(1).max(255).optional(),
-  contactEmail: z.string().email().optional().nullable(),
-  metadata: metadataSchema.optional()
-}).refine(data => Object.keys(data).length > 0, {
-  message: 'At least one field must be provided'
-});
+const updateSchema = z
+  .object({
+    name: z.string().min(1).max(255).optional(),
+    contactEmail: z.string().email().optional().nullable(),
+    deliveryCost: z.coerce.number().nonnegative().optional(),
+    isOpen: z.boolean().optional(),
+    metadata: metadataSchema.optional(),
+  })
+  .refine(data => Object.keys(data).length > 0, {
+    message: 'At least one field must be provided',
+  });
 
 const listQuerySchema = z.object({
   limit: z.coerce.number().int().positive().max(100).optional(),
-  cursor: z.coerce.number().int().positive().optional()
+  cursor: z.coerce.number().int().positive().optional(),
 });
 
 export interface MerchantResponse {
   id: number;
   name: string;
   contactEmail: string | null;
+  deliveryCost: number;
+  isOpen: boolean;
   metadata: Prisma.JsonValue | null;
   createdAt: string;
   updatedAt: string;
@@ -42,9 +50,11 @@ const presentMerchant = (merchant: MerchantProfile): MerchantResponse => ({
   id: merchant.id,
   name: merchant.name,
   contactEmail: merchant.contactEmail ?? null,
+  deliveryCost: merchant.deliveryCost,
+  isOpen: merchant.isOpen,
   metadata: merchant.metadata ?? null,
   createdAt: merchant.createdAt.toISOString(),
-  updatedAt: merchant.updatedAt.toISOString()
+  updatedAt: merchant.updatedAt.toISOString(),
 });
 
 export class MerchantController {
@@ -55,7 +65,9 @@ export class MerchantController {
     const merchant = await this.merchantService.createMerchant({
       name: body.name,
       contactEmail: body.contactEmail,
-      metadata: body.metadata as Prisma.InputJsonValue | null | undefined
+      deliveryCost: body.deliveryCost,
+      isOpen: body.isOpen,
+      metadata: body.metadata as Prisma.InputJsonValue | null | undefined,
     });
 
     res.status(201).json(presentMerchant(merchant));
@@ -67,7 +79,9 @@ export class MerchantController {
     const merchant = await this.merchantService.updateMerchant(merchantId, {
       name: body.name,
       contactEmail: body.contactEmail,
-      metadata: body.metadata as Prisma.InputJsonValue | null | undefined
+      deliveryCost: body.deliveryCost,
+      isOpen: body.isOpen,
+      metadata: body.metadata as Prisma.InputJsonValue | null | undefined,
     });
 
     res.status(200).json(presentMerchant(merchant));
@@ -77,12 +91,12 @@ export class MerchantController {
     const query = listQuerySchema.parse(req.query);
     const merchants = await this.merchantService.listMerchants({
       limit: query.limit,
-      cursor: query.cursor
+      cursor: query.cursor,
     });
 
     res.status(200).json({
       data: merchants.map(presentMerchant),
-      cursor: merchants.length > 0 ? merchants[merchants.length - 1].id : null
+      cursor: merchants.length > 0 ? merchants[merchants.length - 1].id : null,
     });
   };
 
@@ -93,7 +107,7 @@ export class MerchantController {
     if (!merchant) {
       throw new HttpError(404, {
         title: 'Merchant not found',
-        detail: 'Merchant does not exist'
+        detail: 'Merchant does not exist',
       });
     }
 

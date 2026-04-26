@@ -16,10 +16,11 @@ interface TokenContext {
   userAgent?: string | null;
 }
 
-interface RefreshPayload extends jwt.JwtPayload {
+interface RefreshPayload {
   sub: number | string;
   jti: string;
   roles: RoleName[];
+  [claim: string]: unknown;
 }
 
 interface AccessPayload {
@@ -46,7 +47,10 @@ export interface TokenPair {
 type TransactionClient = PrismaClient | Prisma.TransactionClient;
 
 export class TokenService {
-  constructor(private readonly prisma: PrismaClient, private readonly logger: Logger) {}
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly logger: Logger,
+  ) {}
 
   private createAccessToken(user: UserProfile): string {
     const payload: AccessPayload = {
@@ -55,7 +59,7 @@ export class TokenService {
       perms: user.permissions,
       email: user.email,
       merchantId: user.merchantId ?? null,
-      courierId: user.courierId ?? null
+      courierId: user.courierId ?? null,
     };
 
     if (user.roles.length > 0) {
@@ -65,7 +69,7 @@ export class TokenService {
     return jwt.sign(payload, env.JWT_ACCESS_SECRET, {
       expiresIn: `${env.ACCESS_TOKEN_TTL_MINUTES}m`,
       issuer: env.JWT_ISSUER,
-      audience: env.JWT_AUDIENCE
+      audience: env.JWT_AUDIENCE,
     });
   }
 
@@ -74,7 +78,7 @@ export class TokenService {
     user: UserProfile,
     token: string,
     tokenId: string,
-    ctx: TokenContext
+    ctx: TokenContext,
   ): Promise<RefreshToken> {
     const tokenHash = await bcrypt.hash(token, 12);
     const expiresAt = new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000);
@@ -86,29 +90,29 @@ export class TokenService {
         tokenHash,
         expiresAt,
         ipAddress: ctx.ip ?? null,
-        userAgent: ctx.userAgent ?? null
-      }
+        userAgent: ctx.userAgent ?? null,
+      },
     });
   }
 
   private async createRefreshToken(
     client: TransactionClient,
     user: UserProfile,
-    ctx: TokenContext
-  ): Promise<{ token: string; recordId: string; tokenId: string }> {
+    ctx: TokenContext,
+  ): Promise<{ token: string; recordId: number; tokenId: string }> {
     const tokenId = randomUUID();
     const token = jwt.sign(
       {
         sub: user.id,
         jti: tokenId,
-        roles: user.roles
+        roles: user.roles,
       },
       env.JWT_REFRESH_SECRET,
       {
         expiresIn: `${env.REFRESH_TOKEN_TTL_DAYS}d`,
         issuer: env.JWT_ISSUER,
-        audience: env.JWT_AUDIENCE
-      }
+        audience: env.JWT_AUDIENCE,
+      },
     );
 
     const record = await this.persistRefreshToken(client, user, token, tokenId, ctx);
@@ -137,17 +141,20 @@ export class TokenService {
       this.logger.warn({ error }, 'Invalid refresh token');
       throw new HttpError(401, {
         title: 'Invalid token',
-        detail: 'The provided refresh token is invalid'
+        detail: 'The provided refresh token is invalid',
       });
     }
 
-    const persisted = await this.prisma.refreshToken.findUnique({ where: { tokenId: payload.jti } });
+    const persisted = await this.prisma.refreshToken.findUnique({
+      where: { tokenId: payload.jti },
+    });
+    const subject = Number(payload.sub);
 
     if (!persisted) {
-      await this.revokeAllForUser(payload.sub);
+      await this.revokeAllForUser(subject);
       throw new HttpError(401, {
         title: 'Refresh token not found',
-        detail: 'The provided refresh token was already used or revoked'
+        detail: 'The provided refresh token was already used or revoked',
       });
     }
 
@@ -157,7 +164,7 @@ export class TokenService {
       await this.handleRefreshTokenReuse(persisted.userId, payload.jti);
       throw new HttpError(401, {
         title: 'Refresh token revoked',
-        detail: 'The provided refresh token has been revoked'
+        detail: 'The provided refresh token has been revoked',
       });
     }
 
@@ -165,67 +172,72 @@ export class TokenService {
       await this.markTokenRevoked(persisted.id);
       throw new HttpError(401, {
         title: 'Refresh token expired',
-        detail: 'The refresh token has expired'
+        detail: 'The refresh token has expired',
       });
     }
 
-    return this.prisma.$transaction(async tx => {
-      const userRecord = await tx.user.findUnique({
-        where: { id: persisted.userId },
-        include: {
-          roles: {
-            include: { role: true }
+    return this.prisma.$transaction(
+      async tx => {
+        const userRecord = await tx.user.findUnique({
+          where: { id: persisted.userId },
+          include: {
+            roles: {
+              include: { role: true },
+            },
+            merchantMemberships: true,
+            courierProfile: true,
           },
-          merchantMemberships: true,
-          courierProfile: true
-        }
-      });
-
-      if (!userRecord || !userRecord.isActive) {
-        await this.revokeAllForUser(persisted.userId, tx);
-        throw new HttpError(403, {
-          title: 'Account disabled',
-          detail: 'User account is inactive'
         });
-      }
 
-      const roles = userRecord.roles.map(entry => entry.role.name);
-      const permissions = listPermissionsForRoles(roles);
-      const merchantId = userRecord.merchantMemberships[0]?.merchantId ?? null;
-      const courierId =
-        roles.includes('COURIER') ? (userRecord.courierProfile?.id ?? null) : null;
-      const user: UserProfile = {
-        id: userRecord.id,
-        email: userRecord.email,
-        phone: userRecord.phone,
-        isActive: userRecord.isActive,
-        merchantId: merchantId !== null && merchantId !== undefined ? String(merchantId) : null,
-        courierId,
-        roles,
-        permissions,
-        createdAt: userRecord.createdAt,
-        updatedAt: userRecord.updatedAt
-      };
-
-      const accessToken = this.createAccessToken(user);
-      const { token: nextRefresh, recordId } = await this.createRefreshToken(tx, user, ctx);
-
-      await tx.refreshToken.update({
-        where: { id: persisted.id },
-        data: {
-          isRevoked: true,
-          revokedAt: new Date(),
-          replacedById: recordId
+        if (!userRecord || !userRecord.isActive) {
+          await this.revokeAllForUser(persisted.userId, tx);
+          throw new HttpError(403, {
+            title: 'Account disabled',
+            detail: 'User account is inactive',
+          });
         }
-      });
 
-      return {
-        accessToken,
-        refreshToken: nextRefresh
-      } satisfies TokenPair;
-    }, {
-      isolationLevel: Prisma.TransactionIsolationLevel.Serializable
-    });
+        const roles = userRecord.roles.map(entry => entry.role.name);
+        const permissions = listPermissionsForRoles(roles);
+        const merchantId = userRecord.merchantMemberships[0]?.merchantId ?? null;
+        const courierId = roles.includes('COURIER')
+          ? (userRecord.courierProfile?.id ?? null)
+          : null;
+        const user: UserProfile = {
+          id: userRecord.id,
+          email: userRecord.email,
+          nickname: userRecord.nickname,
+          phone: userRecord.phone,
+          isActive: userRecord.isActive,
+          merchantId: merchantId ?? null,
+          courierId,
+          roles,
+          permissions,
+          createdAt: userRecord.createdAt,
+          updatedAt: userRecord.updatedAt,
+        };
+
+        const accessToken = this.createAccessToken(user);
+        const { token: nextRefresh, recordId } = await this.createRefreshToken(tx, user, ctx);
+
+        await tx.refreshToken.update({
+          where: { id: persisted.id },
+          data: {
+            isRevoked: true,
+            revokedAt: new Date(),
+            replacedById: recordId,
+          },
+        });
+
+        return {
+          accessToken,
+          refreshToken: nextRefresh,
+        } satisfies TokenPair;
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      },
+    );
   }
 
   async revoke(refreshToken: string): Promise<void> {
@@ -241,8 +253,8 @@ export class TokenService {
       where: { tokenId: payload.jti },
       data: {
         isRevoked: true,
-        revokedAt: new Date()
-      }
+        revokedAt: new Date(),
+      },
     });
   }
 
@@ -251,12 +263,12 @@ export class TokenService {
     await db.refreshToken.updateMany({
       where: {
         userId,
-        isRevoked: false
+        isRevoked: false,
       },
       data: {
         isRevoked: true,
-        revokedAt: new Date()
-      }
+        revokedAt: new Date(),
+      },
     });
   }
 
@@ -277,13 +289,13 @@ export class TokenService {
     }
   }
 
-  private async markTokenRevoked(id: string): Promise<void> {
+  private async markTokenRevoked(id: number): Promise<void> {
     await this.prisma.refreshToken.update({
       where: { id },
       data: {
         isRevoked: true,
-        revokedAt: new Date()
-      }
+        revokedAt: new Date(),
+      },
     });
   }
 

@@ -50,6 +50,8 @@ const seed = async (): Promise<void> => {
             id: 1,
             name: 'Merchant Demo',
             contactEmail: 'merchant@example.com',
+            deliveryCost: 0,
+            isOpen: true,
           },
         });
         demoMerchantId = demoMerchant.id;
@@ -69,6 +71,7 @@ const seed = async (): Promise<void> => {
           update: { isActive: true },
           create: {
             email: adminEmail,
+            nickname: 'Admin Demo',
             passwordHash: adminPasswordHash,
             isActive: true,
           },

@@ -8,12 +8,12 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
     info: {
       title: 'Products Service API',
       version: '1.0.0',
-      description: 'CRUD de catálogo (productos y servicios) por comercio.'
+      description: 'CRUD de catálogo (productos y servicios) por comercio.',
     },
     servers: [
       {
-        url: `http://localhost:${env.PORT}/api/v1`
-      }
+        url: `http://localhost:${env.PORT}/api/v1`,
+      },
     ],
     security: [{ bearerAuth: [] }],
     components: {
@@ -21,8 +21,8 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
         bearerAuth: {
           type: 'http',
           scheme: 'bearer',
-          bearerFormat: 'JWT'
-        }
+          bearerFormat: 'JWT',
+        },
       },
       schemas: {
         MerchantSummary: {
@@ -31,9 +31,11 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
             id: { type: 'integer', format: 'int64' },
             name: { type: 'string' },
             contactEmail: { type: 'string', format: 'email', nullable: true },
-            metadata: { type: 'object', additionalProperties: true, nullable: true }
+            deliveryCost: { type: 'number', minimum: 0 },
+            isOpen: { type: 'boolean' },
+            metadata: { type: 'object', additionalProperties: true, nullable: true },
           },
-          required: ['id', 'name']
+          required: ['id', 'name'],
         },
         Product: {
           type: 'object',
@@ -50,15 +52,15 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
             available: { type: 'boolean' },
             metadata: { type: 'object', additionalProperties: true, nullable: true },
             createdAt: { type: 'string', format: 'date-time' },
-            updatedAt: { type: 'string', format: 'date-time' }
-          }
+            updatedAt: { type: 'string', format: 'date-time' },
+          },
         },
         ProductList: {
           type: 'object',
           properties: {
             data: { type: 'array', items: { $ref: '#/components/schemas/Product' } },
-            cursor: { type: 'integer', format: 'int64', nullable: true }
-          }
+            cursor: { type: 'integer', format: 'int64', nullable: true },
+          },
         },
         CreateProductInput: {
           type: 'object',
@@ -72,8 +74,8 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
             price: { type: 'number', format: 'float' },
             currency: { type: 'string', example: 'PYG' },
             available: { type: 'boolean' },
-            metadata: { type: 'object', additionalProperties: true }
-          }
+            metadata: { type: 'object', additionalProperties: true },
+          },
         },
         UpdateProductInput: {
           type: 'object',
@@ -86,10 +88,10 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
             price: { type: 'number', format: 'float' },
             currency: { type: 'string', example: 'PYG' },
             available: { type: 'boolean' },
-            metadata: { type: 'object', additionalProperties: true }
-          }
-        }
-      }
+            metadata: { type: 'object', additionalProperties: true },
+          },
+        },
+      },
     },
     paths: {
       '/products': {
@@ -106,19 +108,19 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
               in: 'query',
               name: 'expand',
               schema: { type: 'string' },
-              description: 'Comma-separated relations to expand (merchant)'
-            }
+              description: 'Comma-separated relations to expand (merchant)',
+            },
           ],
           responses: {
             200: {
               description: 'List of products',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/ProductList' }
-                }
-              }
-            }
-          }
+                  schema: { $ref: '#/components/schemas/ProductList' },
+                },
+              },
+            },
+          },
         },
         post: {
           summary: 'Create product',
@@ -126,77 +128,92 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
             required: true,
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/CreateProductInput' }
-              }
-            }
+                schema: { $ref: '#/components/schemas/CreateProductInput' },
+              },
+            },
           },
           responses: {
             201: {
               description: 'Product created',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Product' }
-                }
-              }
-            }
-          }
-        }
+                  schema: { $ref: '#/components/schemas/Product' },
+                },
+              },
+            },
+          },
+        },
       },
       '/products/{productId}': {
         get: {
           summary: 'Get product by id',
           parameters: [
-            { in: 'path', name: 'productId', required: true, schema: { type: 'integer', format: 'int64' } }
+            {
+              in: 'path',
+              name: 'productId',
+              required: true,
+              schema: { type: 'integer', format: 'int64' },
+            },
           ],
           responses: {
             200: {
               description: 'Product details',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Product' }
-                }
-              }
+                  schema: { $ref: '#/components/schemas/Product' },
+                },
+              },
             },
-            404: { description: 'Not found' }
-          }
+            404: { description: 'Not found' },
+          },
         },
         patch: {
           summary: 'Update product',
           parameters: [
-            { in: 'path', name: 'productId', required: true, schema: { type: 'integer', format: 'int64' } }
+            {
+              in: 'path',
+              name: 'productId',
+              required: true,
+              schema: { type: 'integer', format: 'int64' },
+            },
           ],
           requestBody: {
             required: true,
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/UpdateProductInput' }
-              }
-            }
+                schema: { $ref: '#/components/schemas/UpdateProductInput' },
+              },
+            },
           },
           responses: {
             200: {
               description: 'Product updated',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Product' }
-                }
-              }
+                  schema: { $ref: '#/components/schemas/Product' },
+                },
+              },
             },
-            404: { description: 'Not found' }
-          }
+            404: { description: 'Not found' },
+          },
         },
         delete: {
           summary: 'Delete product',
           parameters: [
-            { in: 'path', name: 'productId', required: true, schema: { type: 'integer', format: 'int64' } }
+            {
+              in: 'path',
+              name: 'productId',
+              required: true,
+              schema: { type: 'integer', format: 'int64' },
+            },
           ],
           responses: {
             204: { description: 'Product deleted' },
-            404: { description: 'Not found' }
-          }
-        }
-      }
-    }
+            404: { description: 'Not found' },
+          },
+        },
+      },
+    },
   };
 
   return applyRfc9457ToOpenApi(document);

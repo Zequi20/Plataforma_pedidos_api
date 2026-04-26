@@ -1,5 +1,5 @@
 import { MerchantRole, RoleName } from '#prisma/client';
-import type { Prisma, PrismaClient, } from '#prisma/client';
+import type { PrismaClient } from '#prisma/client';
 import bcrypt from 'bcrypt';
 import type { Logger } from 'pino';
 import { PrismaClientKnownRequestError } from '#prisma/client/runtime/library.js';
@@ -9,11 +9,12 @@ import { HttpError, listPermissionsForRoles, type Permission } from '@apipedidos
 import { RoleRepository } from '../roles/role-repository';
 import { MerchantRepository } from '../merchants/merchant-repository';
 import { CourierRepository } from '../couriers/courier-repository';
-import { UserRepository, type TransactionClient } from './user-repository';
+import { UserRepository, type TransactionClient, type UserWithRoles } from './user-repository';
 
 export interface CreateUserInput {
   email: string;
   password: string;
+  nickname?: string | null;
   phone?: string | null;
   role?: RoleName;
   merchantId?: number | null;
@@ -21,12 +22,14 @@ export interface CreateUserInput {
 
 export interface UpdateUserInput {
   email?: string;
+  nickname?: string | null;
   phone?: string | null;
 }
 
 export interface EntityReference {
   id: number;
   email?: string;
+  nickname?: string;
   name?: string;
   phone?: string;
 }
@@ -40,6 +43,7 @@ export interface CourierReference {
 export interface UserProfile {
   id: number;
   email: string;
+  nickname?: string | null;
   phone?: string | null;
   isActive: boolean;
   merchantId?: number | null;
@@ -51,15 +55,6 @@ export interface UserProfile {
   createdAt: Date;
   updatedAt: Date;
 }
-
-type UserWithRoles = Prisma.UserGetPayload<{
-  include: {
-    roles: {
-      include: { role: true };
-    };
-    merchantMemberships: true;
-  };
-}>;
 
 const mapUser = (record: UserWithRoles | null): UserProfile | null => {
   if (!record) {
@@ -76,7 +71,7 @@ const mapUser = (record: UserWithRoles | null): UserProfile | null => {
     ? {
         id: merchantMembership.merchant.id,
         name: merchantMembership.merchant.name,
-        email: merchantMembership.merchant.contactEmail ?? undefined
+        email: merchantMembership.merchant.contactEmail ?? undefined,
       }
     : null;
   const courier = courierProfile
@@ -86,14 +81,16 @@ const mapUser = (record: UserWithRoles | null): UserProfile | null => {
         user: {
           id: record.id,
           email: record.email,
-          phone: record.phone ?? undefined
-        }
+          nickname: record.nickname ?? undefined,
+          phone: record.phone ?? undefined,
+        },
       }
     : null;
 
   return {
     id: record.id,
     email: record.email,
+    nickname: record.nickname,
     phone: record.phone,
     isActive: record.isActive,
     merchantId: merchantId ?? null,
@@ -103,7 +100,7 @@ const mapUser = (record: UserWithRoles | null): UserProfile | null => {
     roles,
     permissions,
     createdAt: record.createdAt,
-    updatedAt: record.updatedAt
+    updatedAt: record.updatedAt,
   } satisfies UserProfile;
 };
 
@@ -113,7 +110,10 @@ export class UserService {
   private readonly merchantRepository: MerchantRepository;
   private readonly courierRepository: CourierRepository;
 
-  constructor(private readonly prisma: PrismaClient, private readonly logger: Logger) {
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly logger: Logger,
+  ) {
     this.userRepository = new UserRepository(prisma);
     this.roleRepository = new RoleRepository(prisma);
     this.merchantRepository = new MerchantRepository(prisma);
@@ -134,9 +134,10 @@ export class UserService {
         {
           email: input.email,
           passwordHash,
-          phone: input.phone
+          nickname: input.nickname,
+          phone: input.phone,
         },
-        db
+        db,
       );
 
       const role = await this.roleRepository.ensureByName(defaultRole, db);
@@ -151,11 +152,16 @@ export class UserService {
         if (!merchant) {
           throw new HttpError(404, {
             title: 'Merchant not found',
-            detail: 'Merchant does not exist'
+            detail: 'Merchant does not exist',
           });
         }
 
-        await this.merchantRepository.upsertMember(input.merchantId, user.id, MerchantRole.OWNER, db);
+        await this.merchantRepository.upsertMember(
+          input.merchantId,
+          user.id,
+          MerchantRole.OWNER,
+          db,
+        );
       }
 
       const withRoles = await this.userRepository.findWithRolesById(user.id, db);
@@ -164,7 +170,7 @@ export class UserService {
       if (error instanceof PrismaClientKnownRequestError && error.code === 'P2002') {
         throw new HttpError(409, {
           title: 'Email already registered',
-          detail: 'An account with this email already exists'
+          detail: 'An account with this email already exists',
         });
       }
 
@@ -179,14 +185,14 @@ export class UserService {
     if (!record) {
       throw new HttpError(401, {
         title: 'Invalid credentials',
-        detail: 'Incorrect email or password'
+        detail: 'Incorrect email or password',
       });
     }
 
     if (!record.isActive) {
       throw new HttpError(403, {
         title: 'Account disabled',
-        detail: 'User account is inactive'
+        detail: 'User account is inactive',
       });
     }
 
@@ -194,7 +200,7 @@ export class UserService {
     if (!isValid) {
       throw new HttpError(401, {
         title: 'Invalid credentials',
-        detail: 'Incorrect email or password'
+        detail: 'Incorrect email or password',
       });
     }
 
@@ -206,7 +212,10 @@ export class UserService {
     return mapUser(record);
   }
 
-  async getUserProfileByEmail(email: string, client?: TransactionClient): Promise<UserProfile | null> {
+  async getUserProfileByEmail(
+    email: string,
+    client?: TransactionClient,
+  ): Promise<UserProfile | null> {
     const record = await this.userRepository.findWithRolesByEmail(email, client);
     return mapUser(record);
   }
@@ -216,7 +225,7 @@ export class UserService {
     if (!record) {
       throw new HttpError(404, {
         title: 'User not found',
-        detail: 'User no longer exists'
+        detail: 'User no longer exists',
       });
     }
 
@@ -225,7 +234,7 @@ export class UserService {
 
   async listUsers(
     filter: { userId?: number; limit?: number; cursor?: number } = {},
-    client?: TransactionClient
+    client?: TransactionClient,
   ): Promise<UserProfile[]> {
     if (filter.userId !== undefined) {
       const record = await this.userRepository.findWithRolesById(filter.userId, client);
@@ -233,17 +242,20 @@ export class UserService {
     }
 
     const take = Math.min(filter.limit ?? 20, 100);
-    const records = await this.userRepository.listWithRoles({
-      take,
-      cursor: filter.cursor
-    }, client);
+    const records = await this.userRepository.listWithRoles(
+      {
+        take,
+        cursor: filter.cursor,
+      },
+      client,
+    );
     return records.map(record => mapUser(record)!);
   }
 
   async updateUser(
     userId: number,
     input: UpdateUserInput,
-    client?: TransactionClient
+    client?: TransactionClient,
   ): Promise<UserProfile> {
     const db = this.getClient(client);
     const existing = await this.userRepository.findById(userId, db);
@@ -251,27 +263,32 @@ export class UserService {
     if (!existing) {
       throw new HttpError(404, {
         title: 'User not found',
-        detail: 'User does not exist'
+        detail: 'User does not exist',
       });
     }
 
-    if (input.email === undefined && input.phone === undefined) {
+    if (input.email === undefined && input.nickname === undefined && input.phone === undefined) {
       throw new HttpError(400, {
         title: 'Invalid request',
-        detail: 'At least one field must be provided'
+        detail: 'At least one field must be provided',
       });
     }
 
     try {
-      await this.userRepository.updateUser(userId, {
-        email: input.email,
-        phone: input.phone
-      }, db);
+      await this.userRepository.updateUser(
+        userId,
+        {
+          email: input.email,
+          nickname: input.nickname,
+          phone: input.phone,
+        },
+        db,
+      );
     } catch (error) {
       if (error instanceof PrismaClientKnownRequestError && error.code === 'P2002') {
         throw new HttpError(409, {
           title: 'Email already registered',
-          detail: 'An account with this email already exists'
+          detail: 'An account with this email already exists',
         });
       }
 
@@ -283,7 +300,7 @@ export class UserService {
     if (!updated) {
       throw new HttpError(500, {
         title: 'User update failed',
-        detail: 'Unable to retrieve updated user'
+        detail: 'Unable to retrieve updated user',
       });
     }
 
@@ -297,7 +314,7 @@ export class UserService {
     if (!existing) {
       throw new HttpError(404, {
         title: 'User not found',
-        detail: 'User does not exist'
+        detail: 'User does not exist',
       });
     }
 
@@ -316,7 +333,7 @@ export class UserService {
     if (!existing) {
       throw new HttpError(404, {
         title: 'User not found',
-        detail: 'User does not exist'
+        detail: 'User does not exist',
       });
     }
 
@@ -328,7 +345,11 @@ export class UserService {
     return true;
   }
 
-  async updatePassword(userId: number, newPassword: string, client?: TransactionClient): Promise<void> {
+  async updatePassword(
+    userId: number,
+    newPassword: string,
+    client?: TransactionClient,
+  ): Promise<void> {
     const db = this.getClient(client);
     const passwordHash = await bcrypt.hash(newPassword, 12);
     await this.userRepository.updatePassword(userId, passwordHash, db);

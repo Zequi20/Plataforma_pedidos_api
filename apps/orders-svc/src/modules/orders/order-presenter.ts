@@ -5,8 +5,13 @@ import type { OrderWithHistory } from './order-service';
 export interface EntityReference {
   id: number;
   email?: string;
+  nickname?: string;
   name?: string;
   phone?: string;
+  contactEmail?: string | null;
+  deliveryCost?: number;
+  isOpen?: boolean;
+  metadata?: Record<string, unknown> | null;
 }
 
 export interface CourierReference {
@@ -57,7 +62,7 @@ export interface OrderResponse {
 
 const resolveReference = (
   id: number | null | undefined,
-  map?: Record<number, EntityReference>
+  map?: Record<number, EntityReference>,
 ): EntityReference | null => {
   if (id === null || id === undefined) {
     return null;
@@ -68,7 +73,7 @@ const resolveReference = (
 
 const resolveCourierReference = (
   id: number | null | undefined,
-  map?: Record<number, CourierReference>
+  map?: Record<number, CourierReference>,
 ): CourierReference | null => {
   if (id === null || id === undefined) {
     return null;
@@ -77,7 +82,10 @@ const resolveCourierReference = (
   return map?.[id] ?? { id };
 };
 
-export const presentOrder = (order: OrderWithHistory, refs?: OrderReferenceLookup): OrderResponse => {
+export const presentOrder = (
+  order: OrderWithHistory,
+  refs?: OrderReferenceLookup,
+): OrderResponse => {
   return {
     id: order.id,
     customer: resolveReference(order.customerId, refs?.users) ?? { id: order.customerId },
@@ -101,11 +109,14 @@ export const presentOrder = (order: OrderWithHistory, refs?: OrderReferenceLooku
         fromStatus: history.fromStatus,
         toStatus: history.toStatus,
         changedBy: resolveReference(history.changedBy, refs?.users) ?? { id: history.changedBy },
-        changedAt: history.changedAt.toISOString()
-      }))
+        changedAt: history.changedAt.toISOString(),
+      })),
   };
 };
 
-export const presentOrders = (orders: OrderWithHistory[], refs?: OrderReferenceLookup): OrderResponse[] => {
+export const presentOrders = (
+  orders: OrderWithHistory[],
+  refs?: OrderReferenceLookup,
+): OrderResponse[] => {
   return orders.map(order => presentOrder(order, refs));
 };

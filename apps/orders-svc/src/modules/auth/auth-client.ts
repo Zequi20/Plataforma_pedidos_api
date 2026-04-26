@@ -24,8 +24,13 @@ export type IntrospectResponse = IntrospectSuccess | IntrospectFailure;
 export interface EntityReference {
   id: number;
   email?: string;
+  nickname?: string;
   name?: string;
   phone?: string;
+  contactEmail?: string | null;
+  deliveryCost?: number;
+  isOpen?: boolean;
+  metadata?: Record<string, unknown> | null;
 }
 
 export interface CourierReference {
@@ -64,12 +69,12 @@ export class AuthClient {
           'content-type': 'application/json',
           ...(env.AUTH_SVC_API_KEY
             ? {
-                authorization: `Bearer ${env.AUTH_SVC_API_KEY}`
+                authorization: `Bearer ${env.AUTH_SVC_API_KEY}`,
               }
-            : {})
+            : {}),
         },
         body: JSON.stringify({ token }),
-        signal: controller.signal
+        signal: controller.signal,
       });
 
       if (!response.ok) {
@@ -107,19 +112,19 @@ export class AuthClient {
           'content-type': 'application/json',
           ...(env.AUTH_SVC_API_KEY
             ? {
-                authorization: `Bearer ${env.AUTH_SVC_API_KEY}`
+                authorization: `Bearer ${env.AUTH_SVC_API_KEY}`,
               }
-            : {})
+            : {}),
         },
         body: JSON.stringify(payload),
-        signal: controller.signal
+        signal: controller.signal,
       });
 
       if (!response.ok) {
         this.logger.error({ status: response.status }, 'Auth service lookup failed');
         throw new HttpError(502, {
           title: 'Auth service unavailable',
-          detail: 'Failed to resolve related entities'
+          detail: 'Failed to resolve related entities',
         });
       }
 
@@ -129,7 +134,7 @@ export class AuthClient {
         this.logger.error('Auth service lookup timed out');
         throw new HttpError(503, {
           title: 'Auth service unavailable',
-          detail: 'Auth service lookup timed out'
+          detail: 'Auth service lookup timed out',
         });
       }
 
@@ -140,7 +145,7 @@ export class AuthClient {
       this.logger.error({ error }, 'Auth service lookup error');
       throw new HttpError(503, {
         title: 'Auth service unavailable',
-        detail: 'Auth service lookup request failed'
+        detail: 'Auth service lookup request failed',
       });
     } finally {
       clearTimeout(timeoutId);

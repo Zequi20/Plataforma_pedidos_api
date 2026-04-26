@@ -1,4 +1,3 @@
-
 generator client {
   provider = "prisma-client-js"
   output   = "../.prisma/auth-client"
@@ -9,7 +8,7 @@ datasource db {
   url       = env("DATABASE_URL")
   directUrl = env("DIRECT_URL")
 }
-        
+
 enum RoleName {
   ADMIN
   MERCHANT
@@ -30,13 +29,14 @@ enum OutboxStatus {
 }
 
 model User {
-  id                  Int                   @id @default(autoincrement())
-  email               String                @unique
+  id                  Int                  @id @default(autoincrement())
+  email               String               @unique
+  nickname            String?
   phone               String?
   passwordHash        String
-  isActive            Boolean               @default(true)
-  createdAt           DateTime              @default(now())
-  updatedAt           DateTime              @updatedAt
+  isActive            Boolean              @default(true)
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
   roles               UserRole[]
   merchantMemberships MerchantMember[]
   courierProfile      Courier?
@@ -68,34 +68,34 @@ model UserRole {
 }
 
 model RefreshToken {
-  id           Int         @id @default(autoincrement())
+  id           Int       @id @default(autoincrement())
   userId       Int
-  tokenId      String      @unique
+  tokenId      String    @unique
   tokenHash    String
   ipAddress    String?
   userAgent    String?
-  isRevoked    Boolean     @default(false)
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
+  isRevoked    Boolean   @default(false)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
   expiresAt    DateTime
   revokedAt    DateTime?
   replacedById Int?
 
-  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  replacedBy   RefreshToken? @relation("RefreshTokenReplacement", fields: [replacedById], references: [id])
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  replacedBy   RefreshToken?  @relation("RefreshTokenReplacement", fields: [replacedById], references: [id])
   replacements RefreshToken[] @relation("RefreshTokenReplacement")
 
   @@index([userId])
 }
 
 model PasswordResetToken {
-  id        Int      @id @default(autoincrement())
+  id        Int       @id @default(autoincrement())
   userId    Int
-  tokenHash String   @unique
+  tokenHash String    @unique
   expiresAt DateTime
   usedAt    DateTime?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -103,12 +103,14 @@ model PasswordResetToken {
 }
 
 model Merchant {
-  id          Int              @id @default(autoincrement())
-  name        String
+  id           Int      @id @default(autoincrement())
+  name         String
   contactEmail String?
-  metadata    Json?
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
+  deliveryCost Decimal  @default(0) @db.Decimal(12, 2)
+  isOpen       Boolean  @default(true)
+  metadata     Json?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   members MerchantMember[]
 
@@ -119,9 +121,9 @@ model MerchantMember {
   merchantId Int
   userId     Int
   role       MerchantRole @default(OWNER)
-  joinedAt   DateTime      @default(now())
-  createdAt  DateTime      @default(now())
-  updatedAt  DateTime      @updatedAt
+  joinedAt   DateTime     @default(now())
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
 
   merchant Merchant @relation(fields: [merchantId], references: [id], onDelete: Cascade)
   user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)

@@ -35,21 +35,21 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
     info: {
       title: 'Auth Service API',
       version: '1.0.0',
-      description: 'Authentication, authorization, and RBAC management for ApiPedidos'
+      description: 'Authentication, authorization, and RBAC management for ApiPedidos',
     },
     servers: [
       {
         url: baseUrl,
-        description: 'Local development'
-      }
+        description: 'Local development',
+      },
     ],
     components: {
       securitySchemes: {
         bearerAuth: {
           type: 'http',
           scheme: 'bearer',
-          bearerFormat: 'JWT'
-        }
+          bearerFormat: 'JWT',
+        },
       },
       schemas: {
         Problem: {
@@ -59,18 +59,19 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             title: { type: 'string' },
             status: { type: 'integer' },
             detail: { type: 'string' },
-            instance: { type: 'string' }
-          }
+            instance: { type: 'string' },
+          },
         },
         EntityReference: {
           type: 'object',
           properties: {
             id: { type: 'integer', format: 'int32' },
             email: { type: 'string', format: 'email' },
+            nickname: { type: 'string', nullable: true },
             name: { type: 'string' },
-            phone: { type: 'string' }
+            phone: { type: 'string' },
           },
-          required: ['id']
+          required: ['id'],
         },
         MerchantReference: {
           type: 'object',
@@ -78,25 +79,28 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             id: { type: 'integer', format: 'int32' },
             name: { type: 'string' },
             contactEmail: { type: 'string', format: 'email', nullable: true },
+            deliveryCost: { type: 'number', minimum: 0 },
+            isOpen: { type: 'boolean' },
             metadata: { type: 'object', additionalProperties: true, nullable: true },
-            email: { type: 'string', format: 'email' }
+            email: { type: 'string', format: 'email' },
           },
-          required: ['id', 'name']
+          required: ['id', 'name'],
         },
         CourierReference: {
           type: 'object',
           properties: {
             id: { type: 'integer', format: 'int32' },
             name: { type: 'string' },
-            user: { $ref: '#/components/schemas/EntityReference' }
+            user: { $ref: '#/components/schemas/EntityReference' },
           },
-          required: ['id']
+          required: ['id'],
         },
         User: {
           type: 'object',
           properties: {
             id: { type: 'integer', format: 'int32' },
             email: { type: 'string', format: 'email' },
+            nickname: { type: 'string', nullable: true },
             phone: { type: 'string', nullable: true },
             isActive: { type: 'boolean' },
             merchant: { $ref: '#/components/schemas/EntityReference', nullable: true },
@@ -105,76 +109,78 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
               type: 'array',
               items: {
                 type: 'string',
-                enum: ['ADMIN', 'MERCHANT', 'COURIER', 'CUSTOMER']
-              }
+                enum: ['ADMIN', 'MERCHANT', 'COURIER', 'CUSTOMER'],
+              },
             },
             permissions: {
               type: 'array',
-              items: { type: 'string' }
+              items: { type: 'string' },
             },
             createdAt: { type: 'string', format: 'date-time' },
-            updatedAt: { type: 'string', format: 'date-time' }
+            updatedAt: { type: 'string', format: 'date-time' },
           },
-          required: ['id', 'email', 'isActive', 'roles', 'permissions', 'createdAt', 'updatedAt']
+          required: ['id', 'email', 'isActive', 'roles', 'permissions', 'createdAt', 'updatedAt'],
         },
         TokenPair: {
           type: 'object',
           properties: {
             accessToken: { type: 'string' },
-            refreshToken: { type: 'string' }
+            refreshToken: { type: 'string' },
           },
-          required: ['accessToken', 'refreshToken']
+          required: ['accessToken', 'refreshToken'],
         },
         RegisterRequest: {
           type: 'object',
           properties: {
             email: { type: 'string', format: 'email' },
             password: { type: 'string', minLength: 8 },
+            nickname: { type: 'string', minLength: 1, maxLength: 255, nullable: true },
             phone: { type: 'string' },
             role: {
               type: 'string',
-              enum: ['ADMIN', 'MERCHANT', 'COURIER', 'CUSTOMER']
-            }
+              enum: ['ADMIN', 'MERCHANT', 'COURIER', 'CUSTOMER'],
+            },
           },
-          required: ['email', 'password']
+          required: ['email', 'password'],
         },
         UpdateUserRequest: {
           type: 'object',
           properties: {
             email: { type: 'string', format: 'email' },
-            phone: { type: 'string', minLength: 5, maxLength: 20, nullable: true }
+            nickname: { type: 'string', minLength: 1, maxLength: 255, nullable: true },
+            phone: { type: 'string', minLength: 5, maxLength: 20, nullable: true },
           },
-          minProperties: 1
+          minProperties: 1,
         },
         LoginRequest: {
           type: 'object',
           properties: {
             email: { type: 'string', format: 'email' },
-            password: { type: 'string', minLength: 8 }
+            password: { type: 'string', minLength: 8 },
           },
-          required: ['email', 'password']
+          required: ['email', 'password'],
         },
         RefreshRequest: {
           type: 'object',
           properties: {
-            refreshToken: { type: 'string' }
+            refreshToken: { type: 'string' },
           },
-          required: ['refreshToken']
+          required: ['refreshToken'],
         },
         PasswordResetRequest: {
           type: 'object',
           properties: {
-            email: { type: 'string', format: 'email' }
+            email: { type: 'string', format: 'email' },
           },
-          required: ['email']
+          required: ['email'],
         },
         PasswordResetConfirmRequest: {
           type: 'object',
           properties: {
             token: { type: 'string' },
-            newPassword: { type: 'string', minLength: 8 }
+            newPassword: { type: 'string', minLength: 8 },
           },
-          required: ['token', 'newPassword']
+          required: ['token', 'newPassword'],
         },
         RoleAssignmentRequest: {
           type: 'object',
@@ -182,10 +188,10 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             userId: { type: 'integer', format: 'int32' },
             role: {
               type: 'string',
-              enum: ['ADMIN', 'MERCHANT', 'COURIER', 'CUSTOMER']
-            }
+              enum: ['ADMIN', 'MERCHANT', 'COURIER', 'CUSTOMER'],
+            },
           },
-          required: ['userId', 'role']
+          required: ['userId', 'role'],
         },
         Courier: {
           type: 'object',
@@ -196,37 +202,37 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             isActive: { type: 'boolean' },
             metadata: { type: 'object', additionalProperties: true, nullable: true },
             createdAt: { type: 'string', format: 'date-time' },
-            updatedAt: { type: 'string', format: 'date-time' }
+            updatedAt: { type: 'string', format: 'date-time' },
           },
-          required: ['id', 'user', 'isActive', 'createdAt', 'updatedAt']
+          required: ['id', 'user', 'isActive', 'createdAt', 'updatedAt'],
         },
         CourierCreateRequest: {
           type: 'object',
           properties: {
             userId: { type: 'integer', format: 'int32' },
             name: { type: 'string', nullable: true, minLength: 1, maxLength: 255 },
-            metadata: { type: 'object', additionalProperties: true, nullable: true }
+            metadata: { type: 'object', additionalProperties: true, nullable: true },
           },
-          required: ['userId']
+          required: ['userId'],
         },
         CourierUpdateRequest: {
           type: 'object',
           properties: {
             name: { type: 'string', nullable: true, minLength: 1, maxLength: 255 },
-            metadata: { type: 'object', additionalProperties: true, nullable: true }
+            metadata: { type: 'object', additionalProperties: true, nullable: true },
           },
-          minProperties: 1
+          minProperties: 1,
         },
         CourierListResponse: {
           type: 'object',
           properties: {
             data: {
               type: 'array',
-              items: { $ref: '#/components/schemas/Courier' }
+              items: { $ref: '#/components/schemas/Courier' },
             },
-            cursor: { type: 'integer', format: 'int32', nullable: true }
+            cursor: { type: 'integer', format: 'int32', nullable: true },
           },
-          required: ['data']
+          required: ['data'],
         },
         Merchant: {
           type: 'object',
@@ -234,82 +240,88 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             id: { type: 'integer', format: 'int32' },
             name: { type: 'string' },
             contactEmail: { type: 'string', format: 'email', nullable: true },
+            deliveryCost: { type: 'number', minimum: 0 },
+            isOpen: { type: 'boolean' },
             metadata: { type: 'object', additionalProperties: true, nullable: true },
             createdAt: { type: 'string', format: 'date-time' },
-            updatedAt: { type: 'string', format: 'date-time' }
+            updatedAt: { type: 'string', format: 'date-time' },
           },
-          required: ['id', 'name', 'createdAt', 'updatedAt']
+          required: ['id', 'name', 'deliveryCost', 'isOpen', 'createdAt', 'updatedAt'],
         },
         MerchantCreateRequest: {
           type: 'object',
           properties: {
             name: { type: 'string', minLength: 1, maxLength: 255 },
             contactEmail: { type: 'string', format: 'email', nullable: true },
-            metadata: { type: 'object', additionalProperties: true, nullable: true }
+            deliveryCost: { type: 'number', minimum: 0 },
+            isOpen: { type: 'boolean' },
+            metadata: { type: 'object', additionalProperties: true, nullable: true },
           },
-          required: ['name']
+          required: ['name'],
         },
         MerchantUpdateRequest: {
           type: 'object',
           properties: {
             name: { type: 'string', minLength: 1, maxLength: 255 },
             contactEmail: { type: 'string', format: 'email', nullable: true },
-            metadata: { type: 'object', additionalProperties: true, nullable: true }
+            deliveryCost: { type: 'number', minimum: 0 },
+            isOpen: { type: 'boolean' },
+            metadata: { type: 'object', additionalProperties: true, nullable: true },
           },
-          minProperties: 1
+          minProperties: 1,
         },
         MerchantListResponse: {
           type: 'object',
           properties: {
             data: {
               type: 'array',
-              items: { $ref: '#/components/schemas/Merchant' }
+              items: { $ref: '#/components/schemas/Merchant' },
             },
-            cursor: { type: 'integer', format: 'int32', nullable: true }
+            cursor: { type: 'integer', format: 'int32', nullable: true },
           },
-          required: ['data']
+          required: ['data'],
         },
         InternalLookupRequest: {
           type: 'object',
           properties: {
             userIds: {
               type: 'array',
-              items: { type: 'integer', format: 'int32' }
+              items: { type: 'integer', format: 'int32' },
             },
             merchantIds: {
               type: 'array',
-              items: { type: 'integer', format: 'int32' }
+              items: { type: 'integer', format: 'int32' },
             },
             courierIds: {
               type: 'array',
-              items: { type: 'integer', format: 'int32' }
-            }
-          }
+              items: { type: 'integer', format: 'int32' },
+            },
+          },
         },
         InternalLookupResponse: {
           type: 'object',
           properties: {
             users: {
               type: 'array',
-              items: { $ref: '#/components/schemas/EntityReference' }
+              items: { $ref: '#/components/schemas/EntityReference' },
             },
             merchants: {
               type: 'array',
-              items: { $ref: '#/components/schemas/MerchantReference' }
+              items: { $ref: '#/components/schemas/MerchantReference' },
             },
             couriers: {
               type: 'array',
-              items: { $ref: '#/components/schemas/CourierReference' }
-            }
+              items: { $ref: '#/components/schemas/CourierReference' },
+            },
           },
-          required: ['users', 'merchants', 'couriers']
+          required: ['users', 'merchants', 'couriers'],
         },
         IntrospectRequest: {
           type: 'object',
           properties: {
-            token: { type: 'string' }
+            token: { type: 'string' },
           },
-          required: ['token']
+          required: ['token'],
         },
         IntrospectResponse: {
           type: 'object',
@@ -318,20 +330,20 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             sub: { type: 'integer', format: 'int32' },
             roles: {
               type: 'array',
-              items: { type: 'string' }
+              items: { type: 'string' },
             },
             perms: {
               type: 'array',
-              items: { type: 'string' }
+              items: { type: 'string' },
             },
             exp: { type: 'integer' },
             email: { type: 'string', format: 'email' },
             merchantId: { type: 'integer', format: 'int32', nullable: true },
-            courierId: { type: 'integer', format: 'int32', nullable: true }
+            courierId: { type: 'integer', format: 'int32', nullable: true },
           },
-          required: ['active']
-        }
-      }
+          required: ['active'],
+        },
+      },
     },
     paths: {
       '/auth/register': {
@@ -342,9 +354,9 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             required: true,
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/RegisterRequest' }
-              }
-            }
+                schema: { $ref: '#/components/schemas/RegisterRequest' },
+              },
+            },
           },
           responses: {
             '201': {
@@ -355,22 +367,22 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
                     type: 'object',
                     properties: {
                       user: { $ref: '#/components/schemas/User' },
-                      tokens: { $ref: '#/components/schemas/TokenPair' }
-                    }
-                  }
-                }
-              }
+                      tokens: { $ref: '#/components/schemas/TokenPair' },
+                    },
+                  },
+                },
+              },
             },
             default: {
               description: 'Error response',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Problem' }
-                }
-              }
-            }
-          }
-        }
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
+        },
       },
       '/auth/login': {
         post: {
@@ -380,9 +392,9 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             required: true,
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/LoginRequest' }
-              }
-            }
+                schema: { $ref: '#/components/schemas/LoginRequest' },
+              },
+            },
           },
           responses: {
             '200': {
@@ -393,22 +405,22 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
                     type: 'object',
                     properties: {
                       user: { $ref: '#/components/schemas/User' },
-                      tokens: { $ref: '#/components/schemas/TokenPair' }
-                    }
-                  }
-                }
-              }
+                      tokens: { $ref: '#/components/schemas/TokenPair' },
+                    },
+                  },
+                },
+              },
             },
             default: {
               description: 'Error response',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Problem' }
-                }
-              }
-            }
-          }
-        }
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
+        },
       },
       '/auth/refresh': {
         post: {
@@ -418,9 +430,9 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             required: true,
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/RefreshRequest' }
-              }
-            }
+                schema: { $ref: '#/components/schemas/RefreshRequest' },
+              },
+            },
           },
           responses: {
             '200': {
@@ -431,22 +443,22 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
                     type: 'object',
                     properties: {
                       accessToken: { type: 'string' },
-                      refreshToken: { type: 'string' }
-                    }
-                  }
-                }
-              }
+                      refreshToken: { type: 'string' },
+                    },
+                  },
+                },
+              },
             },
             default: {
               description: 'Error response',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Problem' }
-                }
-              }
-            }
-          }
-        }
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
+        },
       },
       '/auth/logout': {
         post: {
@@ -456,24 +468,24 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             required: true,
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/RefreshRequest' }
-              }
-            }
+                schema: { $ref: '#/components/schemas/RefreshRequest' },
+              },
+            },
           },
           responses: {
             '204': {
-              description: 'Logout successful'
+              description: 'Logout successful',
             },
             default: {
               description: 'Error response',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Problem' }
-                }
-              }
-            }
-          }
-        }
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
+        },
       },
       '/auth/password/reset/request': {
         post: {
@@ -483,24 +495,24 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             required: true,
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/PasswordResetRequest' }
-              }
-            }
+                schema: { $ref: '#/components/schemas/PasswordResetRequest' },
+              },
+            },
           },
           responses: {
             '202': {
-              description: 'Password reset requested'
+              description: 'Password reset requested',
             },
             default: {
               description: 'Error response',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Problem' }
-                }
-              }
-            }
-          }
-        }
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
+        },
       },
       '/auth/password/reset/confirm': {
         post: {
@@ -510,24 +522,24 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             required: true,
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/PasswordResetConfirmRequest' }
-              }
-            }
+                schema: { $ref: '#/components/schemas/PasswordResetConfirmRequest' },
+              },
+            },
           },
           responses: {
             '204': {
-              description: 'Password reset confirmed'
+              description: 'Password reset confirmed',
             },
             default: {
               description: 'Error response',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Problem' }
-                }
-              }
-            }
-          }
-        }
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
+        },
       },
       '/auth/me': {
         get: {
@@ -540,28 +552,28 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
               in: 'query',
               required: false,
               schema: { type: 'string', example: 'merchant,courier' },
-              description: 'Comma-separated relations to expand (merchant,courier)'
-            }
+              description: 'Comma-separated relations to expand (merchant,courier)',
+            },
           ],
           responses: {
             '200': {
               description: 'Profile retrieved',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/User' }
-                }
-              }
+                  schema: { $ref: '#/components/schemas/User' },
+                },
+              },
             },
             default: {
               description: 'Error response',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Problem' }
-                }
-              }
-            }
-          }
-        }
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
+        },
       },
       '/users': {
         get: {
@@ -573,27 +585,27 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
               name: 'userId',
               in: 'query',
               required: false,
-              schema: { type: 'integer', format: 'int32' }
+              schema: { type: 'integer', format: 'int32' },
             },
             {
               name: 'expand',
               in: 'query',
               required: false,
               schema: { type: 'string', example: 'merchant,courier' },
-              description: 'Comma-separated relations to expand (merchant,courier)'
+              description: 'Comma-separated relations to expand (merchant,courier)',
             },
             {
               name: 'limit',
               in: 'query',
               required: false,
-              schema: { type: 'integer', format: 'int32', minimum: 1, maximum: 100 }
+              schema: { type: 'integer', format: 'int32', minimum: 1, maximum: 100 },
             },
             {
               name: 'cursor',
               in: 'query',
               required: false,
-              schema: { type: 'integer', format: 'int32' }
-            }
+              schema: { type: 'integer', format: 'int32' },
+            },
           ],
           responses: {
             '200': {
@@ -605,29 +617,29 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
                     properties: {
                       data: {
                         type: 'array',
-                        items: { $ref: '#/components/schemas/User' }
+                        items: { $ref: '#/components/schemas/User' },
                       },
                       cursor: {
                         type: 'integer',
                         format: 'int32',
-                        nullable: true
-                      }
+                        nullable: true,
+                      },
                     },
-                    required: ['data', 'cursor']
-                  }
-                }
-              }
+                    required: ['data', 'cursor'],
+                  },
+                },
+              },
             },
             default: {
               description: 'Error response',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Problem' }
-                }
-              }
-            }
-          }
-        }
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
+        },
       },
       '/users/{userId}': {
         patch: {
@@ -639,42 +651,42 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
               name: 'userId',
               in: 'path',
               required: true,
-              schema: { type: 'integer', format: 'int32' }
+              schema: { type: 'integer', format: 'int32' },
             },
             {
               name: 'expand',
               in: 'query',
               required: false,
               schema: { type: 'string', example: 'merchant,courier' },
-              description: 'Comma-separated relations to expand (merchant,courier)'
-            }
+              description: 'Comma-separated relations to expand (merchant,courier)',
+            },
           ],
           requestBody: {
             required: true,
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/UpdateUserRequest' }
-              }
-            }
+                schema: { $ref: '#/components/schemas/UpdateUserRequest' },
+              },
+            },
           },
           responses: {
             '200': {
               description: 'User updated',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/User' }
-                }
-              }
+                  schema: { $ref: '#/components/schemas/User' },
+                },
+              },
             },
             default: {
               description: 'Error response',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Problem' }
-                }
-              }
-            }
-          }
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
         },
         delete: {
           summary: 'Deactivate a user',
@@ -685,23 +697,23 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
               name: 'userId',
               in: 'path',
               required: true,
-              schema: { type: 'integer', format: 'int32' }
-            }
+              schema: { type: 'integer', format: 'int32' },
+            },
           ],
           responses: {
             '204': {
-              description: 'User deactivated'
+              description: 'User deactivated',
             },
             default: {
               description: 'Error response',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Problem' }
-                }
-              }
-            }
-          }
-        }
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
+        },
       },
       '/users/{userId}/reactivate': {
         post: {
@@ -713,23 +725,23 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
               name: 'userId',
               in: 'path',
               required: true,
-              schema: { type: 'integer', format: 'int32' }
-            }
+              schema: { type: 'integer', format: 'int32' },
+            },
           ],
           responses: {
             '204': {
-              description: 'User reactivated'
+              description: 'User reactivated',
             },
             default: {
               description: 'Error response',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Problem' }
-                }
-              }
-            }
-          }
-        }
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
+        },
       },
       '/roles': {
         get: {
@@ -748,24 +760,24 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
                         type: 'array',
                         items: {
                           type: 'string',
-                          enum: ['ADMIN', 'MERCHANT', 'COURIER', 'CUSTOMER']
-                        }
-                      }
-                    }
-                  }
-                }
-              }
+                          enum: ['ADMIN', 'MERCHANT', 'COURIER', 'CUSTOMER'],
+                        },
+                      },
+                    },
+                  },
+                },
+              },
             },
             default: {
               description: 'Error response',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Problem' }
-                }
-              }
-            }
-          }
-        }
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
+        },
       },
       '/roles/assign': {
         post: {
@@ -776,23 +788,23 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             required: true,
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/RoleAssignmentRequest' }
-              }
-            }
+                schema: { $ref: '#/components/schemas/RoleAssignmentRequest' },
+              },
+            },
           },
           responses: {
             '204': {
-              description: 'Role assigned'
+              description: 'Role assigned',
             },
             default: {
               description: 'Error response',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Problem' }
-                }
-              }
-            }
-          }
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
         },
         delete: {
           summary: 'Remove a role from a user',
@@ -802,24 +814,24 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             required: true,
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/RoleAssignmentRequest' }
-              }
-            }
+                schema: { $ref: '#/components/schemas/RoleAssignmentRequest' },
+              },
+            },
           },
           responses: {
             '204': {
-              description: 'Role removed'
+              description: 'Role removed',
             },
             default: {
               description: 'Error response',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Problem' }
-                }
-              }
-            }
-          }
-        }
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
+        },
       },
       '/merchants': {
         get: {
@@ -830,32 +842,32 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             {
               name: 'limit',
               in: 'query',
-              schema: { type: 'integer', format: 'int32', minimum: 1, maximum: 100 }
+              schema: { type: 'integer', format: 'int32', minimum: 1, maximum: 100 },
             },
             {
               name: 'cursor',
               in: 'query',
-              schema: { type: 'integer', format: 'int32', minimum: 1 }
-            }
+              schema: { type: 'integer', format: 'int32', minimum: 1 },
+            },
           ],
           responses: {
             '200': {
               description: 'Merchants listed',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/MerchantListResponse' }
-                }
-              }
+                  schema: { $ref: '#/components/schemas/MerchantListResponse' },
+                },
+              },
             },
             default: {
               description: 'Error response',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Problem' }
-                }
-              }
-            }
-          }
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
         },
         post: {
           summary: 'Create a merchant',
@@ -865,29 +877,29 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             required: true,
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/MerchantCreateRequest' }
-              }
-            }
+                schema: { $ref: '#/components/schemas/MerchantCreateRequest' },
+              },
+            },
           },
           responses: {
             '201': {
               description: 'Merchant created',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Merchant' }
-                }
-              }
+                  schema: { $ref: '#/components/schemas/Merchant' },
+                },
+              },
             },
             default: {
               description: 'Error response',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Problem' }
-                }
-              }
-            }
-          }
-        }
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
+        },
       },
       '/merchants/{merchantId}': {
         get: {
@@ -899,27 +911,27 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
               name: 'merchantId',
               in: 'path',
               required: true,
-              schema: { type: 'integer', format: 'int32' }
-            }
+              schema: { type: 'integer', format: 'int32' },
+            },
           ],
           responses: {
             '200': {
               description: 'Merchant retrieved',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Merchant' }
-                }
-              }
+                  schema: { $ref: '#/components/schemas/Merchant' },
+                },
+              },
             },
             default: {
               description: 'Error response',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Problem' }
-                }
-              }
-            }
-          }
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
         },
         patch: {
           summary: 'Update a merchant',
@@ -930,35 +942,35 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
               name: 'merchantId',
               in: 'path',
               required: true,
-              schema: { type: 'integer', format: 'int32' }
-            }
+              schema: { type: 'integer', format: 'int32' },
+            },
           ],
           requestBody: {
             required: true,
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/MerchantUpdateRequest' }
-              }
-            }
+                schema: { $ref: '#/components/schemas/MerchantUpdateRequest' },
+              },
+            },
           },
           responses: {
             '200': {
               description: 'Merchant updated',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Merchant' }
-                }
-              }
+                  schema: { $ref: '#/components/schemas/Merchant' },
+                },
+              },
             },
             default: {
               description: 'Error response',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Problem' }
-                }
-              }
-            }
-          }
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
         },
         delete: {
           summary: 'Delete a merchant',
@@ -969,23 +981,23 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
               name: 'merchantId',
               in: 'path',
               required: true,
-              schema: { type: 'integer', format: 'int32' }
-            }
+              schema: { type: 'integer', format: 'int32' },
+            },
           ],
           responses: {
             '204': {
-              description: 'Merchant deleted'
+              description: 'Merchant deleted',
             },
             default: {
               description: 'Error response',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Problem' }
-                }
-              }
-            }
-          }
-        }
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
+        },
       },
       '/couriers': {
         get: {
@@ -996,39 +1008,39 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             {
               name: 'limit',
               in: 'query',
-              schema: { type: 'integer', format: 'int32', minimum: 1, maximum: 100 }
+              schema: { type: 'integer', format: 'int32', minimum: 1, maximum: 100 },
             },
             {
               name: 'expand',
               in: 'query',
               required: false,
               schema: { type: 'string', example: 'user' },
-              description: 'Comma-separated relations to expand (user)'
+              description: 'Comma-separated relations to expand (user)',
             },
             {
               name: 'cursor',
               in: 'query',
-              schema: { type: 'integer', format: 'int32', minimum: 1 }
-            }
+              schema: { type: 'integer', format: 'int32', minimum: 1 },
+            },
           ],
           responses: {
             '200': {
               description: 'Couriers listed',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/CourierListResponse' }
-                }
-              }
+                  schema: { $ref: '#/components/schemas/CourierListResponse' },
+                },
+              },
             },
             default: {
               description: 'Error response',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Problem' }
-                }
-              }
-            }
-          }
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
         },
         post: {
           summary: 'Create or update a courier profile',
@@ -1038,37 +1050,37 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             required: true,
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/CourierCreateRequest' }
-              }
-            }
+                schema: { $ref: '#/components/schemas/CourierCreateRequest' },
+              },
+            },
           },
           responses: {
             '200': {
               description: 'Courier updated',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Courier' }
-                }
-              }
+                  schema: { $ref: '#/components/schemas/Courier' },
+                },
+              },
             },
             '201': {
               description: 'Courier created',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Courier' }
-                }
-              }
+                  schema: { $ref: '#/components/schemas/Courier' },
+                },
+              },
             },
             default: {
               description: 'Error response',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Problem' }
-                }
-              }
-            }
-          }
-        }
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
+        },
       },
       '/couriers/{courierId}': {
         get: {
@@ -1080,34 +1092,34 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
               name: 'courierId',
               in: 'path',
               required: true,
-              schema: { type: 'integer', format: 'int32' }
+              schema: { type: 'integer', format: 'int32' },
             },
             {
               name: 'expand',
               in: 'query',
               required: false,
               schema: { type: 'string', example: 'user' },
-              description: 'Comma-separated relations to expand (user)'
-            }
+              description: 'Comma-separated relations to expand (user)',
+            },
           ],
           responses: {
             '200': {
               description: 'Courier retrieved',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Courier' }
-                }
-              }
+                  schema: { $ref: '#/components/schemas/Courier' },
+                },
+              },
             },
             default: {
               description: 'Error response',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Problem' }
-                }
-              }
-            }
-          }
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
         },
         patch: {
           summary: 'Update courier metadata',
@@ -1118,35 +1130,35 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
               name: 'courierId',
               in: 'path',
               required: true,
-              schema: { type: 'integer', format: 'int32' }
-            }
+              schema: { type: 'integer', format: 'int32' },
+            },
           ],
           requestBody: {
             required: true,
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/CourierUpdateRequest' }
-              }
-            }
+                schema: { $ref: '#/components/schemas/CourierUpdateRequest' },
+              },
+            },
           },
           responses: {
             '200': {
               description: 'Courier updated',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Courier' }
-                }
-              }
+                  schema: { $ref: '#/components/schemas/Courier' },
+                },
+              },
             },
             default: {
               description: 'Error response',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Problem' }
-                }
-              }
-            }
-          }
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
         },
         delete: {
           summary: 'Delete a courier profile',
@@ -1157,23 +1169,23 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
               name: 'courierId',
               in: 'path',
               required: true,
-              schema: { type: 'integer', format: 'int32' }
-            }
+              schema: { type: 'integer', format: 'int32' },
+            },
           ],
           responses: {
             '204': {
-              description: 'Courier deleted'
+              description: 'Courier deleted',
             },
             default: {
               description: 'Error response',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Problem' }
-                }
-              }
-            }
-          }
-        }
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
+        },
       },
       '/internal/lookup': {
         post: {
@@ -1184,29 +1196,29 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             required: true,
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/InternalLookupRequest' }
-              }
-            }
+                schema: { $ref: '#/components/schemas/InternalLookupRequest' },
+              },
+            },
           },
           responses: {
             '200': {
               description: 'Lookup result',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/InternalLookupResponse' }
-                }
-              }
+                  schema: { $ref: '#/components/schemas/InternalLookupResponse' },
+                },
+              },
             },
             default: {
               description: 'Error response',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Problem' }
-                }
-              }
-            }
-          }
-        }
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
+        },
       },
       '/introspect': {
         post: {
@@ -1216,31 +1228,31 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             required: true,
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/IntrospectRequest' }
-              }
-            }
+                schema: { $ref: '#/components/schemas/IntrospectRequest' },
+              },
+            },
           },
           responses: {
             '200': {
               description: 'Introspection result',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/IntrospectResponse' }
-                }
-              }
+                  schema: { $ref: '#/components/schemas/IntrospectResponse' },
+                },
+              },
             },
             default: {
               description: 'Error response',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Problem' }
-                }
-              }
-            }
-          }
-        }
-      }
-    }
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
   };
 
   return applyRfc9457ToOpenApi(document);

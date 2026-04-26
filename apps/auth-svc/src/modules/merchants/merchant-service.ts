@@ -9,6 +9,8 @@ export interface MerchantProfile {
   id: number;
   name: string;
   contactEmail: string | null;
+  deliveryCost: number;
+  isOpen: boolean;
   metadata: Prisma.JsonValue | null;
   createdAt: Date;
   updatedAt: Date;
@@ -17,12 +19,16 @@ export interface MerchantProfile {
 export interface CreateMerchantInput {
   name: string;
   contactEmail?: string | null;
+  deliveryCost?: number;
+  isOpen?: boolean;
   metadata?: Prisma.InputJsonValue | null;
 }
 
 export interface UpdateMerchantInput {
   name?: string;
   contactEmail?: string | null;
+  deliveryCost?: number;
+  isOpen?: boolean;
   metadata?: Prisma.InputJsonValue | null;
 }
 
@@ -34,7 +40,10 @@ export interface ListMerchantsFilters {
 export class MerchantService {
   private readonly merchantRepository: MerchantRepository;
 
-  constructor(prisma: PrismaClient, private readonly logger: Logger) {
+  constructor(
+    prisma: PrismaClient,
+    private readonly logger: Logger,
+  ) {
     this.merchantRepository = new MerchantRepository(prisma);
   }
 
@@ -43,9 +52,11 @@ export class MerchantService {
       id: record.id,
       name: record.name,
       contactEmail: record.contactEmail ?? null,
+      deliveryCost: Number(record.deliveryCost),
+      isOpen: record.isOpen,
       metadata: record.metadata ?? null,
       createdAt: record.createdAt,
-      updatedAt: record.updatedAt
+      updatedAt: record.updatedAt,
     } satisfies MerchantProfile;
   }
 
@@ -54,7 +65,9 @@ export class MerchantService {
       const record = await this.merchantRepository.create({
         name: input.name,
         contactEmail: input.contactEmail,
-        metadata: input.metadata ?? null
+        deliveryCost: input.deliveryCost,
+        isOpen: input.isOpen,
+        metadata: input.metadata ?? null,
       });
 
       return this.mapMerchant(record);
@@ -65,10 +78,16 @@ export class MerchantService {
   }
 
   async updateMerchant(id: number, input: UpdateMerchantInput): Promise<MerchantProfile> {
-    if (input.name === undefined && input.contactEmail === undefined && input.metadata === undefined) {
+    if (
+      input.name === undefined &&
+      input.contactEmail === undefined &&
+      input.deliveryCost === undefined &&
+      input.isOpen === undefined &&
+      input.metadata === undefined
+    ) {
       throw new HttpError(400, {
         title: 'Invalid request',
-        detail: 'At least one field must be provided'
+        detail: 'At least one field must be provided',
       });
     }
 
@@ -76,14 +95,16 @@ export class MerchantService {
     if (!existing) {
       throw new HttpError(404, {
         title: 'Merchant not found',
-        detail: 'Merchant does not exist'
+        detail: 'Merchant does not exist',
       });
     }
 
     const updated = await this.merchantRepository.updateById(id, {
       name: input.name,
       contactEmail: input.contactEmail,
-      metadata: input.metadata
+      deliveryCost: input.deliveryCost,
+      isOpen: input.isOpen,
+      metadata: input.metadata,
     });
 
     return this.mapMerchant(updated);
@@ -98,7 +119,7 @@ export class MerchantService {
     const take = Math.min(filters.limit ?? 20, 100);
     const records = await this.merchantRepository.list({
       take,
-      cursor: filters.cursor
+      cursor: filters.cursor,
     });
 
     return records.map(record => this.mapMerchant(record));
@@ -109,7 +130,7 @@ export class MerchantService {
     if (!existing) {
       throw new HttpError(404, {
         title: 'Merchant not found',
-        detail: 'Merchant does not exist'
+        detail: 'Merchant does not exist',
       });
     }
 

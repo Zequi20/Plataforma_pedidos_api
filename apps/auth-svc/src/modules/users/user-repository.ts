@@ -1,11 +1,11 @@
 import type { Prisma, PrismaClient, User, UserRole, Role } from '#prisma/client';
 
-
 export type TransactionClient = PrismaClient | Prisma.TransactionClient;
 
 interface CreateUserData {
   email: string;
   passwordHash: string;
+  nickname?: string | null;
   phone?: string | null;
   isActive?: boolean;
 }
@@ -42,9 +42,10 @@ export class UserRepository {
       data: {
         email: data.email.toLowerCase(),
         passwordHash: data.passwordHash,
+        nickname: data.nickname ?? null,
         phone: data.phone ?? null,
-        isActive: data.isActive ?? true
-      }
+        isActive: data.isActive ?? true,
+      },
     });
   }
 
@@ -66,17 +67,17 @@ export class UserRepository {
       include: {
         roles: {
           include: {
-            role: true
+            role: true,
           },
-          orderBy: { assignedAt: 'asc' }
+          orderBy: { assignedAt: 'asc' },
         },
         merchantMemberships: {
           include: {
-            merchant: true
-          }
+            merchant: true,
+          },
         },
-        courierProfile: true
-      }
+        courierProfile: true,
+      },
     });
   }
 
@@ -88,23 +89,23 @@ export class UserRepository {
       include: {
         roles: {
           include: {
-            role: true
+            role: true,
           },
-          orderBy: { assignedAt: 'asc' }
+          orderBy: { assignedAt: 'asc' },
         },
         merchantMemberships: {
           include: {
-            merchant: true
-          }
+            merchant: true,
+          },
         },
-        courierProfile: true
-      }
+        courierProfile: true,
+      },
     });
   }
 
   listWithRoles(
     options: { take: number; cursor?: number },
-    client?: TransactionClient
+    client?: TransactionClient,
   ): Promise<UserWithRoles[]> {
     const db = this.getClient(client);
     const cursor = options.cursor ? { id: options.cursor } : undefined;
@@ -114,43 +115,48 @@ export class UserRepository {
       include: {
         roles: {
           include: {
-            role: true
+            role: true,
           },
-          orderBy: { assignedAt: 'asc' }
+          orderBy: { assignedAt: 'asc' },
         },
         merchantMemberships: {
           include: {
-            merchant: true
-          }
+            merchant: true,
+          },
         },
-        courierProfile: true
+        courierProfile: true,
       },
       orderBy: { id: 'asc' },
       ...(cursor
         ? {
             skip: 1,
-            cursor
+            cursor,
           }
-        : {})
+        : {}),
     });
   }
 
-  addRole(userId: number, roleId: number, assignedBy?: number | null, client?: TransactionClient): Promise<UserRole> {
+  addRole(
+    userId: number,
+    roleId: number,
+    assignedBy?: number | null,
+    client?: TransactionClient,
+  ): Promise<UserRole> {
     const db = this.getClient(client);
 
     return db.userRole.upsert({
       where: {
         userId_roleId: {
           userId,
-          roleId
-        }
+          roleId,
+        },
       },
       create: {
         userId,
         roleId,
-        assignedBy: assignedBy ?? null
+        assignedBy: assignedBy ?? null,
       },
-      update: {}
+      update: {},
     });
   }
 
@@ -161,15 +167,15 @@ export class UserRepository {
       where: {
         userId_roleId: {
           userId,
-          roleId
-        }
-      }
+          roleId,
+        },
+      },
     });
   }
 
   listRoleIds(
     userId: number,
-    client?: TransactionClient
+    client?: TransactionClient,
   ): Promise<Array<{ roleId: number; role: Role }>> {
     const db = this.getClient(client);
 
@@ -177,16 +183,16 @@ export class UserRepository {
       where: { userId },
       select: {
         roleId: true,
-        role: true
+        role: true,
       },
-      orderBy: { assignedAt: 'asc' }
+      orderBy: { assignedAt: 'asc' },
     });
   }
 
   updateUser(
     userId: number,
-    data: { email?: string; phone?: string | null },
-    client?: TransactionClient
+    data: { email?: string; nickname?: string | null; phone?: string | null },
+    client?: TransactionClient,
   ): Promise<User> {
     const db = this.getClient(client);
     const update: Prisma.UserUpdateInput = {};
@@ -195,13 +201,17 @@ export class UserRepository {
       update.email = data.email.toLowerCase();
     }
 
+    if (data.nickname !== undefined) {
+      update.nickname = data.nickname;
+    }
+
     if (data.phone !== undefined) {
       update.phone = data.phone;
     }
 
     return db.user.update({
       where: { id: userId },
-      data: update
+      data: update,
     });
   }
 
@@ -210,7 +220,7 @@ export class UserRepository {
 
     return db.user.update({
       where: { id: userId },
-      data: { passwordHash }
+      data: { passwordHash },
     });
   }
 
@@ -219,7 +229,7 @@ export class UserRepository {
 
     return db.user.update({
       where: { id: userId },
-      data: { isActive: false }
+      data: { isActive: false },
     });
   }
 
@@ -228,7 +238,7 @@ export class UserRepository {
 
     return db.user.update({
       where: { id: userId },
-      data: { isActive: true }
+      data: { isActive: true },
     });
   }
 

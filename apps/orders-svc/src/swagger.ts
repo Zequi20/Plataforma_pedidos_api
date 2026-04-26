@@ -12,21 +12,21 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
       info: {
         title: 'Orders Service API',
         version: '1.0.0',
-        description: 'Gestión de pedidos, asignaciones y seguimiento en ApiPedidos'
+        description: 'Gestión de pedidos, asignaciones y seguimiento en ApiPedidos',
       },
       servers: [
         {
           url: `http://localhost:${env.PORT}/api/v1`,
-          description: 'Local development'
-        }
+          description: 'Local development',
+        },
       ],
       components: {
         securitySchemes: {
           bearerAuth: {
             type: 'http',
             scheme: 'bearer',
-            bearerFormat: 'JWT'
-          }
+            bearerFormat: 'JWT',
+          },
         },
         schemas: {
           EntityReference: {
@@ -34,19 +34,24 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
             properties: {
               id: { type: 'integer', format: 'int32' },
               email: { type: 'string', format: 'email' },
+              nickname: { type: 'string', nullable: true },
               name: { type: 'string' },
-              phone: { type: 'string' }
+              phone: { type: 'string' },
+              contactEmail: { type: 'string', format: 'email', nullable: true },
+              deliveryCost: { type: 'number', minimum: 0 },
+              isOpen: { type: 'boolean' },
+              metadata: { type: 'object', additionalProperties: true, nullable: true },
             },
-            required: ['id']
+            required: ['id'],
           },
           CourierReference: {
             type: 'object',
             properties: {
               id: { type: 'integer', format: 'int32' },
               name: { type: 'string' },
-              user: { $ref: '#/components/schemas/EntityReference' }
+              user: { $ref: '#/components/schemas/EntityReference' },
             },
-            required: ['id']
+            required: ['id'],
           },
           OrderItem: {
             type: 'object',
@@ -54,14 +59,14 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               productId: {
                 type: 'integer',
                 format: 'int32',
-                description: 'Catalog item id (PRODUCT or SERVICE)'
+                description: 'Catalog item id (PRODUCT or SERVICE)',
               },
               sku: { type: 'string' },
               name: { type: 'string' },
               quantity: { type: 'integer' },
-              unitPrice: { type: 'number' }
+              unitPrice: { type: 'number' },
             },
-            required: ['productId', 'quantity']
+            required: ['productId', 'quantity'],
           },
           OrderHistoryEntry: {
             type: 'object',
@@ -70,12 +75,12 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               fromStatus: { type: 'string', nullable: true },
               toStatus: {
                 type: 'string',
-                enum: ['PLACED', 'CONFIRMED', 'ASSIGNED', 'PICKED_UP', 'DELIVERED', 'CANCELED']
+                enum: ['PLACED', 'CONFIRMED', 'ASSIGNED', 'PICKED_UP', 'DELIVERED', 'CANCELED'],
               },
               changedBy: { $ref: '#/components/schemas/EntityReference' },
-              changedAt: { type: 'string', format: 'date-time' }
+              changedAt: { type: 'string', format: 'date-time' },
             },
-            required: ['id', 'toStatus', 'changedBy', 'changedAt']
+            required: ['id', 'toStatus', 'changedBy', 'changedAt'],
           },
           Order: {
             type: 'object',
@@ -86,15 +91,15 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               courier: { $ref: '#/components/schemas/CourierReference', nullable: true },
               fulfillmentType: {
                 type: 'string',
-                enum: ['DELIVERY', 'PICKUP']
+                enum: ['DELIVERY', 'PICKUP'],
               },
               status: {
                 type: 'string',
-                enum: ['PLACED', 'CONFIRMED', 'ASSIGNED', 'PICKED_UP', 'DELIVERED', 'CANCELED']
+                enum: ['PLACED', 'CONFIRMED', 'ASSIGNED', 'PICKED_UP', 'DELIVERED', 'CANCELED'],
               },
               items: {
                 type: 'array',
-                items: { $ref: '#/components/schemas/OrderItem' }
+                items: { $ref: '#/components/schemas/OrderItem' },
               },
               total: { type: 'string' },
               currency: { type: 'string' },
@@ -105,8 +110,8 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               updatedAt: { type: 'string', format: 'date-time' },
               history: {
                 type: 'array',
-                items: { $ref: '#/components/schemas/OrderHistoryEntry' }
-              }
+                items: { $ref: '#/components/schemas/OrderHistoryEntry' },
+              },
             },
             required: [
               'id',
@@ -121,8 +126,8 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               'version',
               'createdAt',
               'updatedAt',
-              'history'
-            ]
+              'history',
+            ],
           },
           CreateOrderRequest: {
             type: 'object',
@@ -131,64 +136,64 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               fulfillmentType: {
                 type: 'string',
                 enum: ['DELIVERY', 'PICKUP'],
-                default: 'DELIVERY'
+                default: 'DELIVERY',
               },
               address: {
                 type: 'string',
                 nullable: true,
-                description: 'Required when fulfillmentType is DELIVERY'
+                description: 'Required when fulfillmentType is DELIVERY',
               },
               currency: { type: 'string', minLength: 3, maxLength: 3 },
               notes: { type: 'string' },
               items: {
                 type: 'array',
-                items: { $ref: '#/components/schemas/OrderItem' }
-              }
+                items: { $ref: '#/components/schemas/OrderItem' },
+              },
             },
-            required: ['merchantId', 'items']
+            required: ['merchantId', 'items'],
           },
           AssignCourierRequest: {
             type: 'object',
             properties: {
               courierId: { type: 'integer', format: 'int32' },
-              expectedVersion: { type: 'integer' }
+              expectedVersion: { type: 'integer' },
             },
-            required: ['courierId', 'expectedVersion']
+            required: ['courierId', 'expectedVersion'],
           },
           UpdateStatusRequest: {
             type: 'object',
             properties: {
               toStatus: {
                 type: 'string',
-                enum: ['PLACED', 'CONFIRMED', 'ASSIGNED', 'PICKED_UP', 'DELIVERED', 'CANCELED']
+                enum: ['PLACED', 'CONFIRMED', 'ASSIGNED', 'PICKED_UP', 'DELIVERED', 'CANCELED'],
               },
-              expectedVersion: { type: 'integer' }
+              expectedVersion: { type: 'integer' },
             },
-            required: ['toStatus', 'expectedVersion']
+            required: ['toStatus', 'expectedVersion'],
           },
           AddOrderItemsRequest: {
             type: 'object',
             properties: {
               items: {
                 type: 'array',
-                items: { $ref: '#/components/schemas/OrderItem' }
+                items: { $ref: '#/components/schemas/OrderItem' },
               },
-              expectedVersion: { type: 'integer' }
+              expectedVersion: { type: 'integer' },
             },
-            required: ['items', 'expectedVersion']
+            required: ['items', 'expectedVersion'],
           },
           OrdersListResponse: {
             type: 'object',
             properties: {
               data: {
                 type: 'array',
-                items: { $ref: '#/components/schemas/Order' }
+                items: { $ref: '#/components/schemas/Order' },
               },
-              cursor: { type: 'integer', format: 'int32', nullable: true }
+              cursor: { type: 'integer', format: 'int32', nullable: true },
             },
-            required: ['data', 'cursor']
-          }
-        }
+            required: ['data', 'cursor'],
+          },
+        },
       },
       paths: {
         '/orders': {
@@ -200,20 +205,20 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               required: true,
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/CreateOrderRequest' }
-                }
-              }
+                  schema: { $ref: '#/components/schemas/CreateOrderRequest' },
+                },
+              },
             },
             responses: {
               '201': {
                 description: 'Order created',
                 content: {
                   'application/json': {
-                    schema: { $ref: '#/components/schemas/Order' }
-                  }
-                }
-              }
-            }
+                    schema: { $ref: '#/components/schemas/Order' },
+                  },
+                },
+              },
+            },
           },
           get: {
             summary: 'List orders by role scope',
@@ -224,41 +229,41 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
                 name: 'status',
                 in: 'query',
                 schema: { type: 'string' },
-                description: 'Comma-separated statuses'
+                description: 'Comma-separated statuses',
               },
               {
                 name: 'expand',
                 in: 'query',
                 schema: { type: 'string', example: 'customer,merchant,courier' },
-                description: 'Comma-separated relations to expand (customer,merchant,courier)'
+                description: 'Comma-separated relations to expand (customer,merchant,courier)',
               },
               {
                 name: 'roleScope',
                 in: 'query',
-                schema: { type: 'string', enum: ['customer', 'merchant', 'courier', 'admin'] }
+                schema: { type: 'string', enum: ['customer', 'merchant', 'courier', 'admin'] },
               },
               {
                 name: 'limit',
                 in: 'query',
-                schema: { type: 'integer', minimum: 1, maximum: 100 }
+                schema: { type: 'integer', minimum: 1, maximum: 100 },
               },
               {
                 name: 'cursor',
                 in: 'query',
-                schema: { type: 'string', pattern: '^\\d+$' }
-              }
+                schema: { type: 'string', pattern: '^\\d+$' },
+              },
             ],
             responses: {
               '200': {
                 description: 'Orders collection',
                 content: {
                   'application/json': {
-                    schema: { $ref: '#/components/schemas/OrdersListResponse' }
-                  }
-                }
-              }
-            }
-          }
+                    schema: { $ref: '#/components/schemas/OrdersListResponse' },
+                  },
+                },
+              },
+            },
+          },
         },
         '/orders/{orderId}': {
           get: {
@@ -270,28 +275,28 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
                 name: 'orderId',
                 in: 'path',
                 required: true,
-                schema: { type: 'integer', format: 'int32' }
+                schema: { type: 'integer', format: 'int32' },
               },
               {
                 name: 'expand',
                 in: 'query',
                 schema: { type: 'string', example: 'customer,merchant,courier' },
-                description: 'Comma-separated relations to expand (customer,merchant,courier)'
-              }
+                description: 'Comma-separated relations to expand (customer,merchant,courier)',
+              },
             ],
             responses: {
               '200': {
                 description: 'Order found',
                 content: {
                   'application/json': {
-                    schema: { $ref: '#/components/schemas/Order' }
-                  }
-                }
+                    schema: { $ref: '#/components/schemas/Order' },
+                  },
+                },
               },
               '404': {
-                description: 'Order not found'
-              }
-            }
+                description: 'Order not found',
+              },
+            },
           },
           delete: {
             summary: 'Delete order',
@@ -302,18 +307,18 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
                 name: 'orderId',
                 in: 'path',
                 required: true,
-                schema: { type: 'integer', format: 'int32' }
-              }
+                schema: { type: 'integer', format: 'int32' },
+              },
             ],
             responses: {
               '204': {
-                description: 'Order deleted'
+                description: 'Order deleted',
               },
               '404': {
-                description: 'Order not found'
-              }
-            }
-          }
+                description: 'Order not found',
+              },
+            },
+          },
         },
         '/orders/{orderId}/status': {
           patch: {
@@ -325,31 +330,31 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
                 name: 'orderId',
                 in: 'path',
                 required: true,
-                schema: { type: 'integer', format: 'int32' }
-              }
+                schema: { type: 'integer', format: 'int32' },
+              },
             ],
             requestBody: {
               required: true,
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/UpdateStatusRequest' }
-                }
-              }
+                  schema: { $ref: '#/components/schemas/UpdateStatusRequest' },
+                },
+              },
             },
             responses: {
               '200': {
                 description: 'Status updated',
                 content: {
                   'application/json': {
-                    schema: { $ref: '#/components/schemas/Order' }
-                  }
-                }
+                    schema: { $ref: '#/components/schemas/Order' },
+                  },
+                },
               },
               '409': {
-                description: 'Version conflict'
-              }
-            }
-          }
+                description: 'Version conflict',
+              },
+            },
+          },
         },
         '/orders/{orderId}/items': {
           patch: {
@@ -361,31 +366,31 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
                 name: 'orderId',
                 in: 'path',
                 required: true,
-                schema: { type: 'integer', format: 'int32' }
-              }
+                schema: { type: 'integer', format: 'int32' },
+              },
             ],
             requestBody: {
               required: true,
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/AddOrderItemsRequest' }
-                }
-              }
+                  schema: { $ref: '#/components/schemas/AddOrderItemsRequest' },
+                },
+              },
             },
             responses: {
               '200': {
                 description: 'Order items updated',
                 content: {
                   'application/json': {
-                    schema: { $ref: '#/components/schemas/Order' }
-                  }
-                }
+                    schema: { $ref: '#/components/schemas/Order' },
+                  },
+                },
               },
               '409': {
-                description: 'Version conflict or non-mutable order status'
-              }
-            }
-          }
+                description: 'Version conflict or non-mutable order status',
+              },
+            },
+          },
         },
         '/orders/{orderId}/assign': {
           post: {
@@ -397,35 +402,35 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
                 name: 'orderId',
                 in: 'path',
                 required: true,
-                schema: { type: 'integer', format: 'int32' }
-              }
+                schema: { type: 'integer', format: 'int32' },
+              },
             ],
             requestBody: {
               required: true,
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/AssignCourierRequest' }
-                }
-              }
+                  schema: { $ref: '#/components/schemas/AssignCourierRequest' },
+                },
+              },
             },
             responses: {
               '200': {
                 description: 'Courier assigned',
                 content: {
                   'application/json': {
-                    schema: { $ref: '#/components/schemas/Order' }
-                  }
-                }
+                    schema: { $ref: '#/components/schemas/Order' },
+                  },
+                },
               },
               '409': {
-                description: 'Order already assigned or version conflict'
-              }
-            }
-          }
-        }
-      }
+                description: 'Order already assigned or version conflict',
+              },
+            },
+          },
+        },
+      },
     },
-    apis: []
+    apis: [],
   }) as unknown;
 
   return applyRfc9457ToOpenApi(document as OpenApiSpecification);

@@ -4,6 +4,8 @@ export interface MerchantReference {
   id: number;
   name?: string;
   contactEmail?: string | null;
+  deliveryCost?: number;
+  isOpen?: boolean;
   metadata?: Record<string, unknown> | null;
 }
 
@@ -29,12 +31,15 @@ export interface ProductResponse {
 
 const resolveMerchantReference = (
   merchantId: number,
-  map?: Record<number, MerchantReference>
+  map?: Record<number, MerchantReference>,
 ): MerchantReference => {
   return map?.[merchantId] ?? { id: merchantId };
 };
 
-export const presentProduct = (product: Product, refs?: ProductReferenceLookup): ProductResponse => {
+export const presentProduct = (
+  product: Product,
+  refs?: ProductReferenceLookup,
+): ProductResponse => {
   const response: ProductResponse = {
     id: product.id,
     merchantId: product.merchantId.toString(),
@@ -47,7 +52,7 @@ export const presentProduct = (product: Product, refs?: ProductReferenceLookup):
     available: product.available,
     metadata: product.metadata as Record<string, unknown> | null,
     createdAt: product.createdAt.toISOString(),
-    updatedAt: product.updatedAt.toISOString()
+    updatedAt: product.updatedAt.toISOString(),
   };
 
   if (refs) {
@@ -57,6 +62,9 @@ export const presentProduct = (product: Product, refs?: ProductReferenceLookup):
   return response;
 };
 
-export const presentProducts = (products: Product[], refs?: ProductReferenceLookup): ProductResponse[] => {
+export const presentProducts = (
+  products: Product[],
+  refs?: ProductReferenceLookup,
+): ProductResponse[] => {
   return products.map(product => presentProduct(product, refs));
 };

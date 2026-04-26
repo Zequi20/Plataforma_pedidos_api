@@ -24,7 +24,7 @@ export const parseUserExpand = (value: unknown): Set<UserExpandField> => {
 
 const presentReference = (
   reference: EntityReference | null | undefined,
-  expanded: boolean
+  expanded: boolean,
 ): EntityReference | undefined => {
   if (!reference) {
     return undefined;
@@ -37,14 +37,15 @@ const presentReference = (
   return {
     id: reference.id,
     email: reference.email,
+    nickname: reference.nickname,
     name: reference.name,
-    phone: reference.phone
+    phone: reference.phone,
   };
 };
 
 const presentCourier = (
   courier: CourierReference | null | undefined,
-  expanded: boolean
+  expanded: boolean,
 ): CourierReference | undefined => {
   if (!courier) {
     return undefined;
@@ -57,13 +58,13 @@ const presentCourier = (
   return {
     id: courier.id,
     name: courier.name ?? undefined,
-    user: courier.user ? presentReference(courier.user, true) : undefined
+    user: courier.user ? presentReference(courier.user, true) : undefined,
   };
 };
 
 export type UserResponse = Pick<
   UserProfile,
-  'id' | 'email' | 'phone' | 'isActive' | 'roles' | 'permissions'
+  'id' | 'email' | 'nickname' | 'phone' | 'isActive' | 'roles' | 'permissions'
 > & {
   merchant?: EntityReference;
   courier?: CourierReference;
@@ -74,6 +75,7 @@ export type UserResponse = Pick<
 export const presentUser = (profile: UserProfile, expand: Set<UserExpandField>): UserResponse => ({
   id: profile.id,
   email: profile.email,
+  nickname: profile.nickname,
   phone: profile.phone,
   isActive: profile.isActive,
   merchant: presentReference(profile.merchant, expand.has('merchant')),
@@ -81,5 +83,5 @@ export const presentUser = (profile: UserProfile, expand: Set<UserExpandField>):
   roles: profile.roles,
   permissions: profile.permissions,
   createdAt: profile.createdAt.toISOString(),
-  updatedAt: profile.updatedAt.toISOString()
+  updatedAt: profile.updatedAt.toISOString(),
 });

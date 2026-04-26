@@ -3,6 +3,7 @@ import type { Prisma, PrismaClient } from '#prisma/client';
 export interface EntityReference {
   id: number;
   email?: string;
+  nickname?: string;
   name?: string;
   phone?: string;
 }
@@ -11,6 +12,8 @@ export interface MerchantReference {
   id: number;
   name: string;
   contactEmail: string | null;
+  deliveryCost: number;
+  isOpen: boolean;
   metadata: Prisma.JsonValue | null;
   email?: string;
 }
@@ -52,13 +55,20 @@ export class LookupService {
       userIds.length > 0
         ? this.prisma.user.findMany({
             where: { id: { in: userIds } },
-            select: { id: true, email: true, phone: true }
+            select: { id: true, email: true, nickname: true, phone: true },
           })
         : Promise.resolve([]),
       merchantIds.length > 0
         ? this.prisma.merchant.findMany({
             where: { id: { in: merchantIds } },
-            select: { id: true, name: true, contactEmail: true, metadata: true }
+            select: {
+              id: true,
+              name: true,
+              contactEmail: true,
+              deliveryCost: true,
+              isOpen: true,
+              metadata: true,
+            },
           })
         : Promise.resolve([]),
       courierIds.length > 0
@@ -69,25 +79,28 @@ export class LookupService {
               name: true,
               userId: true,
               user: {
-                select: { email: true, phone: true }
-              }
-            }
+                select: { email: true, nickname: true, phone: true },
+              },
+            },
           })
-        : Promise.resolve([])
+        : Promise.resolve([]),
     ]);
 
     return {
       users: users.map(user => ({
         id: user.id,
         email: user.email,
-        phone: user.phone ?? undefined
+        nickname: user.nickname ?? undefined,
+        phone: user.phone ?? undefined,
       })),
       merchants: merchants.map(merchant => ({
         id: merchant.id,
         name: merchant.name,
         contactEmail: merchant.contactEmail ?? null,
+        deliveryCost: Number(merchant.deliveryCost),
+        isOpen: merchant.isOpen,
         metadata: merchant.metadata ?? null,
-        email: merchant.contactEmail ?? undefined
+        email: merchant.contactEmail ?? undefined,
       })),
       couriers: couriers.map(courier => ({
         id: courier.id,
@@ -95,9 +108,10 @@ export class LookupService {
         user: {
           id: courier.userId,
           email: courier.user.email,
-          phone: courier.user.phone ?? undefined
-        }
-      }))
+          nickname: courier.user.nickname ?? undefined,
+          phone: courier.user.phone ?? undefined,
+        },
+      })),
     };
   }
 }
