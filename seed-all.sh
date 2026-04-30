@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 set -e
-EXTERNAL_DATABASE_URL="ejemplo"
+EXTERNAL_DATABASE_URL="postgresql://apipedidos_0y1l_user:Y3bvXwBMFMlT1IoJzphMVvF456cbc39U@dpg-d7mdlm67r5hc7384siig-a.ohio-postgres.render.com/apipedidos_0y1l"
 BASE_DATABASE_URL="${DATABASE_URL:-postgresql:$EXTERNAL_DATABASE_URL?sslmode=require}"
 BASE_DIRECT_URL="${DIRECT_URL:-$BASE_DATABASE_URL}"
 
