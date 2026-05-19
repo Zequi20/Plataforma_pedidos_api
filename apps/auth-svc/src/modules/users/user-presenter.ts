@@ -9,7 +9,7 @@ export const parseUserExpand = (value: unknown): Set<UserExpandField> => {
     return new Set<UserExpandField>();
   }
 
-  const rawValues = Array.isArray(value) ? value : String(value).split(',');
+  const rawValues = (Array.isArray(value) ? value : String(value).split(',')).map(raw => String(raw));
   const expanded = new Set<UserExpandField>();
 
   for (const raw of rawValues) {

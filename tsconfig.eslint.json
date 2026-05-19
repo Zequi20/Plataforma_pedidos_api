@@ -1,5 +1,12 @@
 {
   "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@apipedidos/shared": ["packages/shared/src/index.ts"],
+      "@apipedidos/shared/*": ["packages/shared/src/*"]
+    }
+  },
   "include": [
     "apps/**/*.ts",
     "apps/**/*.d.ts",

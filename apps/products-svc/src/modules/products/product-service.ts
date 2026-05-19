@@ -39,6 +39,39 @@ export interface ListProductsFilters {
   cursor?: number;
 }
 
+export interface ImportProductRowInput {
+  rowNumber: number;
+  type?: CatalogItemType;
+  sku: string;
+  name: string;
+  description?: string;
+  price: number;
+  currency: string;
+  available?: boolean;
+  metadata?: Record<string, unknown>;
+}
+
+export interface ProductImportError {
+  row: number;
+  sku?: string;
+  field?: string;
+  message: string;
+}
+
+export interface ImportProductsInput {
+  merchantId: number;
+  totalRows: number;
+  rows: ImportProductRowInput[];
+  errors?: ProductImportError[];
+}
+
+export interface ImportProductsResult {
+  processed: number;
+  created: number;
+  failed: number;
+  errors: ProductImportError[];
+}
+
 export class ProductService {
   constructor(private readonly prisma: PrismaClient) {}
 
@@ -132,5 +165,106 @@ export class ProductService {
     return this.prisma.product.delete({
       where: { id }
     });
+  }
+
+  async importProducts(input: ImportProductsInput): Promise<ImportProductsResult> {
+    const errors: ProductImportError[] = [...(input.errors ?? [])];
+    const candidates: ImportProductRowInput[] = [];
+    const seenSkus = new Map<string, number>();
+
+    for (const row of input.rows) {
+      const sku = row.sku.trim();
+      const normalizedSku = sku.toLowerCase();
+      const firstRow = seenSkus.get(normalizedSku);
+
+      if (firstRow !== undefined) {
+        errors.push({
+          row: row.rowNumber,
+          sku,
+          field: 'sku',
+          message: `SKU is duplicated in the import file. First occurrence is row ${firstRow}`
+        });
+        continue;
+      }
+
+      seenSkus.set(normalizedSku, row.rowNumber);
+      candidates.push({ ...row, sku });
+    }
+
+    if (candidates.length === 0) {
+      return {
+        processed: input.totalRows,
+        created: 0,
+        failed: new Set(errors.map(error => error.row)).size,
+        errors
+      };
+    }
+
+    const existingProducts = await this.prisma.product.findMany({
+      where: {
+        OR: candidates.map(row => ({
+          sku: {
+            equals: row.sku,
+            mode: 'insensitive'
+          }
+        }))
+      },
+      select: {
+        sku: true
+      }
+    });
+    const existingSkus = new Set(existingProducts.map(product => product.sku.toLowerCase()));
+    const rowsToCreate = candidates.filter(row => {
+      if (!existingSkus.has(row.sku.toLowerCase())) {
+        return true;
+      }
+
+      errors.push({
+        row: row.rowNumber,
+        sku: row.sku,
+        field: 'sku',
+        message: 'SKU already exists'
+      });
+
+      return false;
+    });
+
+    let created = 0;
+
+    for (const row of rowsToCreate) {
+      try {
+        await this.createProduct({
+          merchantId: input.merchantId,
+          type: row.type,
+          sku: row.sku,
+          name: row.name,
+          description: row.description,
+          price: row.price,
+          currency: row.currency,
+          available: row.available,
+          metadata: row.metadata
+        });
+        created += 1;
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+          errors.push({
+            row: row.rowNumber,
+            sku: row.sku,
+            field: 'sku',
+            message: 'SKU already exists'
+          });
+          continue;
+        }
+
+        throw error;
+      }
+    }
+
+    return {
+      processed: input.totalRows,
+      created,
+      failed: new Set(errors.map(error => error.row)).size,
+      errors
+    };
   }
 }

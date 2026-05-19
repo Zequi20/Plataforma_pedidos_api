@@ -1,4 +1,4 @@
-import { Prisma, type Merchant, type PrismaClient } from '#prisma/client';
+import type { Merchant, Prisma, PrismaClient } from '#prisma/client';
 import type { Logger } from 'pino';
 
 import { HttpError } from '@apipedidos/shared';

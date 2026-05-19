@@ -1,6 +1,8 @@
 import type { Express, Request, RequestHandler } from 'express';
 import { Router } from 'express';
+import multer from 'multer';
 import { CatalogItemType, type PrismaClient, type Product } from '#prisma/client';
+import type { Buffer as NodeBuffer } from 'node:buffer';
 import type { Redis } from 'ioredis';
 import type { Logger, AuthenticatedUser } from '@apipedidos/shared';
 import { HttpError } from '@apipedidos/shared';
@@ -16,6 +18,11 @@ import {
   type ListProductsFilters,
   type UpdateProductInput
 } from '../modules/products/product-service';
+import {
+  parseProductImportWorkbook,
+  ProductImportParseError,
+  type ProductImportParseResult
+} from '../modules/products/product-import-parser';
 import { presentProduct, presentProducts, type ProductReferenceLookup } from '../modules/products/product-presenter';
 
 interface ProductsDependencies {
@@ -105,6 +112,78 @@ const wrapAsync = (handler: AsyncRequestHandler): RequestHandler => {
   return (req, res, next) => {
     void handler(req, res, next).catch(next);
   };
+};
+
+const maxImportFileSizeBytes = 5 * 1024 * 1024;
+const allowedImportMimeTypes = new Set([
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/octet-stream',
+  'application/zip'
+]);
+
+const isXlsxFile = (file: Express.Multer.File): boolean =>
+  file.originalname.toLowerCase().endsWith('.xlsx') &&
+  (!file.mimetype || allowedImportMimeTypes.has(file.mimetype));
+
+const productImportUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: maxImportFileSizeBytes,
+    files: 1
+  },
+  fileFilter: (_req, file, callback) => {
+    if (!isXlsxFile(file)) {
+      callback(
+        new HttpError(400, {
+          title: 'Invalid import file',
+          detail: 'Only .xlsx files are supported'
+        })
+      );
+      return;
+    }
+
+    callback(null, true);
+  }
+}).single('file');
+
+const uploadProductImportFile: RequestHandler = (req, res, next) => {
+  productImportUpload(req, res, error => {
+    if (!error) {
+      next();
+      return;
+    }
+
+    if (error instanceof multer.MulterError) {
+      const status = error.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+      next(
+        new HttpError(status, {
+          title: 'Invalid import file',
+          detail:
+            error.code === 'LIMIT_FILE_SIZE'
+              ? 'The uploaded file exceeds the 5 MB limit'
+              : error.message
+        })
+      );
+      return;
+    }
+
+    next(error);
+  });
+};
+
+const parseProductImportFile = async (buffer: NodeBuffer): Promise<ProductImportParseResult> => {
+  try {
+    return await parseProductImportWorkbook(buffer);
+  } catch (error) {
+    if (error instanceof ProductImportParseError) {
+      throw new HttpError(400, {
+        title: error.title,
+        detail: error.detail
+      });
+    }
+
+    throw error;
+  }
 };
 
 type RequestWithMaybeUser = Request & { user?: unknown };
@@ -225,6 +304,14 @@ export const registerProductRoutes = (app: Express, deps: ProductsDependencies):
     })
   );
 
+  const importLimiter = wrapAsync(
+    createRateLimiter(deps.redis, {
+      keyPrefix: `${env.SERVICE_NAME}:products:import`,
+      limit: 10,
+      windowMs: 60_000
+    })
+  );
+
   router.post(
     '/products',
     deps.authenticate,
@@ -244,6 +331,51 @@ export const registerProductRoutes = (app: Express, deps: ProductsDependencies):
 
       const product = await productService.createProduct(toCreateProductInput(body));
       res.status(201).json(presentProduct(product));
+    })
+  );
+
+  router.post(
+    '/products/import',
+    deps.authenticate,
+    ensurePermission('products:create'),
+    importLimiter,
+    uploadProductImportFile,
+    wrapAsync(async (req, res) => {
+      const actor = requireActor(req);
+      if (!actor.merchantId) {
+        throw new HttpError(400, {
+          title: 'Invalid session',
+          detail: 'Current session is not linked to a merchant'
+        });
+      }
+
+      if (!req.file) {
+        throw new HttpError(400, {
+          title: 'Invalid import file',
+          detail: 'A .xlsx file must be provided in the "file" form field'
+        });
+      }
+
+      const parsed = await parseProductImportFile(req.file.buffer);
+      const result = await productService.importProducts({
+        merchantId: actor.merchantId,
+        totalRows: parsed.totalRows,
+        rows: parsed.rows,
+        errors: parsed.errors
+      });
+
+      deps.logger.info(
+        {
+          actorId: actor.id,
+          merchantId: actor.merchantId,
+          processed: result.processed,
+          created: result.created,
+          failed: result.failed
+        },
+        'Products imported from Excel'
+      );
+
+      res.status(200).json(result);
     })
   );
 

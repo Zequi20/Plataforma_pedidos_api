@@ -100,14 +100,14 @@ class FirebasePushProvider implements PushProvider {
 class NoopPushProvider implements PushProvider {
   constructor(private readonly logger: Logger) {}
 
-  async sendToDevices(tokens: PushTarget[], payload: PushPayload): Promise<PushResult> {
+  sendToDevices(tokens: PushTarget[], payload: PushPayload): Promise<PushResult> {
     if (tokens.length === 0) {
-      return {
+      return Promise.resolve({
         successCount: 0,
         failureCount: 0,
         failedTokens: [],
         rawResponse: null
-      } satisfies PushResult;
+      } satisfies PushResult);
     }
 
     this.logger.info(
@@ -115,12 +115,12 @@ class NoopPushProvider implements PushProvider {
       'Push provider noop active, skipping Firebase delivery'
     );
 
-    return {
+    return Promise.resolve({
       successCount: tokens.length,
       failureCount: 0,
       failedTokens: [],
       rawResponse: { mode: 'noop' }
-    } satisfies PushResult;
+    } satisfies PushResult);
   }
 }
 

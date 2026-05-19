@@ -91,6 +91,29 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
             metadata: { type: 'object', additionalProperties: true },
           },
         },
+        ProductImportError: {
+          type: 'object',
+          properties: {
+            row: { type: 'integer', minimum: 2 },
+            sku: { type: 'string' },
+            field: { type: 'string' },
+            message: { type: 'string' },
+          },
+          required: ['row', 'message'],
+        },
+        ProductImportResult: {
+          type: 'object',
+          properties: {
+            processed: { type: 'integer', minimum: 0 },
+            created: { type: 'integer', minimum: 0 },
+            failed: { type: 'integer', minimum: 0 },
+            errors: {
+              type: 'array',
+              items: { $ref: '#/components/schemas/ProductImportError' },
+            },
+          },
+          required: ['processed', 'created', 'failed', 'errors'],
+        },
       },
     },
     paths: {
@@ -141,6 +164,44 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
                 },
               },
             },
+          },
+        },
+      },
+      '/products/import': {
+        post: {
+          summary: 'Import products from Excel',
+          description:
+            'Imports products from a .xlsx template. merchantId is resolved from the current session and duplicated SKUs are rejected per row.',
+          requestBody: {
+            required: true,
+            content: {
+              'multipart/form-data': {
+                schema: {
+                  type: 'object',
+                  required: ['file'],
+                  properties: {
+                    file: {
+                      type: 'string',
+                      format: 'binary',
+                      description:
+                        'XLSX file with columns: sku, name, description, price, currency, available, type, metadata',
+                    },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            200: {
+              description: 'Import completed with per-row results',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/ProductImportResult' },
+                },
+              },
+            },
+            400: { description: 'Invalid import file or template' },
+            413: { description: 'Import file too large' },
           },
         },
       },

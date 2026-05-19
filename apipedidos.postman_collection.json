@@ -1054,6 +1054,29 @@
           }
         },
         {
+          "name": "Import products from Excel",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            },
+            "url": "{{products_base_url}}/products/import"
+          }
+        },
+        {
           "name": "List products",
           "event": [
             {

@@ -1,4 +1,4 @@
-import { Prisma } from '#prisma/client';
+import type { Prisma } from '#prisma/client';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 
@@ -37,7 +37,7 @@ const parseCourierExpand = (value: unknown): Set<CourierExpandField> => {
     return new Set<CourierExpandField>();
   }
 
-  const rawValues = Array.isArray(value) ? value : String(value).split(',');
+  const rawValues = (Array.isArray(value) ? value : String(value).split(',')).map(raw => String(raw));
   const expanded = new Set<CourierExpandField>();
 
   for (const raw of rawValues) {

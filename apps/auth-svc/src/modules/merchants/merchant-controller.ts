@@ -1,4 +1,4 @@
-import { Prisma } from '#prisma/client';
+import type { Prisma } from '#prisma/client';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 
