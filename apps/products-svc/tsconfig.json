@@ -7,11 +7,10 @@
     "declaration": true,
     "declarationMap": true,
     "noEmit": false,
-    "baseUrl": ".",
     "paths": {
-      "#prisma/client": [".prisma/products-client/index"],
+      "#prisma/client": ["./.prisma/products-client/index"],
       "#prisma/client/*": [
-        ".prisma/products-client/*"
+        "./.prisma/products-client/*"
       ],
     }
   },

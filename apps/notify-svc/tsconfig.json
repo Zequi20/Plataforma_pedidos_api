@@ -7,13 +7,12 @@
     "declaration": true,
     "declarationMap": true,
     "noEmit": false,
-    "baseUrl": ".",
     "paths": {
       "#prisma/client": [
-        ".prisma/notify-client/index.js"
+        "./.prisma/notify-client/index.js"
       ],
       "#prisma/client/*": [
-        ".prisma/notify-client/*"
+        "./.prisma/notify-client/*"
       ],
     }
   },
