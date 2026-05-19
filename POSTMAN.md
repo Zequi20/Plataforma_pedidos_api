@@ -19,6 +19,7 @@ Colección lista para importar y probar los cuatro microservicios (`auth-svc`, `
 
 - `Create product` (guarda `product_id`, `product_sku`, `product_price`, `product_currency`, `product_type`, `merchant_id`)
 - `Create service` (guarda `service_id`, `service_sku`, `service_price`, `service_currency`, `merchant_id`)
+- `Import products from Excel` (sube una plantilla `.xlsx`; guarda `products_import_processed`, `products_import_created`, `products_import_failed`)
 - `List products` / `Get product by id`
 - `List services` / `Get service by id`
 - Opcionales: `Update product`, `Delete product`
@@ -65,6 +66,7 @@ Verificación:
 - Auth: `auth_email`, `auth_password`, `auth_nickname`, `access_token`, `refresh_token`, `user_id`, `user_email`
 - Usuarios: `users_limit`, `update_user_id`, `update_user_email`, `update_user_nickname`, `update_user_phone`, `delete_user_id`, `reactivate_user_id`
 - Catálogo: `merchant_id`, `merchant_name`, `merchant_contact_email`, `merchant_delivery_cost`, `merchant_is_open`, `product_id`, `product_sku`, `product_name`, `product_price`, `product_currency`, `product_type`, `service_id`, `service_sku`, `service_name`, `service_price`, `service_currency`
+- Importación de catálogo: `products_import_processed`, `products_import_created`, `products_import_failed`
 - Couriers: `courier_user_id`, `courier_id`, `courier_name`, `courier_expand`
 - Orders delivery: `order_id`, `order_version`, `order_expand`
 - Orders pickup: `pickup_order_id`, `pickup_order_version`
@@ -81,7 +83,7 @@ Verificación:
   - Couriers: `/couriers`, `/couriers/:courierId`
   - Salud: `/health` (fuera de `/api/v1`)
 
-- **products-svc** (`/api/v1`): `/products`, `/products/:productId` (soporta `type=PRODUCT|SERVICE`); salud `/health`
+- **products-svc** (`/api/v1`): `/products`, `/products/import`, `/products/:productId` (soporta `type=PRODUCT|SERVICE`); salud `/health`
 - **orders-svc** (`/api/v1`): `/orders`, `/orders/:orderId`, `/orders/:orderId/items`, `/orders/:orderId/status`, `/orders/:orderId/assign`; salud `/health`
 - **notify-svc** (`/api/v1`): `/devices/register`, `/devices/:token`, `/notify/test`, `/ws/ping`; salud `/health`
 
@@ -95,3 +97,65 @@ Verificación:
 - En respuestas con referencias (`user`, `merchant`, `courier`) se devuelve al menos `id`; usa `expand` para enriquecer datos.
 - Usuarios incluyen `nickname`; comercios incluyen `deliveryCost` e `isOpen` en las respuestas de auth y en referencias expandidas.
 - `list_user_id` y `users_cursor` siguen como variables disponibles por si quieres personalizar manualmente el request de listado.
+
+## Importar productos desde Excel
+
+El request `Products Service > Import products from Excel` usa:
+
+- Método: `POST`
+- URL: `{{products_base_url}}/products/import`
+- Auth: `Authorization: Bearer {{access_token}}`
+- Body: `form-data`
+- Campo: `file`
+- Tipo de archivo: `.xlsx`
+
+La primera fila del Excel debe contener estas columnas:
+
+```text
+sku | name | description | price | currency | available | type | metadata
+```
+
+Ejemplo de filas:
+
+| sku | name | description | price | currency | available | type | metadata |
+| --- | --- | --- | ---: | --- | --- | --- | --- |
+| PROD-001 | Hamburguesa | Simple con queso | 15000 | PYG | true | PRODUCT | {"category":"food"} |
+| SRV-001 | Delivery express | Envio rapido | 8000 | PYG | si | SERVICE | {"zone":"central"} |
+
+Reglas principales:
+
+- `merchantId` no va en el Excel ni en el body; se toma desde la sesión actual.
+- `sku`, `name`, `price` y `currency` son obligatorios.
+- `currency` debe tener 3 letras y se normaliza a mayúsculas.
+- `type` acepta `PRODUCT` o `SERVICE`; si se omite, el backend crea `PRODUCT`.
+- `available` acepta valores como `true`, `false`, `1`, `0`, `si`, `sí`, `no`, `yes`.
+- `metadata` debe ser un objeto JSON válido si se informa, por ejemplo `{"category":"food"}`.
+- El tamaño máximo del archivo es 5 MB.
+
+La importación es parcial: las filas válidas se crean y las filas inválidas se reportan en `errors`.
+
+Respuesta esperada:
+
+```json
+{
+  "processed": 3,
+  "created": 2,
+  "failed": 1,
+  "errors": [
+    {
+      "row": 4,
+      "sku": "PROD-001",
+      "field": "sku",
+      "message": "SKU already exists"
+    }
+  ]
+}
+```
+
+El request guarda automáticamente en variables:
+
+- `products_import_processed`
+- `products_import_created`
+- `products_import_failed`
+
+Esta funcionalidad no requiere migraciones de base de datos: usa el modelo actual de productos. Actualmente `sku` es único globalmente; por eso una fila con SKU ya existente se rechaza.

@@ -1055,6 +1055,33 @@
         },
         {
           "name": "Import products from Excel",
+          "description": "Sube una plantilla .xlsx con las columnas: sku, name, description, price, currency, available, type, metadata. El merchantId se toma desde la sesion actual; las filas con SKU duplicado se rechazan y las filas validas se crean.",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Import response has expected shape', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const data = pm.response.json();",
+                  "  pm.expect(data).to.have.property('processed');",
+                  "  pm.expect(data).to.have.property('created');",
+                  "  pm.expect(data).to.have.property('failed');",
+                  "  pm.expect(data).to.have.property('errors');",
+                  "  pm.expect(data.errors).to.be.an('array');",
+                  "});",
+                  "",
+                  "try {",
+                  "  const data = pm.response.json();",
+                  "  if (data.processed !== undefined) pm.collectionVariables.set('products_import_processed', data.processed);",
+                  "  if (data.created !== undefined) pm.collectionVariables.set('products_import_created', data.created);",
+                  "  if (data.failed !== undefined) pm.collectionVariables.set('products_import_failed', data.failed);",
+                  "} catch (e) {}"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [
@@ -2141,6 +2168,18 @@
     {
       "key": "service_currency",
       "value": "PYG"
+    },
+    {
+      "key": "products_import_processed",
+      "value": ""
+    },
+    {
+      "key": "products_import_created",
+      "value": ""
+    },
+    {
+      "key": "products_import_failed",
+      "value": ""
     }
   ]
 }
