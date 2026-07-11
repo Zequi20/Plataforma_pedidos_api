@@ -171,6 +171,9 @@ export class OrdersGateway {
     this.io.on('connection', socket => {
       const user = this.requireSocketUser(socket);
       void socket.join(this.userRoom(user.id));
+      if (user.courierId) {
+        void socket.join(this.courierRoom(user.courierId));
+      }
       this.logger.debug({ socketId: socket.id, userId: user.id }, 'Socket connected');
 
       socket.on('orders.join', (payload: OrdersJoinPayload, ack?: SocketAck) => {
@@ -207,6 +210,13 @@ export class OrdersGateway {
       return;
     }
     this.io.to(this.userRoom(userId)).emit(event, payload);
+  }
+
+  emitToCourier(courierId: number, event: string, payload: OrderRealtimePayload): void {
+    if (!this.io) {
+      return;
+    }
+    this.io.to(this.courierRoom(courierId)).emit(event, payload);
   }
 
   private async authenticateSocket(socket: GatewaySocket): Promise<AuthenticatedUser | undefined> {
@@ -383,5 +393,9 @@ export class OrdersGateway {
 
   private userRoom(userId: number): string {
     return `room:user:${String(userId)}`;
+  }
+
+  private courierRoom(courierId: number): string {
+    return `room:courier:${String(courierId)}`;
   }
 }
