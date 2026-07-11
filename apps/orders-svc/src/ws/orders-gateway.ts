@@ -8,7 +8,7 @@ import {
   type AuthenticatedUser,
   type Logger,
   type Permission,
-  type RoleName
+  type RoleName,
 } from '@apipedidos/shared';
 
 import { env } from '../env';
@@ -23,6 +23,18 @@ export interface OrderRealtimePayload {
   version: number;
   updatedAt: string;
   snapshot: unknown;
+}
+
+export interface CourierLocationRealtimePayload {
+  orderId: string;
+  courierId: number;
+  latitude: number;
+  longitude: number;
+  accuracyMeters?: number;
+  heading?: number;
+  speedMetersPerSecond?: number;
+  capturedAt: string;
+  receivedAt: string;
 }
 
 interface OrdersJoinPayload {
@@ -127,7 +139,7 @@ const toSocketUser = (introspection: IntrospectResponse): AuthenticatedUser | un
     permissions: coercePermissions(introspection.perms),
     email: introspection.email,
     merchantId,
-    courierId
+    courierId,
   };
 };
 
@@ -137,7 +149,7 @@ export class OrdersGateway {
   constructor(
     private readonly logger: Logger,
     private readonly prisma: PrismaClient,
-    private readonly authClient: AuthClient
+    private readonly authClient: AuthClient,
   ) {}
 
   initialize(httpServer: HttpServer): void {
@@ -146,9 +158,9 @@ export class OrdersGateway {
       cors: env.SOCKET_CORS_ORIGIN
         ? {
             origin: env.SOCKET_CORS_ORIGIN.split(',').map(origin => origin.trim()),
-            credentials: true
+            credentials: true,
           }
-        : undefined
+        : undefined,
     });
 
     this.io.use((socket, next) => {
@@ -219,6 +231,13 @@ export class OrdersGateway {
     this.io.to(this.courierRoom(courierId)).emit(event, payload);
   }
 
+  emitCourierLocationToOrder(orderId: string, payload: CourierLocationRealtimePayload): void {
+    if (!this.io) {
+      return;
+    }
+    this.io.to(this.orderRoom(orderId)).emit('courier.location.updated', payload);
+  }
+
   private async authenticateSocket(socket: GatewaySocket): Promise<AuthenticatedUser | undefined> {
     const token = this.extractToken(socket);
     if (!token) {
@@ -230,13 +249,17 @@ export class OrdersGateway {
   }
 
   private extractToken(socket: GatewaySocket): string | undefined {
-    const fromAuth = parseBearerToken((socket.handshake.auth as { token?: unknown } | undefined)?.token);
+    const fromAuth = parseBearerToken(
+      (socket.handshake.auth as { token?: unknown } | undefined)?.token,
+    );
     if (fromAuth) {
       return fromAuth;
     }
 
     const authorization = socket.handshake.headers.authorization;
-    const fromHeader = parseBearerToken(Array.isArray(authorization) ? authorization[0] : authorization);
+    const fromHeader = parseBearerToken(
+      Array.isArray(authorization) ? authorization[0] : authorization,
+    );
     if (fromHeader) {
       return fromHeader;
     }
@@ -279,7 +302,11 @@ export class OrdersGateway {
     return toOptionalPositiveInteger(payload.userId);
   }
 
-  private async joinOrderRoom(socket: GatewaySocket, payload: OrdersJoinPayload, ack?: SocketAck): Promise<void> {
+  private async joinOrderRoom(
+    socket: GatewaySocket,
+    payload: OrdersJoinPayload,
+    ack?: SocketAck,
+  ): Promise<void> {
     const user = this.requireSocketUser(socket);
     if (!hasPermission(user, 'orders:read')) {
       this.respond(ack, { ok: false, error: 'Missing orders:read permission' });
@@ -364,8 +391,8 @@ export class OrdersGateway {
       select: {
         customerId: true,
         merchantId: true,
-        courierId: true
-      }
+        courierId: true,
+      },
     });
 
     if (!order) {

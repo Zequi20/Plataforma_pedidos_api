@@ -2,14 +2,24 @@ import { describe, beforeAll, afterAll, beforeEach, it, expect } from 'vitest';
 
 import { OrderFulfillmentType, OrderStatus } from '#prisma/client';
 
-import { makeCustomerToken, makeIdempotencyKey, makeMerchantToken } from '../setup-env';
+import type { Redis } from 'ioredis';
+
+import {
+  makeCourierToken,
+  makeCustomerToken,
+  makeIdempotencyKey,
+  makeMerchantToken,
+  makeOtherCourierToken,
+} from '../setup-env';
 import { createTestApp, resetState, shutdown } from '../helpers/test-context';
 
 let request: Awaited<ReturnType<typeof createTestApp>>['request'];
+let redis: Redis;
 
 beforeAll(async () => {
   const app = await createTestApp();
   request = app.request;
+  redis = app.redis;
 });
 
 beforeEach(async () => {
@@ -27,9 +37,9 @@ const createOrderPayload = () => ({
   items: [
     {
       productId: 1001,
-      quantity: 2
-    }
-  ]
+      quantity: 2,
+    },
+  ],
 });
 
 const createPickupOrderPayload = () => ({
@@ -39,20 +49,54 @@ const createPickupOrderPayload = () => ({
   items: [
     {
       productId: 1001,
-      quantity: 1
-    }
-  ]
+      quantity: 1,
+    },
+  ],
 });
 
 const customerHeaders = () => ({
   authorization: `Bearer ${makeCustomerToken()}`,
-  'content-type': 'application/json'
+  'content-type': 'application/json',
 });
 
 const merchantHeaders = () => ({
   authorization: `Bearer ${makeMerchantToken()}`,
-  'content-type': 'application/json'
+  'content-type': 'application/json',
 });
+
+const courierHeaders = (token = makeCourierToken()) => ({
+  authorization: `Bearer ${token}`,
+  'content-type': 'application/json',
+});
+
+const createAssignedOrder = async (): Promise<{ id: number; version: number }> => {
+  const created = await request()
+    .post('/api/v1/orders')
+    .set(customerHeaders())
+    .set('idempotency-key', makeIdempotencyKey())
+    .send(createOrderPayload())
+    .expect(201);
+
+  const confirmed = await request()
+    .patch(`/api/v1/orders/${String(created.body.id)}/status`)
+    .set(merchantHeaders())
+    .send({
+      toStatus: OrderStatus.CONFIRMED,
+      expectedVersion: created.body.version,
+    })
+    .expect(200);
+
+  const assigned = await request()
+    .post(`/api/v1/orders/${String(created.body.id)}/assign`)
+    .set(merchantHeaders())
+    .send({
+      courierId: 501,
+      expectedVersion: confirmed.body.version,
+    })
+    .expect(200);
+
+  return { id: assigned.body.id as number, version: assigned.body.version as number };
+};
 
 describe('Orders API', () => {
   it('creates pickup orders without address', async () => {
@@ -82,7 +126,7 @@ describe('Orders API', () => {
       .set(merchantHeaders())
       .send({
         toStatus: OrderStatus.CONFIRMED,
-        expectedVersion: 0
+        expectedVersion: 0,
       })
       .expect(200);
 
@@ -93,7 +137,7 @@ describe('Orders API', () => {
       .set(merchantHeaders())
       .send({
         toStatus: OrderStatus.DELIVERED,
-        expectedVersion: confirmed.body.version
+        expectedVersion: confirmed.body.version,
       })
       .expect(200);
 
@@ -115,7 +159,7 @@ describe('Orders API', () => {
       .set(merchantHeaders())
       .send({
         toStatus: OrderStatus.CONFIRMED,
-        expectedVersion: 0
+        expectedVersion: 0,
       })
       .expect(200);
 
@@ -124,7 +168,7 @@ describe('Orders API', () => {
       .set(merchantHeaders())
       .send({
         courierId: 501,
-        expectedVersion: confirmed.body.version
+        expectedVersion: confirmed.body.version,
       })
       .expect(409);
   });
@@ -166,7 +210,7 @@ describe('Orders API', () => {
       .set(customerHeaders())
       .send({
         expectedVersion: created.body.version,
-        items: [{ productId: 1002, quantity: 1 }]
+        items: [{ productId: 1002, quantity: 1 }],
       })
       .expect(200);
 
@@ -196,7 +240,7 @@ describe('Orders API', () => {
       .set(merchantHeaders())
       .send({
         toStatus: OrderStatus.CONFIRMED,
-        expectedVersion: created.body.version
+        expectedVersion: created.body.version,
       })
       .expect(200);
 
@@ -205,7 +249,7 @@ describe('Orders API', () => {
       .set(merchantHeaders())
       .send({
         courierId: 501,
-        expectedVersion: confirmed.body.version
+        expectedVersion: confirmed.body.version,
       })
       .expect(200);
 
@@ -214,7 +258,7 @@ describe('Orders API', () => {
       .set(customerHeaders())
       .send({
         expectedVersion: assigned.body.version,
-        items: [{ productId: 1002, quantity: 1 }]
+        items: [{ productId: 1002, quantity: 1 }],
       })
       .expect(409);
   });
@@ -236,7 +280,7 @@ describe('Orders API', () => {
       .set(merchantHeaders())
       .send({
         toStatus: OrderStatus.CONFIRMED,
-        expectedVersion: 0
+        expectedVersion: 0,
       })
       .expect(200);
 
@@ -247,7 +291,7 @@ describe('Orders API', () => {
       .set(merchantHeaders())
       .send({
         toStatus: OrderStatus.PICKED_UP,
-        expectedVersion: 0
+        expectedVersion: 0,
       })
       .expect(409);
   });
@@ -269,31 +313,144 @@ describe('Orders API', () => {
       .set(merchantHeaders())
       .send({
         toStatus: OrderStatus.CONFIRMED,
-        expectedVersion: 0
+        expectedVersion: 0,
       })
       .expect(200);
 
     const nextVersion = confirmed.body.version as number;
 
     const [first, second] = await Promise.all([
-      request()
-        .post(`/api/v1/orders/${orderId}/assign`)
-        .set(merchantHeaders())
-        .send({
-          courierId: 501,
-          expectedVersion: nextVersion
-        }),
-      request()
-        .post(`/api/v1/orders/${orderId}/assign`)
-        .set(merchantHeaders())
-        .send({
-          courierId: 501,
-          expectedVersion: nextVersion
-        })
+      request().post(`/api/v1/orders/${orderId}/assign`).set(merchantHeaders()).send({
+        courierId: 501,
+        expectedVersion: nextVersion,
+      }),
+      request().post(`/api/v1/orders/${orderId}/assign`).set(merchantHeaders()).send({
+        courierId: 501,
+        expectedVersion: nextVersion,
+      }),
     ]);
 
     const statuses = [first.status, second.status];
     expect(statuses.filter(status => status === 200).length).toBe(1);
     expect(statuses.filter(status => status === 409).length).toBe(1);
+  });
+
+  it('stores only the latest courier location in Redis and exposes it to the customer', async () => {
+    const order = await createAssignedOrder();
+    const capturedAt = new Date().toISOString();
+
+    const updated = await request()
+      .put(`/api/v1/orders/${String(order.id)}/courier-location`)
+      .set(courierHeaders())
+      .send({
+        latitude: -25.28646,
+        longitude: -57.647,
+        accuracyMeters: 8.4,
+        heading: 145.2,
+        speedMetersPerSecond: 6.1,
+        capturedAt,
+      })
+      .expect(200);
+
+    expect(updated.body.accepted).toBe(true);
+    expect(updated.body.data).toMatchObject({
+      orderId: String(order.id),
+      courierId: 501,
+      latitude: -25.28646,
+      longitude: -57.647,
+      capturedAt,
+    });
+
+    const key = `orders-svc:tracking:order:${String(order.id)}`;
+    expect(await redis.ttl(key)).toBeGreaterThan(0);
+
+    const location = await request()
+      .get(`/api/v1/orders/${String(order.id)}/courier-location`)
+      .set(customerHeaders())
+      .expect(200);
+
+    expect(location.body.data).toMatchObject({
+      courierId: 501,
+      latitude: -25.28646,
+      longitude: -57.647,
+    });
+  });
+
+  it('rejects location updates from a courier who is not assigned to the order', async () => {
+    const order = await createAssignedOrder();
+
+    await request()
+      .put(`/api/v1/orders/${String(order.id)}/courier-location`)
+      .set(courierHeaders(makeOtherCourierToken()))
+      .send({
+        latitude: -25.28646,
+        longitude: -57.647,
+        capturedAt: new Date().toISOString(),
+      })
+      .expect(403);
+  });
+
+  it('does not replace a current location with an older sample', async () => {
+    const order = await createAssignedOrder();
+    const currentTime = new Date();
+
+    await request()
+      .put(`/api/v1/orders/${String(order.id)}/courier-location`)
+      .set(courierHeaders())
+      .send({
+        latitude: -25.28,
+        longitude: -57.64,
+        capturedAt: currentTime.toISOString(),
+      })
+      .expect(200);
+
+    const stale = await request()
+      .put(`/api/v1/orders/${String(order.id)}/courier-location`)
+      .set(courierHeaders())
+      .send({
+        latitude: -25.29,
+        longitude: -57.65,
+        capturedAt: new Date(currentTime.getTime() - 1000).toISOString(),
+      })
+      .expect(200);
+
+    expect(stale.body.accepted).toBe(false);
+    expect(stale.body.data.latitude).toBe(-25.28);
+    expect(stale.body.data.longitude).toBe(-57.64);
+  });
+
+  it('removes the courier location when the order is delivered', async () => {
+    const order = await createAssignedOrder();
+    const key = `orders-svc:tracking:order:${String(order.id)}`;
+
+    await request()
+      .put(`/api/v1/orders/${String(order.id)}/courier-location`)
+      .set(courierHeaders())
+      .send({
+        latitude: -25.28646,
+        longitude: -57.647,
+        capturedAt: new Date().toISOString(),
+      })
+      .expect(200);
+
+    const pickedUp = await request()
+      .patch(`/api/v1/orders/${String(order.id)}/status`)
+      .set(courierHeaders())
+      .send({
+        toStatus: OrderStatus.PICKED_UP,
+        expectedVersion: order.version,
+      })
+      .expect(200);
+
+    await request()
+      .patch(`/api/v1/orders/${String(order.id)}/status`)
+      .set(courierHeaders())
+      .send({
+        toStatus: OrderStatus.DELIVERED,
+        expectedVersion: pickedUp.body.version,
+      })
+      .expect(200);
+
+    expect(await redis.exists(key)).toBe(0);
   });
 });

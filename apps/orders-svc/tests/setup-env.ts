@@ -10,10 +10,13 @@ process.env.DIRECT_URL ??= process.env.DATABASE_URL;
 process.env.REDIS_URL ??= 'redis://localhost:6379/1';
 process.env.AUTH_SVC_INTROSPECT_URL ??= 'http://auth-svc.test/api/v1/introspect';
 process.env.AUTH_SVC_TIMEOUT_MS ??= '500';
+process.env.AUTH_SVC_API_KEY ??= 'test-key';
 process.env.PRODUCTS_SVC_BASE_URL ??= 'http://products-svc.test/api/v1';
 process.env.PRODUCTS_SVC_TIMEOUT_MS ??= '500';
 process.env.OUTBOX_DISPATCH_INTERVAL_MS ??= '1000';
+process.env.COURIER_LOCATION_TTL_SECONDS ??= '120';
 process.env.SOCKET_PATH ??= '/ws-tests';
+process.env.SOCKET_CORS_ORIGIN ??= 'http://client.test';
 
 const defaultResponses = new Map<string, unknown>([
   [
@@ -22,8 +25,8 @@ const defaultResponses = new Map<string, unknown>([
       active: true,
       sub: 201,
       roles: ['CUSTOMER'],
-      perms: ['orders:create', 'orders:read', 'orders:update-items', 'products:read']
-    }
+      perms: ['orders:create', 'orders:read', 'orders:update-items', 'products:read'],
+    },
   ],
   [
     'merchant-token',
@@ -37,10 +40,10 @@ const defaultResponses = new Map<string, unknown>([
         'orders:update-items',
         'orders:update-status',
         'orders:manage',
-        'products:read'
+        'products:read',
       ],
-      merchantId: 101
-    }
+      merchantId: 101,
+    },
   ],
   [
     'courier-token',
@@ -49,8 +52,18 @@ const defaultResponses = new Map<string, unknown>([
       sub: 401,
       roles: ['COURIER'],
       perms: ['orders:read', 'orders:update-status'],
-      courierId: 501
-    }
+      courierId: 501,
+    },
+  ],
+  [
+    'other-courier-token',
+    {
+      active: true,
+      sub: 402,
+      roles: ['COURIER'],
+      perms: ['orders:read', 'orders:update-status'],
+      courierId: 502,
+    },
   ],
   [
     'admin-token',
@@ -58,9 +71,15 @@ const defaultResponses = new Map<string, unknown>([
       active: true,
       sub: 1,
       roles: ['ADMIN'],
-      perms: ['orders:manage', 'orders:read', 'orders:update-items', 'orders:update-status', 'orders:assign']
-    }
-  ]
+      perms: [
+        'orders:manage',
+        'orders:read',
+        'orders:update-items',
+        'orders:update-status',
+        'orders:assign',
+      ],
+    },
+  ],
 ]);
 
 const catalogProducts = new Map<number, unknown>([
@@ -73,8 +92,8 @@ const catalogProducts = new Map<number, unknown>([
       name: 'Test Item',
       price: 19.95,
       currency: 'PYG',
-      available: true
-    }
+      available: true,
+    },
   ],
   [
     1002,
@@ -85,9 +104,9 @@ const catalogProducts = new Map<number, unknown>([
       name: 'Combo Item',
       price: 10,
       currency: 'PYG',
-      available: true
-    }
-  ]
+      available: true,
+    },
+  ],
 ]);
 
 type FetchInput = string | URL | Request;
@@ -118,13 +137,13 @@ vi.stubGlobal('fetch', async (input: FetchInput, init?: RequestInit) => {
     if (!response) {
       return new Response(JSON.stringify({ active: false }), {
         status: 200,
-        headers: { 'content-type': 'application/json' }
+        headers: { 'content-type': 'application/json' },
       });
     }
 
     return new Response(JSON.stringify(response), {
       status: 200,
-      headers: { 'content-type': 'application/json' }
+      headers: { 'content-type': 'application/json' },
     });
   }
 
@@ -135,24 +154,25 @@ vi.stubGlobal('fetch', async (input: FetchInput, init?: RequestInit) => {
     if (!product) {
       return new Response(JSON.stringify({ title: 'Product not found' }), {
         status: 404,
-        headers: { 'content-type': 'application/json' }
+        headers: { 'content-type': 'application/json' },
       });
     }
 
     return new Response(JSON.stringify(product), {
       status: 200,
-      headers: { 'content-type': 'application/json' }
+      headers: { 'content-type': 'application/json' },
     });
   }
 
   return new Response(JSON.stringify({ active: false }), {
     status: 200,
-    headers: { 'content-type': 'application/json' }
+    headers: { 'content-type': 'application/json' },
   });
 });
 
 export const makeCustomerToken = () => 'customer-token';
 export const makeMerchantToken = () => 'merchant-token';
 export const makeCourierToken = () => 'courier-token';
+export const makeOtherCourierToken = () => 'other-courier-token';
 export const makeAdminToken = () => 'admin-token';
 export const makeIdempotencyKey = () => randomUUID();

@@ -182,6 +182,50 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
             },
             required: ['items', 'expectedVersion'],
           },
+          CourierLocation: {
+            type: 'object',
+            properties: {
+              orderId: { type: 'string' },
+              courierId: { type: 'integer', format: 'int32' },
+              latitude: { type: 'number', minimum: -90, maximum: 90 },
+              longitude: { type: 'number', minimum: -180, maximum: 180 },
+              accuracyMeters: { type: 'number', minimum: 0 },
+              heading: { type: 'number', minimum: 0, exclusiveMaximum: 360 },
+              speedMetersPerSecond: { type: 'number', minimum: 0 },
+              capturedAt: { type: 'string', format: 'date-time' },
+              receivedAt: { type: 'string', format: 'date-time' },
+            },
+            required: ['orderId', 'courierId', 'latitude', 'longitude', 'capturedAt', 'receivedAt'],
+          },
+          UpdateCourierLocationRequest: {
+            type: 'object',
+            properties: {
+              latitude: { type: 'number', minimum: -90, maximum: 90 },
+              longitude: { type: 'number', minimum: -180, maximum: 180 },
+              accuracyMeters: { type: 'number', minimum: 0, maximum: 10000 },
+              heading: { type: 'number', minimum: 0, exclusiveMaximum: 360 },
+              speedMetersPerSecond: { type: 'number', minimum: 0, maximum: 150 },
+              capturedAt: { type: 'string', format: 'date-time' },
+            },
+            required: ['latitude', 'longitude', 'capturedAt'],
+          },
+          CourierLocationUpdateResponse: {
+            type: 'object',
+            properties: {
+              data: { $ref: '#/components/schemas/CourierLocation' },
+              accepted: { type: 'boolean' },
+            },
+            required: ['data', 'accepted'],
+          },
+          CourierLocationResponse: {
+            type: 'object',
+            properties: {
+              data: {
+                oneOf: [{ $ref: '#/components/schemas/CourierLocation' }, { type: 'null' }],
+              },
+            },
+            required: ['data'],
+          },
           OrdersListResponse: {
             type: 'object',
             properties: {
@@ -353,6 +397,69 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               '409': {
                 description: 'Version conflict',
               },
+            },
+          },
+        },
+        '/orders/{orderId}/courier-location': {
+          put: {
+            summary: 'Update the assigned courier current location',
+            description:
+              'Stores only the latest sample in Redis and emits courier.location.updated to the order room.',
+            security: [{ bearerAuth: [] }],
+            tags: ['Tracking'],
+            parameters: [
+              {
+                name: 'orderId',
+                in: 'path',
+                required: true,
+                schema: { type: 'integer', format: 'int32' },
+              },
+            ],
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/UpdateCourierLocationRequest' },
+                },
+              },
+            },
+            responses: {
+              '200': {
+                description: 'Latest location processed',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/CourierLocationUpdateResponse' },
+                  },
+                },
+              },
+              '403': { description: 'Courier is not assigned to the order' },
+              '409': { description: 'Order is not actively being delivered' },
+            },
+          },
+          get: {
+            summary: 'Get the assigned courier latest location',
+            description: 'Returns data null when no recent location is available in Redis.',
+            security: [{ bearerAuth: [] }],
+            tags: ['Tracking'],
+            parameters: [
+              {
+                name: 'orderId',
+                in: 'path',
+                required: true,
+                schema: { type: 'integer', format: 'int32' },
+              },
+            ],
+            responses: {
+              '200': {
+                description: 'Latest courier location or null',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/CourierLocationResponse' },
+                  },
+                },
+              },
+              '403': { description: 'Order is not accessible to the current user' },
+              '404': { description: 'Order not found' },
             },
           },
         },

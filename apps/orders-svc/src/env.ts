@@ -3,7 +3,7 @@ import { z } from 'zod';
 
 config({
   allowEmptyValues: false,
-  example: '.env.example'
+  example: '.env.example',
 });
 
 const envSchema = z.object({
@@ -19,8 +19,8 @@ const envSchema = z.object({
         value.startsWith('postgresql://') ||
         value.startsWith('file:'),
       {
-        message: 'DATABASE_URL must be a valid postgres connection string or file path'
-      }
+        message: 'DATABASE_URL must be a valid postgres connection string or file path',
+      },
     ),
   REDIS_URL: z.string().min(1),
   AUTH_SVC_INTROSPECT_URL: z.string().url(),
@@ -29,8 +29,9 @@ const envSchema = z.object({
   PRODUCTS_SVC_BASE_URL: z.string().url(),
   PRODUCTS_SVC_TIMEOUT_MS: z.coerce.number().int().positive().default(2000),
   OUTBOX_DISPATCH_INTERVAL_MS: z.coerce.number().int().positive().default(5000),
+  COURIER_LOCATION_TTL_SECONDS: z.coerce.number().int().positive().default(120),
   SOCKET_PATH: z.string().min(1).default('/ws'),
-  SOCKET_CORS_ORIGIN: z.string().optional()
+  SOCKET_CORS_ORIGIN: z.string().optional(),
 });
 
 export const env = envSchema.parse(process.env);

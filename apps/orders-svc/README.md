@@ -10,6 +10,7 @@ Servicio responsable de la gestión completa del ciclo de vida de pedidos en Api
 - Asignación de pedidos a repartidores con `pg_advisory_xact_lock` para evitar carreras.
 - Historial de cambios y publicación de eventos en Outbox + Redis Stream `orders.events`.
 - Consultas filtradas por rol (cliente, comercio, repartidor, administrador).
+- Última ubicación del repartidor en Redis con expiración automática, sin historial persistente.
 - WebSockets (Socket.IO) para rooms por `orderId` o `userId`.
 
 ## Variables de entorno
@@ -20,16 +21,17 @@ Copiar `.env.example` a `.env` y ajustar:
 cp .env.example .env
 ```
 
-| Variable | Descripción |
-| --- | --- |
-| `DATABASE_URL` | Cadena de conexión PostgreSQL (requerido). |
-| `REDIS_URL` | Instancia Redis para rate limiting e idempotencia. |
-| `AUTH_SVC_INTROSPECT_URL` | Endpoint del auth-svc `/api/v1/introspect`. |
-| `AUTH_SVC_API_KEY` | (Opcional) API key para introspección entre servicios. |
-| `PRODUCTS_SVC_BASE_URL` | Base URL del products-svc (ej: `http://localhost:3004/api/v1`). |
-| `PRODUCTS_SVC_TIMEOUT_MS` | Timeout para consultas al catálogo. |
-| `OUTBOX_DISPATCH_INTERVAL_MS` | Intervalo del dispatcher de outbox. |
-| `SOCKET_PATH` / `SOCKET_CORS_ORIGIN` | Configuración de Socket.IO. |
+| Variable                             | Descripción                                                          |
+| ------------------------------------ | -------------------------------------------------------------------- |
+| `DATABASE_URL`                       | Cadena de conexión PostgreSQL (requerido).                           |
+| `REDIS_URL`                          | Instancia Redis para rate limiting, idempotencia y tracking efímero. |
+| `AUTH_SVC_INTROSPECT_URL`            | Endpoint del auth-svc `/api/v1/introspect`.                          |
+| `AUTH_SVC_API_KEY`                   | (Opcional) API key para introspección entre servicios.               |
+| `PRODUCTS_SVC_BASE_URL`              | Base URL del products-svc (ej: `http://localhost:3004/api/v1`).      |
+| `PRODUCTS_SVC_TIMEOUT_MS`            | Timeout para consultas al catálogo.                                  |
+| `OUTBOX_DISPATCH_INTERVAL_MS`        | Intervalo del dispatcher de outbox.                                  |
+| `COURIER_LOCATION_TTL_SECONDS`       | Vigencia de la última ubicación en Redis (default: 120 segundos).    |
+| `SOCKET_PATH` / `SOCKET_CORS_ORIGIN` | Configuración de Socket.IO.                                          |
 
 ## Migraciones y seed
 
@@ -70,9 +72,9 @@ curl -X POST http://localhost:3002/api/v1/orders \
     ],
     "notes": "Entregar en portería"
   }'
+```
 
 `productId` y `quantity` son obligatorios; `productId` referencia un ítem de catálogo (`PRODUCT` o `SERVICE`). `sku`, `name` y `unitPrice` se validan contra el catálogo y se sobrescriben con los datos oficiales.
-```
 
 ### Crear pedido pickup (cliente)
 
@@ -118,11 +120,43 @@ curl 'http://localhost:3002/api/v1/orders?status=PLACED,CONFIRMED' \
   -H 'Authorization: Bearer <merchant-token>'
 ```
 
+### Ubicación actual del repartidor
+
+El repartidor asignado puede actualizar la ubicación mientras el pedido está en `ASSIGNED` o
+`PICKED_UP`:
+
+```
+curl -X PUT http://localhost:3002/api/v1/orders/<orderId>/courier-location \
+  -H 'Authorization: Bearer <courier-token>' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "latitude": -25.28646,
+    "longitude": -57.647,
+    "accuracyMeters": 8.4,
+    "heading": 145.2,
+    "speedMetersPerSecond": 6.1,
+    "capturedAt": "2026-07-11T15:30:00.000Z"
+  }'
+```
+
+El cliente, comercio o repartidor asociado puede recuperar la última muestra:
+
+```
+curl http://localhost:3002/api/v1/orders/<orderId>/courier-location \
+  -H 'Authorization: Bearer <token>'
+```
+
+La ubicación se guarda únicamente en Redis bajo `orders-svc:tracking:order:<orderId>`, expira
+automáticamente y se elimina al entregar, cancelar o borrar el pedido. Una muestra fuera de orden
+no reemplaza una más reciente. Cuando no existe una ubicación vigente, `GET` responde
+`{ "data": null }`.
+
 ### WebSockets
 
 - Salas por pedido: `room:order:{orderId}`
 - Salas por usuario: `room:user:{userId}`
-- Eventos emitidos: `orders.updated`, `order.created`, `order.assigned`, `order.updated`
+- Eventos emitidos: `orders.updated`, `order.created`, `order.assigned`, `order.updated`,
+  `courier.location.updated`
 - Requiere token Bearer válido en el handshake (`auth.token`, header `Authorization` o `?token=`).
 - El usuario se une automáticamente a su `room:user:{userId}`.
 - `orders.join` valida permisos y ownership del pedido antes de unir a la sala.
@@ -138,6 +172,7 @@ socket.emit('orders.join', { orderId: '<orderId>' }, result => {
 });
 
 socket.on('orders.updated', payload => console.log(payload));
+socket.on('courier.location.updated', location => console.log(location));
 ```
 
 ## Tests
@@ -154,6 +189,7 @@ Incluyen:
 1. Creación idempotente con `Idempotency-Key`.
 2. Detección de conflictos de versión en transiciones.
 3. Competencia en asignaciones concurrentes (solo una tiene éxito).
+4. Tracking efímero en Redis, autorización, orden de muestras y limpieza al finalizar.
 
 ## Outbox & Notificaciones
 

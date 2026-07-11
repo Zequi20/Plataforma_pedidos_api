@@ -13,7 +13,11 @@ import { env } from '../env';
 import { namespacedIdempotencyKey } from '../infra/idempotency-store';
 import { ensurePermission } from '../middleware/ensure-permission';
 import { createRateLimiter } from '../middleware/rate-limit';
-import { presentOrder, presentOrders, type OrderReferenceLookup } from '../modules/orders/order-presenter';
+import {
+  presentOrder,
+  presentOrders,
+  type OrderReferenceLookup,
+} from '../modules/orders/order-presenter';
 import {
   type AddOrderItemsInput,
   OrderService,
@@ -22,10 +26,11 @@ import {
   type ListOrdersFilters,
   type OrderItemInput,
   type OrderWithHistory,
-  type UpdateStatusInput
+  type UpdateStatusInput,
 } from '../modules/orders/order-service';
 import type { AuthClient } from '../modules/auth/auth-client';
 import type { ProductSnapshot, ProductsClient } from '../modules/products/products-client';
+import { CourierLocationService } from '../modules/tracking/courier-location-service';
 import type { OrdersGateway } from '../ws/orders-gateway';
 
 interface OrdersDependencies {
@@ -43,12 +48,12 @@ const orderItemSchema = z.object({
   sku: z.string().min(1).max(120).optional(),
   name: z.string().min(1).max(255).optional(),
   quantity: z.coerce.number().int().positive(),
-  unitPrice: z.coerce.number().positive().optional()
+  unitPrice: z.coerce.number().positive().optional(),
 });
 
-const numericIdSchema = z.union([z.coerce.number().int().positive(), z.string().regex(/^\d+$/)]).transform(value =>
-  Number(value)
-);
+const numericIdSchema = z
+  .union([z.coerce.number().int().positive(), z.string().regex(/^\d+$/)])
+  .transform(value => Number(value));
 
 const createOrderSchema = z
   .object({
@@ -57,31 +62,43 @@ const createOrderSchema = z
     address: z.string().max(1024).optional(),
     items: z.array(orderItemSchema).min(1),
     currency: z.string().length(3).optional(),
-    notes: z.string().max(1000).optional()
+    notes: z.string().max(1000).optional(),
   })
   .superRefine((value, ctx) => {
     if (value.fulfillmentType === OrderFulfillmentType.DELIVERY && !value.address?.trim()) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['address'],
-        message: 'Address is required for delivery orders'
+        message: 'Address is required for delivery orders',
       });
     }
   });
 
 const assignCourierSchema = z.object({
   courierId: numericIdSchema,
-  expectedVersion: z.number().int().nonnegative()
+  expectedVersion: z.number().int().nonnegative(),
 });
 
 const updateStatusSchema = z.object({
   toStatus: z.nativeEnum(OrderStatus),
-  expectedVersion: z.number().int().nonnegative()
+  expectedVersion: z.number().int().nonnegative(),
 });
 
 const addOrderItemsSchema = z.object({
   items: z.array(orderItemSchema).min(1),
-  expectedVersion: z.number().int().nonnegative()
+  expectedVersion: z.number().int().nonnegative(),
+});
+
+const courierLocationSchema = z.object({
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  accuracyMeters: z.number().nonnegative().max(10_000).optional(),
+  heading: z.number().min(0).lt(360).optional(),
+  speedMetersPerSecond: z.number().nonnegative().max(150).optional(),
+  capturedAt: z
+    .string()
+    .datetime({ offset: true })
+    .transform(value => new Date(value)),
 });
 
 const listOrdersQuerySchema = z.object({
@@ -91,12 +108,10 @@ const listOrdersQuerySchema = z.object({
     .transform(value => {
       if (!value) return undefined;
       const list = Array.isArray(value) ? value : value.split(',');
-      const normalized = list
-        .map(status => status.trim().toUpperCase())
-        .filter(Boolean);
+      const normalized = list.map(status => status.trim().toUpperCase()).filter(Boolean);
 
       const valid = normalized.filter(status =>
-        Object.values(OrderStatus).includes(status as OrderStatus)
+        Object.values(OrderStatus).includes(status as OrderStatus),
       ) as OrderStatus[];
 
       if (valid.length === 0) {
@@ -106,7 +121,7 @@ const listOrdersQuerySchema = z.object({
     }),
   limit: z.coerce.number().int().positive().max(100).optional(),
   cursor: numericIdSchema.optional(),
-  roleScope: z.enum(['customer', 'merchant', 'courier', 'admin']).optional()
+  roleScope: z.enum(['customer', 'merchant', 'courier', 'admin']).optional(),
 });
 
 type OrderExpandField = 'customer' | 'merchant' | 'courier';
@@ -134,9 +149,7 @@ const parseOrderExpand = (value: unknown): Set<OrderExpandField> => {
 type OrderItemRequest = z.infer<typeof orderItemSchema>;
 type CreateOrderBody = z.infer<typeof createOrderSchema>;
 
-type AsyncRequestHandler = (
-  ...args: Parameters<RequestHandler>
-) => Promise<void>;
+type AsyncRequestHandler = (...args: Parameters<RequestHandler>) => Promise<void>;
 
 const wrapAsync = (handler: AsyncRequestHandler): RequestHandler => {
   return (req, res, next) => {
@@ -162,7 +175,7 @@ const requireActor = (req: RequestWithMaybeUser): AuthenticatedUser => {
 
   throw new HttpError(401, {
     title: 'Unauthorized',
-    detail: 'User session missing'
+    detail: 'User session missing',
   });
 };
 
@@ -170,7 +183,7 @@ const requireOrderId = (params: { orderId?: string }): number => {
   if (!params.orderId) {
     throw new HttpError(400, {
       title: 'Invalid request',
-      detail: 'Order identifier is required'
+      detail: 'Order identifier is required',
     });
   }
 
@@ -182,7 +195,7 @@ const persistIdempotencyRecord = async (
   key: string | undefined,
   requestBody: unknown,
   responseBody: unknown,
-  statusCode: number
+  statusCode: number,
 ): Promise<void> => {
   if (!key) {
     return;
@@ -194,10 +207,12 @@ const persistIdempotencyRecord = async (
   }
 
   const namespacedKey = namespacedIdempotencyKey(sanitized);
-  const requestHash = createHash('sha256').update(JSON.stringify(requestBody ?? {})).digest('hex');
+  const requestHash = createHash('sha256')
+    .update(JSON.stringify(requestBody ?? {}))
+    .digest('hex');
   const bodyString = JSON.stringify(responseBody);
   const headers = {
-    'content-type': 'application/json; charset=utf-8'
+    'content-type': 'application/json; charset=utf-8',
   } satisfies Record<string, string>;
   const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
 
@@ -209,7 +224,7 @@ const persistIdempotencyRecord = async (
       responseHeaders: headers,
       isBase64Encoded: false,
       statusCode,
-      expiresAt
+      expiresAt,
     },
     create: {
       key: namespacedKey,
@@ -218,8 +233,8 @@ const persistIdempotencyRecord = async (
       responseHeaders: headers,
       isBase64Encoded: false,
       statusCode,
-      expiresAt
-    }
+      expiresAt,
+    },
   });
 };
 
@@ -236,16 +251,19 @@ const normalizeAddress = (address?: string): string | null => {
 };
 
 const buildReferenceMap = <T extends { id: number }>(items: T[]): Record<number, T> => {
-  return items.reduce((acc, item) => {
-    acc[item.id] = item;
-    return acc;
-  }, {} as Record<number, T>);
+  return items.reduce(
+    (acc, item) => {
+      acc[item.id] = item;
+      return acc;
+    },
+    {} as Record<number, T>,
+  );
 };
 
 const resolveOrderReferences = async (
   orders: OrderWithHistory[],
   expand: Set<OrderExpandField>,
-  authClient: AuthClient
+  authClient: AuthClient,
 ): Promise<OrderReferenceLookup | undefined> => {
   if (expand.size === 0) {
     return undefined;
@@ -287,7 +305,7 @@ const resolveOrderReferences = async (
   const lookup = await authClient.lookupReferences({
     userIds: includeUsers ? Array.from(userIds) : undefined,
     merchantIds: includeMerchants ? Array.from(merchantIds) : undefined,
-    courierIds: includeCouriers ? Array.from(courierIds) : undefined
+    courierIds: includeCouriers ? Array.from(courierIds) : undefined,
   });
 
   const references: OrderReferenceLookup = {};
@@ -315,14 +333,14 @@ const assertMerchantScopeForOrder = (actor: AuthenticatedUser, merchantId: numbe
   if (!actor.merchantId) {
     throw new HttpError(400, {
       title: 'Merchant scope unavailable',
-      detail: 'Merchant identifier missing from session'
+      detail: 'Merchant identifier missing from session',
     });
   }
 
   if (actor.merchantId !== merchantId) {
     throw new HttpError(403, {
       title: 'Forbidden',
-      detail: 'Cannot create orders for another merchant'
+      detail: 'Cannot create orders for another merchant',
     });
   }
 };
@@ -335,28 +353,28 @@ const assertOrderDeleteAccess = (actor: AuthenticatedUser, order: { merchantId: 
   if (!actor.roles.includes('MERCHANT')) {
     throw new HttpError(403, {
       title: 'Forbidden',
-      detail: 'Only merchants or admins can delete orders'
+      detail: 'Only merchants or admins can delete orders',
     });
   }
 
   if (!actor.merchantId) {
     throw new HttpError(400, {
       title: 'Merchant scope unavailable',
-      detail: 'Merchant identifier missing from session'
+      detail: 'Merchant identifier missing from session',
     });
   }
 
   if (actor.merchantId !== order.merchantId) {
     throw new HttpError(403, {
       title: 'Forbidden',
-      detail: 'Cannot delete orders for another merchant'
+      detail: 'Cannot delete orders for another merchant',
     });
   }
 };
 
 const assertOrderItemsUpdateAccess = (
   actor: AuthenticatedUser,
-  order: { customerId: number; merchantId: number }
+  order: { customerId: number; merchantId: number },
 ): void => {
   if (actor.roles.includes('ADMIN')) {
     return;
@@ -372,7 +390,7 @@ const assertOrderItemsUpdateAccess = (
 
   throw new HttpError(403, {
     title: 'Forbidden',
-    detail: 'Cannot update items for this order'
+    detail: 'Cannot update items for this order',
   });
 };
 
@@ -384,21 +402,21 @@ const pricesMatch = (candidate: number | undefined, expected: number): boolean =
 const loadProductsById = async (
   items: OrderItemRequest[],
   productsClient: ProductsClient,
-  authorization: string
+  authorization: string,
 ): Promise<Map<number, ProductSnapshot>> => {
   const ids = Array.from(new Set(items.map(item => item.productId)));
   const results = await Promise.all(
     ids.map(async id => ({
       id,
-      product: await productsClient.getProductById(id, authorization)
-    }))
+      product: await productsClient.getProductById(id, authorization),
+    })),
   );
 
   const missing = results.filter(result => !result.product).map(result => result.id);
   if (missing.length > 0) {
     throw new HttpError(409, {
       title: 'Invalid items',
-      detail: `Catalog items not found: ${missing.join(', ')}`
+      detail: `Catalog items not found: ${missing.join(', ')}`,
     });
   }
 
@@ -410,7 +428,7 @@ const buildValidatedOrderItems = async (
   merchantId: number,
   currency: string | undefined,
   productsClient: ProductsClient,
-  authorization: string
+  authorization: string,
 ): Promise<{ items: OrderItemInput[]; currency: string }> => {
   const productMap = await loadProductsById(items, productsClient, authorization);
 
@@ -420,7 +438,7 @@ const buildValidatedOrderItems = async (
   if (unavailable.length > 0) {
     throw new HttpError(409, {
       title: 'Unavailable items',
-      detail: `Catalog items not available: ${unavailable.join(', ')}`
+      detail: `Catalog items not available: ${unavailable.join(', ')}`,
     });
   }
 
@@ -430,19 +448,19 @@ const buildValidatedOrderItems = async (
   if (wrongMerchant.length > 0) {
     throw new HttpError(409, {
       title: 'Invalid items',
-      detail: `Catalog items do not belong to merchant ${merchantId}: ${wrongMerchant.join(', ')}`
+      detail: `Catalog items do not belong to merchant ${merchantId}: ${wrongMerchant.join(', ')}`,
     });
   }
 
   const normalizedCurrency = normalizeCurrency(currency);
   const productCurrencies = Array.from(
-    new Set(Array.from(productMap.values()).map(product => product.currency.toUpperCase()))
+    new Set(Array.from(productMap.values()).map(product => product.currency.toUpperCase())),
   );
 
   if (productCurrencies.length > 1) {
     throw new HttpError(409, {
       title: 'Mixed currency',
-      detail: 'All order items must use the same currency'
+      detail: 'All order items must use the same currency',
     });
   }
 
@@ -451,7 +469,7 @@ const buildValidatedOrderItems = async (
   if (normalizedCurrency && normalizedCurrency !== resolvedCurrency) {
     throw new HttpError(409, {
       title: 'Currency mismatch',
-      detail: `Order currency ${normalizedCurrency} does not match catalog currency ${resolvedCurrency}`
+      detail: `Order currency ${normalizedCurrency} does not match catalog currency ${resolvedCurrency}`,
     });
   }
 
@@ -460,28 +478,28 @@ const buildValidatedOrderItems = async (
     if (!product) {
       throw new HttpError(409, {
         title: 'Invalid items',
-        detail: `Catalog item ${item.productId} not found`
+        detail: `Catalog item ${item.productId} not found`,
       });
     }
 
     if (item.sku && item.sku !== product.sku) {
       throw new HttpError(409, {
         title: 'Invalid items',
-        detail: `SKU mismatch for catalog item ${item.productId}`
+        detail: `SKU mismatch for catalog item ${item.productId}`,
       });
     }
 
     if (item.name && item.name !== product.name) {
       throw new HttpError(409, {
         title: 'Invalid items',
-        detail: `Name mismatch for catalog item ${item.productId}`
+        detail: `Name mismatch for catalog item ${item.productId}`,
       });
     }
 
     if (!pricesMatch(item.unitPrice, product.price)) {
       throw new HttpError(409, {
         title: 'Invalid items',
-        detail: `Price mismatch for catalog item ${item.productId}`
+        detail: `Price mismatch for catalog item ${item.productId}`,
       });
     }
 
@@ -490,7 +508,7 @@ const buildValidatedOrderItems = async (
       sku: product.sku,
       name: product.name,
       quantity: item.quantity,
-      unitPrice: product.price
+      unitPrice: product.price,
     } satisfies OrderItemInput;
   });
 
@@ -501,7 +519,7 @@ const toCreateOrderInput = (
   body: CreateOrderBody,
   actor: AuthenticatedUser,
   items: OrderItemInput[],
-  currency: string
+  currency: string,
 ): CreateOrderInput => ({
   merchantId: body.merchantId,
   customerId: actor.id,
@@ -510,13 +528,13 @@ const toCreateOrderInput = (
   items,
   currency,
   notes: body.notes ?? null,
-  createdBy: actor.id
+  createdBy: actor.id,
 });
 
 const toAssignCourierInput = (
   orderId: number,
   body: z.infer<typeof assignCourierSchema>,
-  actor: AuthenticatedUser
+  actor: AuthenticatedUser,
 ): AssignCourierInput => ({
   orderId,
   courierId: body.courierId,
@@ -524,13 +542,13 @@ const toAssignCourierInput = (
   expectedVersion: body.expectedVersion,
   actorRoles: actor.roles,
   merchantId: actor.merchantId,
-  actorId: actor.id
+  actorId: actor.id,
 });
 
 const toUpdateStatusInput = (
   orderId: number,
   body: z.infer<typeof updateStatusSchema>,
-  actor: AuthenticatedUser
+  actor: AuthenticatedUser,
 ): UpdateStatusInput => ({
   orderId,
   toStatus: body.toStatus,
@@ -538,26 +556,26 @@ const toUpdateStatusInput = (
   actorId: actor.id,
   actorRoles: actor.roles,
   merchantId: actor.merchantId,
-  courierId: actor.courierId
+  courierId: actor.courierId,
 });
 
 const toAddOrderItemsInput = (
   orderId: number,
   body: z.infer<typeof addOrderItemsSchema>,
   actor: AuthenticatedUser,
-  items: OrderItemInput[]
+  items: OrderItemInput[],
 ): AddOrderItemsInput => ({
   orderId,
   expectedVersion: body.expectedVersion,
   items,
   actorId: actor.id,
   actorRoles: actor.roles,
-  merchantId: actor.merchantId
+  merchantId: actor.merchantId,
 });
 
 const resolveListFilters = (
   query: z.infer<typeof listOrdersQuerySchema>,
-  actor: AuthenticatedUser
+  actor: AuthenticatedUser,
 ): ListOrdersFilters => {
   const filters: ListOrdersFilters = {};
   const roleScope = query.roleScope ?? actor.role.toLowerCase();
@@ -567,7 +585,7 @@ const resolveListFilters = (
       if (!actor.roles.includes('ADMIN')) {
         throw new HttpError(403, {
           title: 'Forbidden',
-          detail: 'Only admins can query all orders'
+          detail: 'Only admins can query all orders',
         });
       }
       break;
@@ -575,7 +593,7 @@ const resolveListFilters = (
       if (!actor.roles.includes('CUSTOMER') && !actor.roles.includes('ADMIN')) {
         throw new HttpError(403, {
           title: 'Forbidden',
-          detail: 'Not authorized to query customer orders'
+          detail: 'Not authorized to query customer orders',
         });
       }
       filters.customerId = actor.id;
@@ -584,13 +602,13 @@ const resolveListFilters = (
       if (!actor.roles.includes('MERCHANT') && !actor.roles.includes('ADMIN')) {
         throw new HttpError(403, {
           title: 'Forbidden',
-          detail: 'Not authorized to query merchant orders'
+          detail: 'Not authorized to query merchant orders',
         });
       }
       if (!actor.merchantId) {
         throw new HttpError(400, {
           title: 'Merchant scope unavailable',
-          detail: 'Merchant identifier missing from session'
+          detail: 'Merchant identifier missing from session',
         });
       }
       filters.merchantId = actor.merchantId;
@@ -599,13 +617,13 @@ const resolveListFilters = (
       if (!actor.roles.includes('COURIER') && !actor.roles.includes('ADMIN')) {
         throw new HttpError(403, {
           title: 'Forbidden',
-          detail: 'Not authorized to query courier orders'
+          detail: 'Not authorized to query courier orders',
         });
       }
       if (!actor.courierId) {
         throw new HttpError(400, {
           title: 'Courier scope unavailable',
-          detail: 'Courier identifier missing from session'
+          detail: 'Courier identifier missing from session',
         });
       }
       filters.courierId = actor.courierId;
@@ -633,21 +651,30 @@ const resolveListFilters = (
 export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): void => {
   const router = Router();
   const orderService = new OrderService(deps.prisma, deps.logger, deps.gateway);
+  const courierLocationService = new CourierLocationService(deps.prisma, deps.redis, deps.gateway);
 
   const createOrderLimiter = wrapAsync(
     createRateLimiter(deps.redis, {
       keyPrefix: `${env.SERVICE_NAME}:orders:create`,
       limit: 20,
-      windowMs: 60_000
-    })
+      windowMs: 60_000,
+    }),
   );
 
   const mutateOrderLimiter = wrapAsync(
     createRateLimiter(deps.redis, {
       keyPrefix: `${env.SERVICE_NAME}:orders:mutate`,
       limit: 60,
-      windowMs: 60_000
-    })
+      windowMs: 60_000,
+    }),
+  );
+
+  const updateLocationLimiter = wrapAsync(
+    createRateLimiter(deps.redis, {
+      keyPrefix: `${env.SERVICE_NAME}:tracking:update`,
+      limit: 120,
+      windowMs: 60_000,
+    }),
   );
 
   router.post(
@@ -662,7 +689,7 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
       if (!authorization) {
         throw new HttpError(401, {
           title: 'Unauthorized',
-          detail: 'Authorization header missing'
+          detail: 'Authorization header missing',
         });
       }
 
@@ -672,18 +699,24 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
         body.merchantId,
         body.currency,
         deps.productsClient,
-        authorization
+        authorization,
       );
 
       const order = await orderService.createOrder(
-        toCreateOrderInput(body, actor, validated.items, validated.currency)
+        toCreateOrderInput(body, actor, validated.items, validated.currency),
       );
       const response = presentOrder(order);
 
-      await persistIdempotencyRecord(deps.prisma, req.header('idempotency-key'), req.body, response, 201);
+      await persistIdempotencyRecord(
+        deps.prisma,
+        req.header('idempotency-key'),
+        req.body,
+        response,
+        201,
+      );
 
       res.status(201).json(response);
-    })
+    }),
   );
 
   router.post(
@@ -697,7 +730,7 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
       const body = assignCourierSchema.parse(req.body);
       const order = await orderService.assignCourier(toAssignCourierInput(orderId, body, actor));
       res.status(200).json(presentOrder(order));
-    })
+    }),
   );
 
   router.patch(
@@ -713,7 +746,7 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
       if (!authorization) {
         throw new HttpError(401, {
           title: 'Unauthorized',
-          detail: 'Authorization header missing'
+          detail: 'Authorization header missing',
         });
       }
 
@@ -724,14 +757,14 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
         order.merchantId,
         order.currency,
         deps.productsClient,
-        authorization
+        authorization,
       );
 
       const updatedOrder = await orderService.addItems(
-        toAddOrderItemsInput(orderId, body, actor, validated.items)
+        toAddOrderItemsInput(orderId, body, actor, validated.items),
       );
       res.status(200).json(presentOrder(updatedOrder));
-    })
+    }),
   );
 
   router.patch(
@@ -744,8 +777,36 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
       const orderId = requireOrderId(req.params);
       const body = updateStatusSchema.parse(req.body);
       const order = await orderService.updateStatus(toUpdateStatusInput(orderId, body, actor));
+      if (order.status === OrderStatus.DELIVERED || order.status === OrderStatus.CANCELED) {
+        await courierLocationService.clearLocation(orderId);
+      }
       res.status(200).json(presentOrder(order));
-    })
+    }),
+  );
+
+  router.put(
+    '/orders/:orderId/courier-location',
+    deps.authenticate,
+    updateLocationLimiter,
+    wrapAsync(async (req, res) => {
+      const actor = requireActor(req);
+      const orderId = requireOrderId(req.params);
+      const body = courierLocationSchema.parse(req.body);
+      const result = await courierLocationService.updateLocation(orderId, actor, body);
+      res.status(200).json(result);
+    }),
+  );
+
+  router.get(
+    '/orders/:orderId/courier-location',
+    deps.authenticate,
+    ensurePermission('orders:read'),
+    wrapAsync(async (req, res) => {
+      const actor = requireActor(req);
+      const orderId = requireOrderId(req.params);
+      const result = await courierLocationService.getLocation(orderId, actor);
+      res.status(200).json(result);
+    }),
   );
 
   router.get(
@@ -761,9 +822,9 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
       const references = await resolveOrderReferences(orders, expand, deps.authClient);
       res.status(200).json({
         data: presentOrders(orders, references),
-        cursor: orders.length > 0 ? orders[orders.length - 1]?.id : null
+        cursor: orders.length > 0 ? orders[orders.length - 1]?.id : null,
       });
-    })
+    }),
   );
 
   router.get(
@@ -778,7 +839,7 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
       if (!order) {
         throw new HttpError(404, {
           title: 'Order not found',
-          detail: 'Order does not exist'
+          detail: 'Order does not exist',
         });
       }
 
@@ -792,14 +853,14 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
         } else {
           throw new HttpError(403, {
             title: 'Forbidden',
-            detail: 'Order not accessible with current role'
+            detail: 'Order not accessible with current role',
           });
         }
       }
 
       const references = await resolveOrderReferences([order], expand, deps.authClient);
       res.status(200).json(presentOrder(order, references));
-    })
+    }),
   );
 
   router.delete(
@@ -815,14 +876,15 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
       if (!order) {
         throw new HttpError(404, {
           title: 'Order not found',
-          detail: 'Order does not exist'
+          detail: 'Order does not exist',
         });
       }
 
       assertOrderDeleteAccess(actor, order);
       await orderService.deleteOrder(orderId);
+      await courierLocationService.clearLocation(orderId);
       res.status(204).send();
-    })
+    }),
   );
 
   app.use('/api/v1', router);
