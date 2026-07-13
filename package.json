@@ -11,6 +11,7 @@
     "lint": "pnpm run -r lint",
     "test": "pnpm run -r test",
     "migrate": "pnpm run -r --filter \"./apps/*\" migrate",
+    "migrate:render": "bash ./migrate-render.sh",
     "db:seed": "pnpm run -r --filter \"./apps/*\" db:seed",
     "format": "pnpm exec prettier --write \"**/*.{ts,tsx,js,json,md}\""
   },
