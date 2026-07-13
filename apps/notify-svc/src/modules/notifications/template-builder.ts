@@ -19,9 +19,10 @@ export interface NotificationJob {
 interface OrderCreatedPayload {
   orderId: string;
   customerId: number | string;
-  merchantId: number | string;
+  merchantId?: number | string | null;
+  orderType?: 'CATALOG' | 'CUSTOM';
   status: string;
-  total: string;
+  total: string | null;
   currency: string;
   createdAt?: string;
 }
@@ -30,7 +31,7 @@ interface OrderAssignedPayload {
   orderId: string;
   courierId: number | string;
   customerId?: number | string;
-  merchantId?: number | string;
+  merchantId?: number | string | null;
   assignedBy: number | string;
   assignedAt: string;
 }
@@ -38,12 +39,19 @@ interface OrderAssignedPayload {
 interface OrderStatusChangedPayload {
   orderId: string;
   customerId?: number | string;
-  merchantId?: number | string;
+  merchantId?: number | string | null;
   courierId?: number | string | null;
   fromStatus: string;
   toStatus: string;
   changedBy: number | string;
   changedAt: string;
+}
+
+interface OrderPriceConfirmedPayload {
+  orderId: string;
+  customerId: number | string;
+  total: string;
+  currency: string;
 }
 
 interface PasswordResetPayload {
@@ -73,6 +81,8 @@ const buildOrderNotifications = (event: StreamEvent): NotificationJob[] => {
       return buildOrderAssigned(event as StreamEvent<OrderAssignedPayload>);
     case 'orders.order.status_changed':
       return buildOrderStatusChanged(event as StreamEvent<OrderStatusChangedPayload>);
+    case 'orders.order.price_confirmed':
+      return buildOrderPriceConfirmed(event as StreamEvent<OrderPriceConfirmedPayload>);
     default:
       return [];
   }
@@ -106,12 +116,18 @@ const buildAuthNotifications = (event: StreamEvent): NotificationJob[] => {
 const buildOrderCreated = ({ payload }: StreamEvent<OrderCreatedPayload>): NotificationJob[] => {
   const title = 'Nuevo pedido recibido';
   const bodyMerchant = 'Tienes un nuevo pedido pendiente de confirmar.';
-  const bodyCustomer = 'Tu pedido fue registrado. Te avisaremos cuando sea confirmado.';
-  const merchantId = Number(payload.merchantId);
+  const bodyCustomer =
+    payload.orderType === 'CUSTOM'
+      ? 'Tu pedido libre fue registrado. El precio final está pendiente de confirmación.'
+      : 'Tu pedido fue registrado. Te avisaremos cuando sea confirmado.';
+  const merchantId =
+    payload.merchantId === null || payload.merchantId === undefined
+      ? null
+      : Number(payload.merchantId);
   const customerId = Number(payload.customerId);
 
   return [
-    Number.isFinite(merchantId)
+    merchantId !== null && Number.isFinite(merchantId)
       ? {
           userId: merchantId,
           template: 'order.created.merchant',
@@ -138,6 +154,30 @@ const buildOrderCreated = ({ payload }: StreamEvent<OrderCreatedPayload>): Notif
         }
       : null
   ].filter(Boolean) as NotificationJob[];
+};
+
+const buildOrderPriceConfirmed = ({
+  payload
+}: StreamEvent<OrderPriceConfirmedPayload>): NotificationJob[] => {
+  const customerId = Number(payload.customerId);
+  if (!Number.isFinite(customerId)) {
+    return [];
+  }
+
+  return [
+    {
+      userId: customerId,
+      template: 'order.price_confirmed.customer',
+      channel: NOTIFICATION_CHANNEL.push,
+      title: 'Precio confirmado',
+      body: `El precio final de tu pedido es ${payload.total} ${payload.currency}.`,
+      data: {
+        orderId: payload.orderId,
+        total: payload.total,
+        currency: payload.currency
+      }
+    }
+  ];
 };
 
 const buildOrderAssigned = ({ payload }: StreamEvent<OrderAssignedPayload>): NotificationJob[] => {
@@ -168,7 +208,7 @@ const buildOrderAssigned = ({ payload }: StreamEvent<OrderAssignedPayload>): Not
       body: 'Tu pedido fue asignado a un repartidor. Te avisaremos cuando se recoja.',
       data: {
         orderId: payload.orderId,
-        courierId: payload.courierId
+        courierId: String(payload.courierId)
       }
     });
     }
@@ -185,7 +225,7 @@ const buildOrderAssigned = ({ payload }: StreamEvent<OrderAssignedPayload>): Not
       body: 'El pedido fue asignado a un repartidor.',
       data: {
         orderId: payload.orderId,
-        courierId: payload.courierId
+        courierId: String(payload.courierId)
       }
     });
     }

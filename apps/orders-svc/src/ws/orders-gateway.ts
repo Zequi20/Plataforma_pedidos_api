@@ -18,7 +18,7 @@ export interface OrderRealtimePayload {
   id: string;
   status: string;
   customerId: number;
-  merchantId: number;
+  merchantId: number | null;
   courierId?: number | null;
   version: number;
   updatedAt: string;

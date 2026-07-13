@@ -23,6 +23,16 @@ enum OrderFulfillmentType {
   PICKUP
 }
 
+enum OrderType {
+  CATALOG
+  CUSTOM
+}
+
+enum PriceStatus {
+  PENDING
+  CONFIRMED
+}
+
 enum OutboxStatus {
   PENDING
   PROCESSING
@@ -31,20 +41,24 @@ enum OutboxStatus {
 }
 
 model Order {
-  id          Int         @id @default(autoincrement())
-  customerId  Int
-  merchantId  Int
-  courierId   Int?
-  fulfillmentType OrderFulfillmentType @default(DELIVERY)
-  status      OrderStatus @default(PLACED)
-  items       Json
-  total       Decimal     @db.Decimal(12, 2)
-  currency    String      @db.VarChar(3)
-  address     String?
-  notes       String?
-  version     Int         @default(0)
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
+  id                    Int                  @id @default(autoincrement())
+  customerId            Int
+  merchantId            Int?
+  courierId             Int?
+  orderType             OrderType            @default(CATALOG)
+  fulfillmentType       OrderFulfillmentType @default(DELIVERY)
+  status                OrderStatus          @default(PLACED)
+  items                 Json
+  total                 Decimal?             @db.Decimal(12, 2)
+  currency              String               @db.VarChar(3)
+  address               String?
+  notes                 String?
+  customRequest         Json?
+  estimatedDeliveryCost Decimal?             @db.Decimal(12, 2)
+  priceStatus           PriceStatus          @default(CONFIRMED)
+  version               Int                  @default(0)
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
 
   statusHistory OrderStatusHistory[]
 
@@ -88,13 +102,13 @@ model OutboxEvent {
 }
 
 model IdempotencyKey {
-  key          String   @id
-  requestHash  String
-  responseBody Json?
+  key             String    @id
+  requestHash     String
+  responseBody    Json?
   responseHeaders Json?
-  isBase64Encoded Boolean @default(false)
-  statusCode   Int
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-  expiresAt    DateTime?
+  isBase64Encoded Boolean   @default(false)
+  statusCode      Int
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  expiresAt       DateTime?
 }

@@ -15,6 +15,8 @@ process.env.PRODUCTS_SVC_BASE_URL ??= 'http://products-svc.test/api/v1';
 process.env.PRODUCTS_SVC_TIMEOUT_MS ??= '500';
 process.env.OUTBOX_DISPATCH_INTERVAL_MS ??= '1000';
 process.env.COURIER_LOCATION_TTL_SECONDS ??= '120';
+process.env.CUSTOM_DELIVERY_BASE_COST ??= '5000';
+process.env.CUSTOM_DELIVERY_COST_PER_KM ??= '2500';
 process.env.SOCKET_PATH ??= '/ws-tests';
 process.env.SOCKET_CORS_ORIGIN ??= 'http://client.test';
 

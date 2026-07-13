@@ -31,6 +31,8 @@ cp .env.example .env
 | `PRODUCTS_SVC_TIMEOUT_MS`            | Timeout para consultas al catálogo.                                  |
 | `OUTBOX_DISPATCH_INTERVAL_MS`        | Intervalo del dispatcher de outbox.                                  |
 | `COURIER_LOCATION_TTL_SECONDS`       | Vigencia de la última ubicación en Redis (default: 120 segundos).    |
+| `CUSTOM_DELIVERY_BASE_COST`          | Tarifa base para pedidos libres (default: 5000).                     |
+| `CUSTOM_DELIVERY_COST_PER_KM`        | Tarifa por km en línea recta para pedidos libres (default: 2500).    |
 | `SOCKET_PATH` / `SOCKET_CORS_ORIGIN` | Configuración de Socket.IO.                                          |
 
 ## Migraciones y seed
@@ -94,6 +96,47 @@ curl -X POST http://localhost:3002/api/v1/orders \
 ```
 
 `address` es obligatorio para `DELIVERY` y opcional para `PICKUP`.
+
+### Crear pedido libre
+
+Los pedidos libres no requieren un comercio integrado ni productos de catálogo. El backend calcula
+una estimación de delivery usando las coordenadas y deja el precio final pendiente:
+
+```
+curl -X POST http://localhost:3002/api/v1/orders/custom \
+  -H 'Authorization: Bearer <customer-token>' \
+  -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: CUSTOM-001' \
+  -d '{
+    "origin": {
+      "label": "Negocio X",
+      "address": "Av. España 123",
+      "latitude": -25.2822,
+      "longitude": -57.6351
+    },
+    "productDescription": "Una estufa; consultar antes si cambia la marca",
+    "destination": {
+      "address": "Tte. Fariña 456",
+      "latitude": -25.29,
+      "longitude": -57.62
+    },
+    "notes": "Si no hay en color negro, consultar",
+    "contactPhone": "+595981123456",
+    "currency": "PYG"
+  }'
+```
+
+Un administrador asigna estos pedidos directamente desde `PLACED`. Luego, el repartidor asignado o
+un administrador confirma el precio final antes de retirar el producto:
+
+```
+curl -X PATCH http://localhost:3002/api/v1/orders/<orderId>/price \
+  -H 'Authorization: Bearer <courier-token>' \
+  -H 'Content-Type: application/json' \
+  -d '{ "total": 350000, "expectedVersion": 1 }'
+```
+
+Los pedidos de catálogo `DELIVERY` y `PICKUP` conservan su flujo y validaciones existentes.
 
 ### Confirmar pedido (comercio)
 

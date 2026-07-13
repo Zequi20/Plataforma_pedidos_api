@@ -208,6 +208,10 @@ services:
         value: '5000'
       - key: COURIER_LOCATION_TTL_SECONDS
         value: '120'
+      - key: CUSTOM_DELIVERY_BASE_COST
+        value: '5000'
+      - key: CUSTOM_DELIVERY_COST_PER_KM
+        value: '2500'
       - key: SOCKET_PATH
         value: /ws
       - key: SOCKET_CORS_ORIGIN

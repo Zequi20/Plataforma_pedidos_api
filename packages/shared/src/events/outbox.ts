@@ -27,6 +27,7 @@ export const ORDER_EVENT_TYPES = {
   ORDER_CREATED: 'orders.order.created',
   ORDER_ASSIGNED: 'orders.order.assigned',
   ORDER_ITEMS_UPDATED: 'orders.order.items_updated',
+  ORDER_PRICE_CONFIRMED: 'orders.order.price_confirmed',
   ORDER_STATUS_CHANGED: 'orders.order.status_changed'
 } as const;
 

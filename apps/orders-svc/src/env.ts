@@ -30,6 +30,8 @@ const envSchema = z.object({
   PRODUCTS_SVC_TIMEOUT_MS: z.coerce.number().int().positive().default(2000),
   OUTBOX_DISPATCH_INTERVAL_MS: z.coerce.number().int().positive().default(5000),
   COURIER_LOCATION_TTL_SECONDS: z.coerce.number().int().positive().default(120),
+  CUSTOM_DELIVERY_BASE_COST: z.coerce.number().nonnegative().default(5000),
+  CUSTOM_DELIVERY_COST_PER_KM: z.coerce.number().nonnegative().default(2500),
   SOCKET_PATH: z.string().min(1).default('/ws'),
   SOCKET_CORS_ORIGIN: z.string().optional(),
 });

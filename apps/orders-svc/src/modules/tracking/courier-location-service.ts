@@ -131,7 +131,7 @@ export class CourierLocationService {
 
   private async findOrderOrThrow(orderId: number): Promise<{
     customerId: number;
-    merchantId: number;
+    merchantId: number | null;
     courierId: number | null;
     status: OrderStatus;
   }> {

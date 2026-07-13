@@ -82,13 +82,37 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
             },
             required: ['id', 'toStatus', 'changedBy', 'changedAt'],
           },
+          CustomOrderLocation: {
+            type: 'object',
+            properties: {
+              label: { type: 'string' },
+              address: { type: 'string' },
+              latitude: { type: 'number', minimum: -90, maximum: 90 },
+              longitude: { type: 'number', minimum: -180, maximum: 180 },
+            },
+            required: ['latitude', 'longitude'],
+          },
+          CustomOrderRequest: {
+            type: 'object',
+            properties: {
+              origin: { $ref: '#/components/schemas/CustomOrderLocation' },
+              productDescription: { type: 'string' },
+              destination: { $ref: '#/components/schemas/CustomOrderLocation' },
+              contactPhone: { type: 'string' },
+            },
+            required: ['origin', 'productDescription', 'destination', 'contactPhone'],
+          },
           Order: {
             type: 'object',
             properties: {
               id: { type: 'integer', format: 'int32' },
               customer: { $ref: '#/components/schemas/EntityReference' },
-              merchant: { $ref: '#/components/schemas/EntityReference' },
+              merchant: { $ref: '#/components/schemas/EntityReference', nullable: true },
               courier: { $ref: '#/components/schemas/CourierReference', nullable: true },
+              orderType: {
+                type: 'string',
+                enum: ['CATALOG', 'CUSTOM'],
+              },
               fulfillmentType: {
                 type: 'string',
                 enum: ['DELIVERY', 'PICKUP'],
@@ -101,10 +125,19 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
                 type: 'array',
                 items: { $ref: '#/components/schemas/OrderItem' },
               },
-              total: { type: 'string' },
+              total: { type: 'string', nullable: true },
               currency: { type: 'string' },
               address: { type: 'string', nullable: true },
               notes: { type: 'string', nullable: true },
+              customRequest: {
+                $ref: '#/components/schemas/CustomOrderRequest',
+                nullable: true,
+              },
+              estimatedDeliveryCost: { type: 'string', nullable: true },
+              priceStatus: {
+                type: 'string',
+                enum: ['PENDING', 'CONFIRMED'],
+              },
               version: { type: 'integer' },
               createdAt: { type: 'string', format: 'date-time' },
               updatedAt: { type: 'string', format: 'date-time' },
@@ -117,12 +150,16 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               'id',
               'customer',
               'merchant',
+              'orderType',
               'fulfillmentType',
               'status',
               'items',
               'total',
               'currency',
               'address',
+              'customRequest',
+              'estimatedDeliveryCost',
+              'priceStatus',
               'version',
               'createdAt',
               'updatedAt',
@@ -152,6 +189,28 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
             },
             required: ['merchantId', 'items'],
           },
+          CreateCustomOrderRequest: {
+            type: 'object',
+            properties: {
+              origin: {
+                allOf: [
+                  { $ref: '#/components/schemas/CustomOrderLocation' },
+                  {
+                    type: 'object',
+                    properties: { label: { type: 'string' } },
+                    required: ['label'],
+                  },
+                ],
+                description: 'Pickup location; label is required',
+              },
+              productDescription: { type: 'string', minLength: 1, maxLength: 2000 },
+              destination: { $ref: '#/components/schemas/CustomOrderLocation' },
+              notes: { type: 'string', maxLength: 1000 },
+              contactPhone: { type: 'string', minLength: 6, maxLength: 30 },
+              currency: { type: 'string', minLength: 3, maxLength: 3, default: 'PYG' },
+            },
+            required: ['origin', 'productDescription', 'destination', 'contactPhone'],
+          },
           AssignCourierRequest: {
             type: 'object',
             properties: {
@@ -170,6 +229,14 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               expectedVersion: { type: 'integer' },
             },
             required: ['toStatus', 'expectedVersion'],
+          },
+          ConfirmCustomPriceRequest: {
+            type: 'object',
+            properties: {
+              total: { type: 'number', exclusiveMinimum: 0 },
+              expectedVersion: { type: 'integer', minimum: 0 },
+            },
+            required: ['total', 'expectedVersion'],
           },
           AddOrderItemsRequest: {
             type: 'object',
@@ -364,6 +431,31 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
             },
           },
         },
+        '/orders/custom': {
+          post: {
+            summary: 'Create a custom delivery order without an integrated merchant',
+            security: [{ bearerAuth: [] }],
+            tags: ['Orders'],
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/CreateCustomOrderRequest' },
+                },
+              },
+            },
+            responses: {
+              '201': {
+                description: 'Custom delivery order created with an estimated delivery cost',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/Order' },
+                  },
+                },
+              },
+            },
+          },
+        },
         '/orders/{orderId}/status': {
           patch: {
             summary: 'Update order status',
@@ -496,6 +588,41 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               '409': {
                 description: 'Version conflict or non-mutable order status',
               },
+            },
+          },
+        },
+        '/orders/{orderId}/price': {
+          patch: {
+            summary: 'Confirm the final price of an assigned custom delivery order',
+            security: [{ bearerAuth: [] }],
+            tags: ['Orders'],
+            parameters: [
+              {
+                name: 'orderId',
+                in: 'path',
+                required: true,
+                schema: { type: 'integer', format: 'int32' },
+              },
+            ],
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/ConfirmCustomPriceRequest' },
+                },
+              },
+            },
+            responses: {
+              '200': {
+                description: 'Final price confirmed',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/Order' },
+                  },
+                },
+              },
+              '403': { description: 'Actor is not the assigned courier or an admin' },
+              '409': { description: 'Invalid order type, status, or version' },
             },
           },
         },

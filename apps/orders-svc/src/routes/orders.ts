@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import type { Express, Request, RequestHandler } from 'express';
 import { Router } from 'express';
-import { OrderFulfillmentType, OrderStatus, type PrismaClient } from '#prisma/client';
+import { OrderFulfillmentType, OrderStatus, OrderType, type PrismaClient } from '#prisma/client';
 import type { Redis } from 'ioredis';
 import type { Logger } from '@apipedidos/shared';
 import { z } from 'zod';
@@ -22,6 +22,8 @@ import {
   type AddOrderItemsInput,
   OrderService,
   type AssignCourierInput,
+  type ConfirmCustomPriceInput,
+  type CreateCustomOrderInput,
   type CreateOrderInput,
   type ListOrdersFilters,
   type OrderItemInput,
@@ -29,6 +31,7 @@ import {
   type UpdateStatusInput,
 } from '../modules/orders/order-service';
 import type { AuthClient } from '../modules/auth/auth-client';
+import { estimateCustomDeliveryCost } from '../modules/orders/custom-delivery-pricing';
 import type { ProductSnapshot, ProductsClient } from '../modules/products/products-client';
 import { CourierLocationService } from '../modules/tracking/courier-location-service';
 import type { OrdersGateway } from '../ws/orders-gateway';
@@ -74,6 +77,23 @@ const createOrderSchema = z
     }
   });
 
+const customLocationSchema = z.object({
+  address: z.string().trim().min(1).max(1024).optional(),
+  latitude: z.coerce.number().min(-90).max(90),
+  longitude: z.coerce.number().min(-180).max(180),
+});
+
+const createCustomOrderSchema = z.object({
+  origin: customLocationSchema.extend({
+    label: z.string().trim().min(1).max(255),
+  }),
+  productDescription: z.string().trim().min(1).max(2000),
+  destination: customLocationSchema,
+  notes: z.string().trim().max(1000).optional(),
+  contactPhone: z.string().trim().min(6).max(30),
+  currency: z.string().length(3).optional(),
+});
+
 const assignCourierSchema = z.object({
   courierId: numericIdSchema,
   expectedVersion: z.number().int().nonnegative(),
@@ -81,6 +101,11 @@ const assignCourierSchema = z.object({
 
 const updateStatusSchema = z.object({
   toStatus: z.nativeEnum(OrderStatus),
+  expectedVersion: z.number().int().nonnegative(),
+});
+
+const confirmCustomPriceSchema = z.object({
+  total: z.coerce.number().positive(),
   expectedVersion: z.number().int().nonnegative(),
 });
 
@@ -148,6 +173,7 @@ const parseOrderExpand = (value: unknown): Set<OrderExpandField> => {
 
 type OrderItemRequest = z.infer<typeof orderItemSchema>;
 type CreateOrderBody = z.infer<typeof createOrderSchema>;
+type CreateCustomOrderBody = z.infer<typeof createCustomOrderSchema>;
 
 type AsyncRequestHandler = (...args: Parameters<RequestHandler>) => Promise<void>;
 
@@ -286,7 +312,9 @@ const resolveOrderReferences = async (
     }
 
     if (includeMerchants) {
-      merchantIds.add(order.merchantId);
+      if (order.merchantId) {
+        merchantIds.add(order.merchantId);
+      }
     }
 
     if (includeCouriers && order.courierId) {
@@ -345,7 +373,10 @@ const assertMerchantScopeForOrder = (actor: AuthenticatedUser, merchantId: numbe
   }
 };
 
-const assertOrderDeleteAccess = (actor: AuthenticatedUser, order: { merchantId: number }): void => {
+const assertOrderDeleteAccess = (
+  actor: AuthenticatedUser,
+  order: { merchantId: number | null },
+): void => {
   if (actor.roles.includes('ADMIN')) {
     return;
   }
@@ -374,7 +405,7 @@ const assertOrderDeleteAccess = (actor: AuthenticatedUser, order: { merchantId: 
 
 const assertOrderItemsUpdateAccess = (
   actor: AuthenticatedUser,
-  order: { customerId: number; merchantId: number },
+  order: { customerId: number; merchantId: number | null },
 ): void => {
   if (actor.roles.includes('ADMIN')) {
     return;
@@ -531,6 +562,23 @@ const toCreateOrderInput = (
   createdBy: actor.id,
 });
 
+const toCreateCustomOrderInput = (
+  body: CreateCustomOrderBody,
+  actor: AuthenticatedUser,
+): CreateCustomOrderInput => ({
+  customerId: actor.id,
+  customRequest: {
+    origin: body.origin,
+    productDescription: body.productDescription,
+    destination: body.destination,
+    contactPhone: body.contactPhone,
+  },
+  estimatedDeliveryCost: estimateCustomDeliveryCost(body.origin, body.destination),
+  currency: normalizeCurrency(body.currency),
+  notes: body.notes ?? null,
+  createdBy: actor.id,
+});
+
 const toAssignCourierInput = (
   orderId: number,
   body: z.infer<typeof assignCourierSchema>,
@@ -556,6 +604,19 @@ const toUpdateStatusInput = (
   actorId: actor.id,
   actorRoles: actor.roles,
   merchantId: actor.merchantId,
+  courierId: actor.courierId,
+});
+
+const toConfirmCustomPriceInput = (
+  orderId: number,
+  body: z.infer<typeof confirmCustomPriceSchema>,
+  actor: AuthenticatedUser,
+): ConfirmCustomPriceInput => ({
+  orderId,
+  total: body.total,
+  expectedVersion: body.expectedVersion,
+  actorId: actor.id,
+  actorRoles: actor.roles,
   courierId: actor.courierId,
 });
 
@@ -720,6 +781,29 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
   );
 
   router.post(
+    '/orders/custom',
+    deps.authenticate,
+    ensurePermission('orders:create'),
+    createOrderLimiter,
+    wrapAsync(async (req, res) => {
+      const actor = requireActor(req);
+      const body = createCustomOrderSchema.parse(req.body);
+      const order = await orderService.createCustomOrder(toCreateCustomOrderInput(body, actor));
+      const response = presentOrder(order);
+
+      await persistIdempotencyRecord(
+        deps.prisma,
+        req.header('idempotency-key'),
+        req.body,
+        response,
+        201,
+      );
+
+      res.status(201).json(response);
+    }),
+  );
+
+  router.post(
     '/orders/:orderId/assign',
     deps.authenticate,
     ensurePermission('orders:assign'),
@@ -752,6 +836,12 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
 
       const order = await orderService.getOrderByIdOrThrow(orderId);
       assertOrderItemsUpdateAccess(actor, order);
+      if (order.orderType === OrderType.CUSTOM || !order.merchantId) {
+        throw new HttpError(409, {
+          title: 'Order items cannot be updated',
+          detail: 'Custom orders do not use catalog items',
+        });
+      }
       const validated = await buildValidatedOrderItems(
         body.items,
         order.merchantId,
@@ -764,6 +854,22 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
         toAddOrderItemsInput(orderId, body, actor, validated.items),
       );
       res.status(200).json(presentOrder(updatedOrder));
+    }),
+  );
+
+  router.patch(
+    '/orders/:orderId/price',
+    deps.authenticate,
+    ensurePermission('orders:update-status'),
+    mutateOrderLimiter,
+    wrapAsync(async (req, res) => {
+      const actor = requireActor(req);
+      const orderId = requireOrderId(req.params);
+      const body = confirmCustomPriceSchema.parse(req.body);
+      const order = await orderService.confirmCustomPrice(
+        toConfirmCustomPriceInput(orderId, body, actor),
+      );
+      res.status(200).json(presentOrder(order));
     }),
   );
 

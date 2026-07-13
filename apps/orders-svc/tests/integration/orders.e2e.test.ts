@@ -1,12 +1,13 @@
 import { describe, beforeAll, afterAll, beforeEach, it, expect } from 'vitest';
 
-import { OrderFulfillmentType, OrderStatus } from '#prisma/client';
+import { OrderFulfillmentType, OrderStatus, OrderType, PriceStatus } from '#prisma/client';
 
 import type { Redis } from 'ioredis';
 
 import {
   makeCourierToken,
   makeCustomerToken,
+  makeAdminToken,
   makeIdempotencyKey,
   makeMerchantToken,
   makeOtherCourierToken,
@@ -69,6 +70,29 @@ const courierHeaders = (token = makeCourierToken()) => ({
   'content-type': 'application/json',
 });
 
+const adminHeaders = () => ({
+  authorization: `Bearer ${makeAdminToken()}`,
+  'content-type': 'application/json',
+});
+
+const createCustomOrderPayload = () => ({
+  origin: {
+    label: 'Negocio externo X',
+    address: 'Av. España 123, Asunción',
+    latitude: -25.2822,
+    longitude: -57.6351,
+  },
+  productDescription: 'Una estufa; consultar antes si cambia la marca',
+  destination: {
+    address: 'Tte. Fariña 456, Asunción',
+    latitude: -25.29,
+    longitude: -57.62,
+  },
+  notes: 'Si no hay en color negro, consultar',
+  contactPhone: '+595981123456',
+  currency: 'PYG',
+});
+
 const createAssignedOrder = async (): Promise<{ id: number; version: number }> => {
   const created = await request()
     .post('/api/v1/orders')
@@ -99,6 +123,78 @@ const createAssignedOrder = async (): Promise<{ id: number; version: number }> =
 };
 
 describe('Orders API', () => {
+  it('creates a custom delivery without catalog or merchant data', async () => {
+    const created = await request()
+      .post('/api/v1/orders/custom')
+      .set(customerHeaders())
+      .set('idempotency-key', makeIdempotencyKey())
+      .send(createCustomOrderPayload())
+      .expect(201);
+
+    expect(created.body.orderType).toBe(OrderType.CUSTOM);
+    expect(created.body.fulfillmentType).toBe(OrderFulfillmentType.DELIVERY);
+    expect(created.body.merchant).toBeNull();
+    expect(created.body.items).toEqual([]);
+    expect(created.body.total).toBeNull();
+    expect(created.body.priceStatus).toBe(PriceStatus.PENDING);
+    expect(Number(created.body.estimatedDeliveryCost)).toBeGreaterThan(0);
+    expect(created.body.customRequest.productDescription).toBe(
+      createCustomOrderPayload().productDescription,
+    );
+  });
+
+  it('assigns, confirms the price and picks up a custom delivery', async () => {
+    const created = await request()
+      .post('/api/v1/orders/custom')
+      .set(customerHeaders())
+      .set('idempotency-key', makeIdempotencyKey())
+      .send(createCustomOrderPayload())
+      .expect(201);
+
+    await request()
+      .post(`/api/v1/orders/${String(created.body.id)}/assign`)
+      .set(merchantHeaders())
+      .send({ courierId: 501, expectedVersion: created.body.version })
+      .expect(403);
+
+    const assigned = await request()
+      .post(`/api/v1/orders/${String(created.body.id)}/assign`)
+      .set(adminHeaders())
+      .send({ courierId: 501, expectedVersion: created.body.version })
+      .expect(200);
+
+    expect(assigned.body.status).toBe(OrderStatus.ASSIGNED);
+
+    await request()
+      .patch(`/api/v1/orders/${String(created.body.id)}/status`)
+      .set(courierHeaders())
+      .send({ toStatus: OrderStatus.PICKED_UP, expectedVersion: assigned.body.version })
+      .expect(409);
+
+    await request()
+      .patch(`/api/v1/orders/${String(created.body.id)}/price`)
+      .set(courierHeaders(makeOtherCourierToken()))
+      .send({ total: 350000, expectedVersion: assigned.body.version })
+      .expect(403);
+
+    const priced = await request()
+      .patch(`/api/v1/orders/${String(created.body.id)}/price`)
+      .set(courierHeaders())
+      .send({ total: 350000, expectedVersion: assigned.body.version })
+      .expect(200);
+
+    expect(priced.body.total).toBe('350000');
+    expect(priced.body.priceStatus).toBe(PriceStatus.CONFIRMED);
+
+    const pickedUp = await request()
+      .patch(`/api/v1/orders/${String(created.body.id)}/status`)
+      .set(courierHeaders())
+      .send({ toStatus: OrderStatus.PICKED_UP, expectedVersion: priced.body.version })
+      .expect(200);
+
+    expect(pickedUp.body.status).toBe(OrderStatus.PICKED_UP);
+  });
+
   it('creates pickup orders without address', async () => {
     const created = await request()
       .post('/api/v1/orders')

@@ -1,4 +1,4 @@
-import type { OrderFulfillmentType, OrderStatus } from '#prisma/client';
+import type { OrderFulfillmentType, OrderStatus, OrderType, PriceStatus } from '#prisma/client';
 
 import type { OrderWithHistory } from './order-service';
 
@@ -45,15 +45,19 @@ export interface OrderItemResponse {
 export interface OrderResponse {
   id: number;
   customer: EntityReference;
-  merchant: EntityReference;
+  merchant: EntityReference | null;
   courier: CourierReference | null;
+  orderType: OrderType;
   fulfillmentType: OrderFulfillmentType;
   status: OrderStatus;
   items: OrderItemResponse[];
-  total: string;
+  total: string | null;
   currency: string;
   address: string | null;
   notes: string | null;
+  customRequest: Record<string, unknown> | null;
+  estimatedDeliveryCost: string | null;
+  priceStatus: PriceStatus;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -89,15 +93,19 @@ export const presentOrder = (
   return {
     id: order.id,
     customer: resolveReference(order.customerId, refs?.users) ?? { id: order.customerId },
-    merchant: resolveReference(order.merchantId, refs?.merchants) ?? { id: order.merchantId },
+    merchant: resolveReference(order.merchantId, refs?.merchants),
     courier: resolveCourierReference(order.courierId, refs?.couriers),
+    orderType: order.orderType,
     fulfillmentType: order.fulfillmentType,
     status: order.status,
     items: (order.items as unknown as OrderItemResponse[]) ?? [],
-    total: order.total.toString(),
+    total: order.total?.toString() ?? null,
     currency: order.currency,
     address: order.address ?? null,
     notes: order.notes ?? null,
+    customRequest: (order.customRequest as Record<string, unknown> | null) ?? null,
+    estimatedDeliveryCost: order.estimatedDeliveryCost?.toString() ?? null,
+    priceStatus: order.priceStatus,
     version: order.version,
     createdAt: order.createdAt.toISOString(),
     updatedAt: order.updatedAt.toISOString(),

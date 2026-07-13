@@ -1,0 +1,10 @@
+CREATE TYPE "OrderType" AS ENUM ('CATALOG', 'CUSTOM');
+CREATE TYPE "PriceStatus" AS ENUM ('PENDING', 'CONFIRMED');
+
+ALTER TABLE "Order"
+  ADD COLUMN "orderType" "OrderType" NOT NULL DEFAULT 'CATALOG',
+  ADD COLUMN "customRequest" JSONB,
+  ADD COLUMN "estimatedDeliveryCost" DECIMAL(12, 2),
+  ADD COLUMN "priceStatus" "PriceStatus" NOT NULL DEFAULT 'CONFIRMED',
+  ALTER COLUMN "merchantId" DROP NOT NULL,
+  ALTER COLUMN "total" DROP NOT NULL;
