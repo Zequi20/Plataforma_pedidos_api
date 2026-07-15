@@ -5,6 +5,13 @@ import { env } from '../../env';
 
 let firebaseApp: admin.app.App | undefined;
 
+export const FCM_MULTICAST_BATCH_SIZE = 500;
+
+const PERMANENT_TOKEN_ERROR_CODES = new Set([
+  'messaging/invalid-registration-token',
+  'messaging/registration-token-not-registered',
+]);
+
 const getFirebaseApp = (): admin.app.App => {
   if (!firebaseApp) {
     if (!env.FCM_PROJECT_ID || !env.FCM_CLIENT_EMAIL || !env.FCM_PRIVATE_KEY) {
@@ -15,8 +22,8 @@ const getFirebaseApp = (): admin.app.App => {
       credential: admin.credential.cert({
         projectId: env.FCM_PROJECT_ID,
         clientEmail: env.FCM_CLIENT_EMAIL,
-        privateKey: env.FCM_PRIVATE_KEY.replace(/\\n/g, '\n')
-      })
+        privateKey: env.FCM_PRIVATE_KEY.replace(/\\n/g, '\n'),
+      }),
     });
   }
 
@@ -32,8 +39,15 @@ export interface PushPayload {
 export interface PushResult {
   successCount: number;
   failureCount: number;
-  failedTokens: string[];
+  permanentFailures: PushFailure[];
+  transientFailures: PushFailure[];
   rawResponse: unknown;
+}
+
+export interface PushFailure {
+  fcmToken: string;
+  errorCode?: string;
+  errorMessage: string;
 }
 
 export interface PushTarget {
@@ -44,55 +58,88 @@ export interface PushProvider {
   sendToDevices(tokens: PushTarget[], payload: PushPayload): Promise<PushResult>;
 }
 
-class FirebasePushProvider implements PushProvider {
-  private readonly messaging = getFirebaseApp().messaging();
+export interface MessagingClient {
+  sendEachForMulticast(
+    message: admin.messaging.MulticastMessage,
+  ): Promise<admin.messaging.BatchResponse>;
+}
+
+export class FirebasePushProvider implements PushProvider {
+  constructor(private readonly messaging: MessagingClient = getFirebaseApp().messaging()) {}
 
   async sendToDevices(tokens: PushTarget[], payload: PushPayload): Promise<PushResult> {
     if (tokens.length === 0) {
       return {
         successCount: 0,
         failureCount: 0,
-        failedTokens: [],
-        rawResponse: null
+        permanentFailures: [],
+        transientFailures: [],
+        rawResponse: null,
       } satisfies PushResult;
     }
 
-    const multicast: admin.messaging.MulticastMessage = {
-      tokens: tokens.map(token => token.fcmToken),
-      notification: {
-        title: payload.title,
-        body: payload.body
-      },
-      data: payload.data,
-      android: {
-        priority: 'high'
-      },
-      apns: {
-        payload: {
-          aps: {
-            sound: 'default'
-          }
-        }
-      }
-    };
+    const permanentFailures: PushFailure[] = [];
+    const transientFailures: PushFailure[] = [];
+    const responses: admin.messaging.BatchResponse[] = [];
+    let successCount = 0;
+    let failureCount = 0;
 
-    const response = await this.messaging.sendEachForMulticast(multicast);
-    const failedTokens: string[] = [];
+    for (let offset = 0; offset < tokens.length; offset += FCM_MULTICAST_BATCH_SIZE) {
+      const batch = tokens.slice(offset, offset + FCM_MULTICAST_BATCH_SIZE);
+      const multicast: admin.messaging.MulticastMessage = {
+        tokens: batch.map(token => token.fcmToken),
+        notification: {
+          title: payload.title,
+          body: payload.body,
+        },
+        data: payload.data,
+        android: {
+          priority: 'high',
+        },
+        apns: {
+          payload: {
+            aps: {
+              sound: 'default',
+            },
+          },
+        },
+      };
 
-    response.responses.forEach((result, index) => {
-      if (!result.success) {
-        const token = multicast.tokens[index];
-        if (token) {
-          failedTokens.push(token);
+      const response = await this.messaging.sendEachForMulticast(multicast);
+      responses.push(response);
+      successCount += response.successCount;
+      failureCount += response.failureCount;
+
+      response.responses.forEach((result, index) => {
+        if (result.success) {
+          return;
         }
-      }
-    });
+
+        const fcmToken = multicast.tokens[index];
+        if (!fcmToken) {
+          return;
+        }
+
+        const failure: PushFailure = {
+          fcmToken,
+          errorCode: result.error?.code,
+          errorMessage: result.error?.message ?? 'Unknown Firebase delivery error',
+        };
+
+        if (failure.errorCode && PERMANENT_TOKEN_ERROR_CODES.has(failure.errorCode)) {
+          permanentFailures.push(failure);
+        } else {
+          transientFailures.push(failure);
+        }
+      });
+    }
 
     return {
-      successCount: response.successCount,
-      failureCount: response.failureCount,
-      failedTokens,
-      rawResponse: response
+      successCount,
+      failureCount,
+      permanentFailures,
+      transientFailures,
+      rawResponse: responses,
     } satisfies PushResult;
   }
 }
@@ -105,21 +152,23 @@ class NoopPushProvider implements PushProvider {
       return Promise.resolve({
         successCount: 0,
         failureCount: 0,
-        failedTokens: [],
-        rawResponse: null
+        permanentFailures: [],
+        transientFailures: [],
+        rawResponse: null,
       } satisfies PushResult);
     }
 
     this.logger.info(
       { tokenCount: tokens.length, title: payload.title },
-      'Push provider noop active, skipping Firebase delivery'
+      'Push provider noop active, skipping Firebase delivery',
     );
 
     return Promise.resolve({
       successCount: tokens.length,
       failureCount: 0,
-      failedTokens: [],
-      rawResponse: { mode: 'noop' }
+      permanentFailures: [],
+      transientFailures: [],
+      rawResponse: { mode: 'noop' },
     } satisfies PushResult);
   }
 }

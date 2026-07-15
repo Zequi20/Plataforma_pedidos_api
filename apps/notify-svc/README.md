@@ -18,6 +18,40 @@ Servicio responsable de enviar notificaciones push y entregar eventos en tiempo 
 - `ORDERS_STREAM`, `AUTH_STREAM`, `PUSH_QUEUE_NAME`
 - `SOCKET_PATH`, `SOCKET_CORS_ORIGIN`
 
+## Configuración de Firebase
+
+1. Crea o selecciona el proyecto en Firebase y habilita Firebase Cloud Messaging API (HTTP v1).
+2. Genera una cuenta de servicio desde **Configuración del proyecto > Cuentas de servicio**.
+3. Configura las propiedades del JSON de la cuenta de servicio como secretos:
+
+```env
+PUSH_PROVIDER=firebase
+FCM_PROJECT_ID=<project_id>
+FCM_CLIENT_EMAIL=<client_email>
+FCM_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
+```
+
+`FCM_PRIVATE_KEY` admite tanto saltos de línea reales como `\n` escapados. No guardes el JSON
+ni la clave privada en el repositorio.
+
+En Render, `render.yaml` configura el identificador público del proyecto y deja
+`FCM_CLIENT_EMAIL` y `FCM_PRIVATE_KEY` con `sync: false`. Render solicitará estos dos secretos al
+crear el Blueprint; para un servicio existente deben cargarse en **Environment** y luego
+desplegarse nuevamente.
+
+Los clientes deben registrar el token al iniciar sesión y cada vez que FCM lo renueve mediante
+`POST /api/v1/devices/register`. Al cerrar sesión deben llamar a
+`DELETE /api/v1/devices/{token}`.
+
+El proveedor divide automáticamente envíos de más de 500 dispositivos. Solo elimina tokens que
+FCM identifica como inválidos o no registrados; los fallos transitorios se reintentan mediante
+BullMQ.
+
+Aplicaciones Android registradas en `app-pedidos-16d48`:
+
+- Pedidos: `com.app.pepdidos`
+- Repartidor: `com.y4pido.repartidor`
+
 Configura `.env` a partir de `.env.example` y ejecuta:
 
 ```
@@ -28,11 +62,11 @@ pnpm --filter @apipedidos/notify-svc db:seed
 
 ## Endpoints
 
-| Método | Ruta | Descripción |
-| --- | --- | --- |
-| `POST` | `/api/v1/devices/register` | Registrar/actualizar token FCM (usuario autenticado) |
-| `DELETE` | `/api/v1/devices/{token}` | Eliminar token |
-| `POST` | `/api/v1/notify/test` | Encolar notificación de prueba (requiere `notifications:send`) |
+| Método   | Ruta                       | Descripción                                                    |
+| -------- | -------------------------- | -------------------------------------------------------------- |
+| `POST`   | `/api/v1/devices/register` | Registrar/actualizar token FCM (usuario autenticado)           |
+| `DELETE` | `/api/v1/devices/{token}`  | Eliminar token                                                 |
+| `POST`   | `/api/v1/notify/test`      | Encolar notificación de prueba (requiere `notifications:send`) |
 
 Swagger disponible en `/docs`.
 
@@ -61,7 +95,8 @@ pnpm --filter @apipedidos/notify-svc test
 
 Incluyen:
 
-1. Registro y eliminación de dispositivos.
-2. Consumo de evento `orders.order.assigned` con deduplicación y encolado de push.
+1. Registro, eliminación y aislamiento de dispositivos por usuario.
+2. Clasificación de errores FCM y envíos multicast en lotes.
+3. Consumo de evento `orders.order.assigned` con deduplicación y encolado de push.
 
 > Requieren PostgreSQL y Redis (mock) según `tests/setup-env.ts`.

@@ -3,7 +3,7 @@ import { z } from 'zod';
 
 config({
   allowEmptyValues: false,
-  example: '.env.example'
+  example: '.env.example',
 });
 
 const envSchema = z
@@ -20,8 +20,8 @@ const envSchema = z
           value.startsWith('postgresql://') ||
           value.startsWith('file:'),
         {
-          message: 'DATABASE_URL must be a postgres connection string or file path'
-        }
+          message: 'DATABASE_URL must be a postgres connection string or file path',
+        },
       ),
     REDIS_URL: z.string().min(1),
     AUTH_SVC_INTROSPECT_URL: z.string().url(),
@@ -36,7 +36,7 @@ const envSchema = z
     AUTH_STREAM: z.string().min(1).default('auth.events'),
     PUSH_QUEUE_NAME: z.string().min(1).default('push-send'),
     SOCKET_PATH: z.string().min(1).default('/ws'),
-    SOCKET_CORS_ORIGIN: z.string().optional()
+    SOCKET_CORS_ORIGIN: z.string().optional(),
   })
   .superRefine((value, ctx) => {
     if (value.PUSH_PROVIDER !== 'firebase') {
@@ -47,7 +47,7 @@ const envSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['FCM_PROJECT_ID'],
-        message: 'FCM_PROJECT_ID is required when PUSH_PROVIDER=firebase'
+        message: 'FCM_PROJECT_ID is required when PUSH_PROVIDER=firebase',
       });
     }
 
@@ -55,15 +55,20 @@ const envSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['FCM_CLIENT_EMAIL'],
-        message: 'FCM_CLIENT_EMAIL must be a valid email when PUSH_PROVIDER=firebase'
+        message: 'FCM_CLIENT_EMAIL must be a valid email when PUSH_PROVIDER=firebase',
       });
     }
 
-    if (!value.FCM_PRIVATE_KEY) {
+    const privateKey = value.FCM_PRIVATE_KEY?.replace(/\\n/g, '\n');
+    if (
+      !privateKey ||
+      !privateKey.includes('-----BEGIN PRIVATE KEY-----') ||
+      !privateKey.includes('-----END PRIVATE KEY-----')
+    ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['FCM_PRIVATE_KEY'],
-        message: 'FCM_PRIVATE_KEY is required when PUSH_PROVIDER=firebase'
+        message: 'FCM_PRIVATE_KEY must be a valid PEM private key when PUSH_PROVIDER=firebase',
       });
     }
   });

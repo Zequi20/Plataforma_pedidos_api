@@ -153,7 +153,7 @@ services:
       AUTH_SVC_TIMEOUT_MS: "${AUTH_SVC_TIMEOUT_MS:-2000}"
       AUTH_SVC_API_KEY: "${AUTH_SVC_API_KEY:-dev-key}"
       PUSH_PROVIDER: "${PUSH_PROVIDER:-noop}"
-      FCM_PROJECT_ID: "${FCM_PROJECT_ID:-your-firebase-project}"
+      FCM_PROJECT_ID: "${FCM_PROJECT_ID:-app-pedidos-16d48}"
       FCM_CLIENT_EMAIL: "${FCM_CLIENT_EMAIL:-firebase-adminsdk@example.iam.gserviceaccount.com}"
       FCM_PRIVATE_KEY: "${FCM_PRIVATE_KEY:-dev-private-key}"
       OUTBOX_DISPATCH_INTERVAL_MS: "${OUTBOX_DISPATCH_INTERVAL_MS:-5000}"

@@ -275,13 +275,13 @@ services:
           type: web
           envVarKey: AUTH_SVC_API_KEY
       - key: PUSH_PROVIDER
-        value: noop
+        value: firebase
       - key: FCM_PROJECT_ID
-        value: dummy-project
+        value: app-pedidos-16d48
       - key: FCM_CLIENT_EMAIL
-        value: dummy@example.com
+        sync: false
       - key: FCM_PRIVATE_KEY
-        value: dummy-private-key
+        sync: false
       - key: OUTBOX_DISPATCH_INTERVAL_MS
         value: '5000'
       - key: ORDERS_STREAM

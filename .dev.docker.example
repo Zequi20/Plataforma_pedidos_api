@@ -36,7 +36,7 @@ REFRESH_TOKEN_TTL_DAYS=7
 # Notify push provider
 # Use `noop` for local/Codespaces without Firebase credentials.
 PUSH_PROVIDER=noop
-FCM_PROJECT_ID=your-firebase-project
+FCM_PROJECT_ID=app-pedidos-16d48
 FCM_CLIENT_EMAIL=firebase-adminsdk@example.iam.gserviceaccount.com
 FCM_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
 

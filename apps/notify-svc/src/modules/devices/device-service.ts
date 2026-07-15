@@ -3,7 +3,7 @@ import type { PrismaClient } from '#prisma/client';
 export const DEVICE_PLATFORM = {
   android: 'android',
   ios: 'ios',
-  web: 'web'
+  web: 'web',
 } as const;
 
 export type DevicePlatform = (typeof DEVICE_PLATFORM)[keyof typeof DEVICE_PLATFORM];
@@ -24,9 +24,13 @@ interface DeviceTokenDelegate {
     update: { userId: number; platform: DevicePlatform; lastSeenAt: Date };
     create: { userId: number; platform: DevicePlatform; fcmToken: string };
   }): Promise<DeviceToken>;
-  delete(args: { where: { fcmToken: string } }): Promise<DeviceToken>;
   findMany(args: { where: { userId: number } }): Promise<DeviceToken[]>;
-  deleteMany(args: { where: { fcmToken: { in: string[] } } }): Promise<{ count: number }>;
+  deleteMany(args: {
+    where: {
+      userId?: number;
+      fcmToken: string | { in: string[] };
+    };
+  }): Promise<{ count: number }>;
 }
 
 interface DeviceTokenClient {
@@ -46,43 +50,36 @@ export class DeviceService {
     this.deviceToken = (prisma as unknown as DeviceTokenClient).deviceToken;
   }
 
-  async registerDevice({
-    userId,
-    fcmToken,
-    platform
-  }: RegisterDeviceInput): Promise<DeviceToken> {
+  async registerDevice({ userId, fcmToken, platform }: RegisterDeviceInput): Promise<DeviceToken> {
     const device = await this.deviceToken.upsert({
       where: { fcmToken },
       update: {
         userId,
         platform,
-        lastSeenAt: new Date()
+        lastSeenAt: new Date(),
       },
       create: {
         userId,
         platform,
-        fcmToken
-      }
+        fcmToken,
+      },
     });
 
     return device;
   }
 
-  async unregisterDevice(fcmToken: string): Promise<void> {
-    try {
-      await this.deviceToken.delete({
-        where: { fcmToken }
-      });
-    } catch (error) {
-      if ((error as { code?: string }).code !== 'P2025') {
-        throw error;
-      }
-    }
+  async unregisterDevice(userId: number, fcmToken: string): Promise<void> {
+    await this.deviceToken.deleteMany({
+      where: {
+        userId,
+        fcmToken,
+      },
+    });
   }
 
   findTokensByUser(userId: number): Promise<DeviceToken[]> {
     return this.deviceToken.findMany({
-      where: { userId }
+      where: { userId },
     });
   }
 
@@ -94,9 +91,9 @@ export class DeviceService {
     await this.deviceToken.deleteMany({
       where: {
         fcmToken: {
-          in: tokens
-        }
-      }
+          in: tokens,
+        },
+      },
     });
   }
 }

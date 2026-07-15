@@ -1,10 +1,4 @@
-import type {
-  Express,
-  NextFunction,
-  Request,
-  RequestHandler,
-  Response
-} from 'express';
+import type { Express, NextFunction, Request, RequestHandler, Response } from 'express';
 import { Router } from 'express';
 import type { PrismaClient } from '#prisma/client';
 import type { Logger } from 'pino';
@@ -23,20 +17,18 @@ interface DeviceRoutesDependencies {
 
 const registerSchema = z.object({
   fcmToken: z.string().min(10),
-  platform: z.nativeEnum(DEVICE_PLATFORM)
+  platform: z.nativeEnum(DEVICE_PLATFORM),
 });
 
 type RequestWithUser = Request & { user?: AuthenticatedUser };
 
 type AsyncRouteHandler = (req: RequestWithUser, res: Response) => Promise<void>;
 
-const asyncHandler = (handler: AsyncRouteHandler): RequestHandler => (
-  req: Request,
-  res: Response,
-  next: NextFunction
-) => {
-  void handler(req, res).catch(next);
-};
+const asyncHandler =
+  (handler: AsyncRouteHandler): RequestHandler =>
+  (req: Request, res: Response, next: NextFunction) => {
+    void handler(req, res).catch(next);
+  };
 
 export const registerDeviceRoutes = (app: Express, deps: DeviceRoutesDependencies): void => {
   const router = Router();
@@ -47,7 +39,7 @@ export const registerDeviceRoutes = (app: Express, deps: DeviceRoutesDependencie
     if (!actor) {
       throw new HttpError(401, {
         title: 'Unauthorized',
-        detail: 'User session missing'
+        detail: 'User session missing',
       });
     }
 
@@ -55,26 +47,34 @@ export const registerDeviceRoutes = (app: Express, deps: DeviceRoutesDependencie
     const device = await deviceService.registerDevice({
       userId: actor.id,
       fcmToken: body.fcmToken,
-      platform: body.platform
+      platform: body.platform,
     });
 
     res.status(201).json({
       id: device.id,
       platform: device.platform,
-      lastSeenAt: device.lastSeenAt
+      lastSeenAt: device.lastSeenAt,
     });
   };
 
   const handleUnregister: AsyncRouteHandler = async (req, res) => {
+    const actor = req.user;
+    if (!actor) {
+      throw new HttpError(401, {
+        title: 'Unauthorized',
+        detail: 'User session missing',
+      });
+    }
+
     const { token } = req.params;
     if (!token) {
       throw new HttpError(400, {
         title: 'Invalid token',
-        detail: 'FCM token is required'
+        detail: 'FCM token is required',
       });
     }
 
-    await deviceService.unregisterDevice(token);
+    await deviceService.unregisterDevice(actor.id, token);
     res.status(204).send();
   };
 
