@@ -7,6 +7,7 @@ import type { Redis } from 'ioredis';
 import {
   makeCourierToken,
   makeCustomerToken,
+  makeOtherCustomerToken,
   makeAdminToken,
   makeIdempotencyKey,
   makeMerchantToken,
@@ -57,6 +58,11 @@ const createPickupOrderPayload = () => ({
 
 const customerHeaders = () => ({
   authorization: `Bearer ${makeCustomerToken()}`,
+  'content-type': 'application/json',
+});
+
+const otherCustomerHeaders = () => ({
+  authorization: `Bearer ${makeOtherCustomerToken()}`,
   'content-type': 'application/json',
 });
 
@@ -123,6 +129,40 @@ const createAssignedOrder = async (): Promise<{ id: number; version: number }> =
 };
 
 describe('Orders API', () => {
+  it('lists only orders associated with the authenticated customer', async () => {
+    const ownOrder = await request()
+      .post('/api/v1/orders')
+      .set(customerHeaders())
+      .set('idempotency-key', makeIdempotencyKey())
+      .send(createOrderPayload())
+      .expect(201);
+
+    const otherCustomerOrder = await request()
+      .post('/api/v1/orders')
+      .set(otherCustomerHeaders())
+      .set('idempotency-key', makeIdempotencyKey())
+      .send(createOrderPayload())
+      .expect(201);
+
+    const response = await request()
+      .get('/api/v1/orders?roleScope=customer')
+      .set(customerHeaders())
+      .expect(200);
+
+    const orderIds = (response.body.data as Array<{ id: number }>).map(order => order.id);
+    expect(orderIds).toContain(ownOrder.body.id);
+    expect(orderIds).not.toContain(otherCustomerOrder.body.id);
+  });
+
+  it('rejects a global orders query from a customer', async () => {
+    const response = await request()
+      .get('/api/v1/orders?roleScope=admin')
+      .set(customerHeaders())
+      .expect(403);
+
+    expect(response.body.detail).toBe('Only admins can query all orders');
+  });
+
   it('creates a custom delivery without catalog or merchant data', async () => {
     const created = await request()
       .post('/api/v1/orders/custom')

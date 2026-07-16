@@ -48,6 +48,15 @@ const defaultResponses = new Map<string, unknown>([
     },
   ],
   [
+    'other-customer-token',
+    {
+      active: true,
+      sub: 202,
+      roles: ['CUSTOMER'],
+      perms: ['orders:create', 'orders:read', 'orders:update-items', 'products:read'],
+    },
+  ],
+  [
     'courier-token',
     {
       active: true,
@@ -173,6 +182,7 @@ vi.stubGlobal('fetch', async (input: FetchInput, init?: RequestInit) => {
 });
 
 export const makeCustomerToken = () => 'customer-token';
+export const makeOtherCustomerToken = () => 'other-customer-token';
 export const makeMerchantToken = () => 'merchant-token';
 export const makeCourierToken = () => 'courier-token';
 export const makeOtherCourierToken = () => 'other-courier-token';
