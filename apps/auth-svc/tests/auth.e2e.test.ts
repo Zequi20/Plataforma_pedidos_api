@@ -66,8 +66,17 @@ describe('Auth service flows', () => {
     const registerBody = registerRes.body as RegisterResponse;
     expect(registerBody.user.email).toBe(credentials.email.toLowerCase());
     expect(registerBody.user.roles).toContain('CUSTOMER');
+    expect(registerBody.user.permissions).toContain('auth.users:read');
     expect(registerBody.tokens.accessToken).toBeTypeOf('string');
     expect(registerBody.tokens.refreshToken).toBeTypeOf('string');
+
+    const usersRes = await requestFn()
+      .get(`/api/v1/users?userId=${registerBody.user.id}`)
+      .set('authorization', `Bearer ${registerBody.tokens.accessToken}`)
+      .expect(200);
+
+    expect(usersRes.body.data).toHaveLength(1);
+    expect(usersRes.body.data[0]?.id).toBe(registerBody.user.id);
 
     const loginRes = await requestFn()
       .post('/api/v1/auth/login')

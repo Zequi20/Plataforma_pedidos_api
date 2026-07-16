@@ -64,7 +64,14 @@ const ROLE_PERMISSIONS: Record<RoleName, Permission[]> = {
     'products:read',
     'notifications:read'
   ],
-  CUSTOMER: ['orders:create', 'orders:read', 'orders:update-items', 'products:read', 'notifications:read']
+  CUSTOMER: [
+    'auth.users:read',
+    'orders:create',
+    'orders:read',
+    'orders:update-items',
+    'products:read',
+    'notifications:read'
+  ]
 };
 
 export const listPermissionsForRole = (role: RoleName): Permission[] => {
