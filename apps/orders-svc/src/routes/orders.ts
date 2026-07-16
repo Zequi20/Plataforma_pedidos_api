@@ -583,9 +583,11 @@ const toAssignCourierInput = (
   orderId: number,
   body: z.infer<typeof assignCourierSchema>,
   actor: AuthenticatedUser,
+  courierUserId: number,
 ): AssignCourierInput => ({
   orderId,
   courierId: body.courierId,
+  courierUserId,
   assignedBy: actor.id,
   expectedVersion: body.expectedVersion,
   actorRoles: actor.roles,
@@ -812,7 +814,22 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
       const actor = requireActor(req);
       const orderId = requireOrderId(req.params);
       const body = assignCourierSchema.parse(req.body);
-      const order = await orderService.assignCourier(toAssignCourierInput(orderId, body, actor));
+      const references = await deps.authClient.lookupReferences({
+        courierIds: [body.courierId],
+      });
+      const courier = references.couriers.find(
+        candidate => candidate.id === body.courierId,
+      );
+      const courierUserId = courier?.user?.id;
+      if (!courierUserId) {
+        throw new HttpError(404, {
+          title: 'Courier not found',
+          detail: 'Courier does not exist or has no associated user',
+        });
+      }
+      const order = await orderService.assignCourier(
+        toAssignCourierInput(orderId, body, actor, courierUserId),
+      );
       res.status(200).json(presentOrder(order));
     }),
   );

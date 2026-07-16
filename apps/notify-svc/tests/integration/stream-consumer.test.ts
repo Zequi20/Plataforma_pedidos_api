@@ -33,6 +33,7 @@ describe('StreamConsumer', () => {
     const payload = {
       orderId: 'order-1',
       courierId: 501,
+      courierUserId: 401,
       customerId: 201,
       merchantId: 101,
       assignedBy: 101,
@@ -63,6 +64,18 @@ describe('StreamConsumer', () => {
       }
     );
 
-    expect(enqueue).toHaveBeenCalledTimes(1);
+    expect(enqueue).toHaveBeenCalledTimes(3);
+    expect(enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 401,
+        template: 'order.assigned.courier',
+        payload: expect.objectContaining({
+          data: expect.objectContaining({
+            template: 'order.assigned.courier',
+            source: 'orders.order.assigned',
+          }),
+        }),
+      }),
+    );
   });
 });

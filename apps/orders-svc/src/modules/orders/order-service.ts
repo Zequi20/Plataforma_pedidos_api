@@ -214,6 +214,7 @@ export interface ConfirmCustomPriceInput {
 export interface AssignCourierInput {
   orderId: number;
   courierId: number;
+  courierUserId: number;
   assignedBy: number;
   expectedVersion: number;
   actorRoles: RoleName[];
@@ -470,6 +471,7 @@ export class OrderService {
       const outbox = createOutboxEvent<Prisma.InputJsonValue>(ORDER_EVENT_TYPES.ORDER_ASSIGNED, formatOrderId(orderId), {
         orderId: formatOrderId(orderId),
         courierId: input.courierId,
+        courierUserId: input.courierUserId,
         customerId: order.customerId,
         merchantId: order.merchantId,
         items: order.items as Prisma.InputJsonValue,

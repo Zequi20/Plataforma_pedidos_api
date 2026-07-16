@@ -158,6 +158,40 @@ vi.stubGlobal('fetch', async (input: FetchInput, init?: RequestInit) => {
     });
   }
 
+  if (method === 'POST' && url.includes('/internal/lookup')) {
+    const body = (() => {
+      if (!init?.body) return {};
+      try {
+        return JSON.parse(init.body.toString()) as {
+          userIds?: number[];
+          merchantIds?: number[];
+          courierIds?: number[];
+        };
+      } catch (error) {
+        return {};
+      }
+    })();
+    const courierUserIds = new Map<number, number>([
+      [501, 401],
+      [502, 402],
+    ]);
+
+    return new Response(
+      JSON.stringify({
+        users: (body.userIds ?? []).map(id => ({ id })),
+        merchants: (body.merchantIds ?? []).map(id => ({ id })),
+        couriers: (body.courierIds ?? []).flatMap(id => {
+          const userId = courierUserIds.get(id);
+          return userId ? [{ id, user: { id: userId } }] : [];
+        }),
+      }),
+      {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      },
+    );
+  }
+
   if (method === 'GET' && url.includes('/products/')) {
     const id = Number(url.split('/products/')[1]?.split('?')[0]);
     const product = Number.isFinite(id) ? catalogProducts.get(id) : undefined;

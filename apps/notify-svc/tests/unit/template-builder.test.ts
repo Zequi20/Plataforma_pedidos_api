@@ -39,4 +39,32 @@ describe('order notification templates', () => {
     expect(jobs[0]?.template).toBe('order.price_confirmed.customer');
     expect(jobs[0]?.body).toContain('350000 PYG');
   });
+
+  it('targets the courier user instead of the courier profile', () => {
+    const jobs = buildNotificationsForEvent({
+      id: 'event-3',
+      type: 'orders.order.assigned',
+      payload: {
+        orderId: '101',
+        courierId: 501,
+        courierUserId: 401,
+        customerId: 201,
+        merchantId: 101,
+        assignedBy: 301,
+        assignedAt: new Date().toISOString(),
+      },
+    });
+
+    expect(jobs).toContainEqual(
+      expect.objectContaining({
+        userId: 401,
+        template: 'order.assigned.courier',
+      }),
+    );
+    expect(
+      jobs.some(
+        job => job.userId === 501 && job.template === 'order.assigned.courier',
+      ),
+    ).toBe(false);
+  });
 });

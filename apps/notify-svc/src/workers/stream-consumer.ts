@@ -148,7 +148,11 @@ export class StreamConsumer {
         payload: {
           title: job.title,
           body: job.body,
-          data: job.data
+          data: {
+            ...job.data,
+            template: job.template,
+            source: event.type
+          }
         }
       });
 

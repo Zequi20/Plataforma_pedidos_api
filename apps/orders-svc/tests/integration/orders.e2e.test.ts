@@ -13,7 +13,7 @@ import {
   makeMerchantToken,
   makeOtherCourierToken,
 } from '../setup-env';
-import { createTestApp, resetState, shutdown } from '../helpers/test-context';
+import { createTestApp, getPrisma, resetState, shutdown } from '../helpers/test-context';
 
 let request: Awaited<ReturnType<typeof createTestApp>>['request'];
 let redis: Redis;
@@ -204,6 +204,13 @@ describe('Orders API', () => {
       .expect(200);
 
     expect(assigned.body.status).toBe(OrderStatus.ASSIGNED);
+    const assignmentEvent = await (await getPrisma()).outboxEvent.findFirst({
+      where: { type: 'orders.order.assigned' },
+    });
+    expect(assignmentEvent?.payload).toMatchObject({
+      courierId: 501,
+      courierUserId: 401,
+    });
 
     await request()
       .patch(`/api/v1/orders/${String(created.body.id)}/status`)

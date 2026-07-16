@@ -30,6 +30,7 @@ interface OrderCreatedPayload {
 interface OrderAssignedPayload {
   orderId: string;
   courierId: number | string;
+  courierUserId?: number | string;
   customerId?: number | string;
   merchantId?: number | string | null;
   assignedBy: number | string;
@@ -182,11 +183,11 @@ const buildOrderPriceConfirmed = ({
 
 const buildOrderAssigned = ({ payload }: StreamEvent<OrderAssignedPayload>): NotificationJob[] => {
   const jobs: NotificationJob[] = [];
-  const courierId = Number(payload.courierId);
+  const courierUserId = Number(payload.courierUserId);
 
-  if (Number.isFinite(courierId)) {
+  if (Number.isFinite(courierUserId)) {
     jobs.push({
-      userId: courierId,
+      userId: courierUserId,
       template: 'order.assigned.courier',
       channel: NOTIFICATION_CHANNEL.push,
       title: 'Nuevo pedido asignado',
@@ -200,34 +201,34 @@ const buildOrderAssigned = ({ payload }: StreamEvent<OrderAssignedPayload>): Not
   if (payload.customerId) {
     const customerId = Number(payload.customerId);
     if (Number.isFinite(customerId)) {
-    jobs.push({
-      userId: customerId,
-      template: 'order.assigned.customer',
-      channel: NOTIFICATION_CHANNEL.push,
-      title: 'Pedido en camino',
-      body: 'Tu pedido fue asignado a un repartidor. Te avisaremos cuando se recoja.',
-      data: {
-        orderId: payload.orderId,
-        courierId: String(payload.courierId)
-      }
-    });
+      jobs.push({
+        userId: customerId,
+        template: 'order.assigned.customer',
+        channel: NOTIFICATION_CHANNEL.push,
+        title: 'Pedido en camino',
+        body: 'Tu pedido fue asignado a un repartidor. Te avisaremos cuando se recoja.',
+        data: {
+          orderId: payload.orderId,
+          courierId: String(payload.courierId)
+        }
+      });
     }
   }
 
   if (payload.merchantId) {
     const merchantId = Number(payload.merchantId);
     if (Number.isFinite(merchantId)) {
-    jobs.push({
-      userId: merchantId,
-      template: 'order.assigned.merchant',
-      channel: NOTIFICATION_CHANNEL.push,
-      title: 'Pedido asignado',
-      body: 'El pedido fue asignado a un repartidor.',
-      data: {
-        orderId: payload.orderId,
-        courierId: String(payload.courierId)
-      }
-    });
+      jobs.push({
+        userId: merchantId,
+        template: 'order.assigned.merchant',
+        channel: NOTIFICATION_CHANNEL.push,
+        title: 'Pedido asignado',
+        body: 'El pedido fue asignado a un repartidor.',
+        data: {
+          orderId: payload.orderId,
+          courierId: String(payload.courierId)
+        }
+      });
     }
   }
 
