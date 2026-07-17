@@ -1,0 +1,103 @@
+import { createServer, type Server as HttpServer } from 'node:http';
+
+import type { PrismaClient } from '#prisma/client';
+import type { Logger } from '@apipedidos/shared';
+import { io, type Socket } from 'socket.io-client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { AuthClient } from '../../src/modules/auth/auth-client';
+import { type OrderRealtimePayload, OrdersGateway } from '../../src/ws/orders-gateway';
+
+const connectedSockets: Socket[] = [];
+const httpServers: HttpServer[] = [];
+
+const listen = async (server: HttpServer): Promise<number> =>
+  new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      server.removeListener('error', reject);
+      const address = server.address();
+      if (!address || typeof address === 'string') {
+        reject(new Error('Test server did not expose a TCP port'));
+        return;
+      }
+      resolve(address.port);
+    });
+  });
+
+const waitForConnection = (socket: Socket): Promise<void> =>
+  new Promise((resolve, reject) => {
+    socket.once('connect', () => resolve());
+    socket.once('connect_error', reject);
+  });
+
+const waitForEvent = <T>(socket: Socket, event: string): Promise<T> =>
+  new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error(`Timed out waiting for ${event}`)), 2_000);
+
+    socket.once(event, (payload: T) => {
+      clearTimeout(timeout);
+      resolve(payload);
+    });
+  });
+
+afterEach(async () => {
+  connectedSockets.splice(0).forEach(socket => socket.disconnect());
+
+  await Promise.all(
+    httpServers.splice(0).map(
+      server =>
+        new Promise<void>((resolve, reject) => {
+          server.close(error => {
+            if (error) reject(error);
+            else resolve();
+          });
+        }),
+    ),
+  );
+});
+
+describe('OrdersGateway', () => {
+  it('delivers new order events to sockets associated with the merchant', async () => {
+    const logger = {
+      debug: vi.fn(),
+      warn: vi.fn(),
+    } as unknown as Logger;
+    const authClient = {
+      introspect: vi.fn().mockResolvedValue({
+        active: true,
+        sub: 301,
+        roles: ['MERCHANT'],
+        perms: ['orders:read'],
+        merchantId: 101,
+      }),
+    } as unknown as AuthClient;
+    const gateway = new OrdersGateway(logger, {} as PrismaClient, authClient);
+    const server = createServer();
+    httpServers.push(server);
+    gateway.initialize(server);
+    const port = await listen(server);
+    const socket = io(`http://127.0.0.1:${String(port)}`, {
+      path: process.env.SOCKET_PATH,
+      transports: ['websocket'],
+      auth: { token: 'Bearer merchant-token' },
+    });
+    connectedSockets.push(socket);
+    await waitForConnection(socket);
+
+    const payload: OrderRealtimePayload = {
+      id: '9001',
+      status: 'PLACED',
+      customerId: 201,
+      merchantId: 101,
+      version: 1,
+      updatedAt: new Date().toISOString(),
+      snapshot: {},
+    };
+    const createdEvent = waitForEvent<OrderRealtimePayload>(socket, 'order.created');
+
+    gateway.emitToMerchant(101, 'order.created', payload);
+
+    await expect(createdEvent).resolves.toEqual(payload);
+  });
+});

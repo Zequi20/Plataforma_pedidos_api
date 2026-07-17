@@ -896,7 +896,7 @@ export class OrderService {
     this.gateway.emitToOrder(orderId, 'orders.updated', payload);
     this.gateway.emitToUser(order.customerId, event, payload);
     if (merchantId) {
-      this.gateway.emitToUser(merchantId, event, payload);
+      this.gateway.emitToMerchant(merchantId, event, payload);
     }
     if (order.courierId) {
       this.gateway.emitToCourier(order.courierId, event, payload);

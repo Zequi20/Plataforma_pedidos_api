@@ -183,6 +183,9 @@ export class OrdersGateway {
     this.io.on('connection', socket => {
       const user = this.requireSocketUser(socket);
       void socket.join(this.userRoom(user.id));
+      if (user.merchantId) {
+        void socket.join(this.merchantRoom(user.merchantId));
+      }
       if (user.courierId) {
         void socket.join(this.courierRoom(user.courierId));
       }
@@ -222,6 +225,13 @@ export class OrdersGateway {
       return;
     }
     this.io.to(this.userRoom(userId)).emit(event, payload);
+  }
+
+  emitToMerchant(merchantId: number, event: string, payload: OrderRealtimePayload): void {
+    if (!this.io) {
+      return;
+    }
+    this.io.to(this.merchantRoom(merchantId)).emit(event, payload);
   }
 
   emitToCourier(courierId: number, event: string, payload: OrderRealtimePayload): void {
@@ -420,6 +430,10 @@ export class OrdersGateway {
 
   private userRoom(userId: number): string {
     return `room:user:${String(userId)}`;
+  }
+
+  private merchantRoom(merchantId: number): string {
+    return `room:merchant:${String(merchantId)}`;
   }
 
   private courierRoom(courierId: number): string {
