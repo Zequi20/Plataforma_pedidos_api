@@ -50,6 +50,7 @@ const ROLE_PERMISSIONS: Record<RoleName, Permission[]> = {
     'orders:create',
     'orders:read',
     'orders:manage',
+    'orders:assign',
     'orders:update-items',
     'orders:update-status',
     'products:create',
