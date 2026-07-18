@@ -6,7 +6,8 @@ import type { LookupService } from './lookup-service';
 const lookupSchema = z.object({
   userIds: z.array(z.coerce.number().int().positive()).optional(),
   merchantIds: z.array(z.coerce.number().int().positive()).optional(),
-  courierIds: z.array(z.coerce.number().int().positive()).optional()
+  courierIds: z.array(z.coerce.number().int().positive()).optional(),
+  allCouriers: z.boolean().optional(),
 });
 
 export class LookupController {

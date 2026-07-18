@@ -101,6 +101,7 @@ export class AuthClient {
     userIds?: number[];
     merchantIds?: number[];
     courierIds?: number[];
+    allCouriers?: boolean;
   }): Promise<LookupResponse> {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), env.AUTH_SVC_TIMEOUT_MS);

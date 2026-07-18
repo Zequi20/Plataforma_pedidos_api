@@ -126,8 +126,10 @@ curl -X POST http://localhost:3002/api/v1/orders/custom \
   }'
 ```
 
-Un administrador asigna estos pedidos directamente desde `PLACED`. Luego, el repartidor asignado o
-un administrador confirma el precio final antes de retirar el producto:
+Al crear el pedido, el backend lo asigna automáticamente al repartidor activo con menos pedidos en
+curso (`ASSIGNED` o `PICKED_UP`). Si hay empate entre los repartidores con menor carga, elige uno
+aleatoriamente. Luego, el repartidor asignado o un administrador confirma el precio final antes de
+retirar el producto:
 
 ```
 curl -X PATCH http://localhost:3002/api/v1/orders/<orderId>/price \

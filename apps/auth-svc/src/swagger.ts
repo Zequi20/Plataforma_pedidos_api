@@ -296,6 +296,10 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
               type: 'array',
               items: { type: 'integer', format: 'int32' },
             },
+            allCouriers: {
+              type: 'boolean',
+              description: 'Return all courier profiles associated with active users',
+            },
           },
         },
         InternalLookupResponse: {

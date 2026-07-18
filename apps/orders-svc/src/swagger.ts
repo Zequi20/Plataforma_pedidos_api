@@ -446,12 +446,16 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
             },
             responses: {
               '201': {
-                description: 'Custom delivery order created with an estimated delivery cost',
+                description:
+                  'Custom delivery order created and assigned to an active courier with the lowest workload',
                 content: {
                   'application/json': {
                     schema: { $ref: '#/components/schemas/Order' },
                   },
                 },
+              },
+              '409': {
+                description: 'No active couriers are available for automatic assignment',
               },
             },
           },

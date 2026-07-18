@@ -166,6 +166,7 @@ vi.stubGlobal('fetch', async (input: FetchInput, init?: RequestInit) => {
           userIds?: number[];
           merchantIds?: number[];
           courierIds?: number[];
+          allCouriers?: boolean;
         };
       } catch (error) {
         return {};
@@ -180,7 +181,10 @@ vi.stubGlobal('fetch', async (input: FetchInput, init?: RequestInit) => {
       JSON.stringify({
         users: (body.userIds ?? []).map(id => ({ id })),
         merchants: (body.merchantIds ?? []).map(id => ({ id })),
-        couriers: (body.courierIds ?? []).flatMap(id => {
+        couriers: (body.allCouriers
+          ? Array.from(courierUserIds.keys())
+          : (body.courierIds ?? [])
+        ).flatMap(id => {
           const userId = courierUserIds.get(id);
           return userId ? [{ id, user: { id: userId } }] : [];
         }),

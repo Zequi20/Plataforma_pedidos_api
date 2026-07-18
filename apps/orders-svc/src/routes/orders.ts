@@ -565,8 +565,10 @@ const toCreateOrderInput = (
 const toCreateCustomOrderInput = (
   body: CreateCustomOrderBody,
   actor: AuthenticatedUser,
+  courierCandidates: CreateCustomOrderInput['courierCandidates'],
 ): CreateCustomOrderInput => ({
   customerId: actor.id,
+  courierCandidates,
   customRequest: {
     origin: body.origin,
     productDescription: body.productDescription,
@@ -790,7 +792,13 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
     wrapAsync(async (req, res) => {
       const actor = requireActor(req);
       const body = createCustomOrderSchema.parse(req.body);
-      const order = await orderService.createCustomOrder(toCreateCustomOrderInput(body, actor));
+      const references = await deps.authClient.lookupReferences({ allCouriers: true });
+      const courierCandidates = references.couriers.flatMap(courier =>
+        courier.user?.id ? [{ id: courier.id, userId: courier.user.id }] : [],
+      );
+      const order = await orderService.createCustomOrder(
+        toCreateCustomOrderInput(body, actor, courierCandidates),
+      );
       const response = presentOrder(order);
 
       await persistIdempotencyRecord(

@@ -1,13 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import {
-  OrderFulfillmentType,
-  OrderStatus,
-  OrderType,
-  PriceStatus,
-  Prisma,
-  type PrismaClient
-} from '#prisma/client';
+import { OrderFulfillmentType, OrderStatus, OrderType, PriceStatus, Prisma, type PrismaClient } from '#prisma/client';
 import type { Logger } from '@apipedidos/shared';
 
 import {
@@ -19,6 +12,7 @@ import {
 } from '@apipedidos/shared';
 
 import type { OrdersGateway, OrderRealtimePayload } from '../../ws/orders-gateway';
+import { selectLeastLoadedCourier, type CourierAssignmentCandidate } from './courier-assignment';
 import { OrderRepository } from './order-repository';
 
 const DELIVERY_ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
@@ -195,6 +189,7 @@ export interface CustomOrderRequestInput {
 
 export interface CreateCustomOrderInput {
   customerId: number;
+  courierCandidates: CourierAssignmentCandidate[];
   customRequest: CustomOrderRequestInput;
   estimatedDeliveryCost: number;
   currency?: string;
@@ -280,54 +275,57 @@ export class OrderService {
     const total = calculateOrderTotal(input.items);
     const serializedItems = serializeOrderItems(input.items);
 
-    const orderId = await this.prisma.$transaction(async tx => {
-      const order = await this.repository.create(
-        {
-          customerId: input.customerId,
-          merchantId: input.merchantId,
-          courierId: null,
-          fulfillmentType: input.fulfillmentType,
-          status: OrderStatus.PLACED,
-          items: serializedItems,
-          total,
-          currency: input.currency ?? 'PYG',
-          address: input.address ?? null,
-          notes: input.notes ?? null,
-          statusHistory: {
-            create: {
-              fromStatus: null,
-              toStatus: OrderStatus.PLACED,
-              changedBy: input.createdBy
+    const orderId = await this.prisma.$transaction(
+      async tx => {
+        const order = await this.repository.create(
+          {
+            customerId: input.customerId,
+            merchantId: input.merchantId,
+            courierId: null,
+            fulfillmentType: input.fulfillmentType,
+            status: OrderStatus.PLACED,
+            items: serializedItems,
+            total,
+            currency: input.currency ?? 'PYG',
+            address: input.address ?? null,
+            notes: input.notes ?? null,
+            statusHistory: {
+              create: {
+                fromStatus: null,
+                toStatus: OrderStatus.PLACED,
+                changedBy: input.createdBy
+              }
             }
+          },
+          tx
+        );
+
+        const outbox = createOutboxEvent<Prisma.InputJsonValue>(
+          ORDER_EVENT_TYPES.ORDER_CREATED,
+          formatOrderId(order.id),
+          {
+            orderId: formatOrderId(order.id),
+            customerId: order.customerId,
+            merchantId: order.merchantId,
+            status: order.status,
+            fulfillmentType: order.fulfillmentType,
+            items: serializedItems,
+            total: total.toString(),
+            currency: order.currency,
+            address: order.address,
+            createdAt: order.createdAt.toISOString()
           }
-        },
-        tx
-      );
+        );
 
-      const outbox = createOutboxEvent<Prisma.InputJsonValue>(
-        ORDER_EVENT_TYPES.ORDER_CREATED,
-        formatOrderId(order.id),
-        {
-          orderId: formatOrderId(order.id),
-          customerId: order.customerId,
-          merchantId: order.merchantId,
-          status: order.status,
-          fulfillmentType: order.fulfillmentType,
-          items: serializedItems,
-          total: total.toString(),
-          currency: order.currency,
-          address: order.address,
-          createdAt: order.createdAt.toISOString()
-        }
-      );
+        await this.persistOutboxEvent(tx, outbox);
 
-      await this.persistOutboxEvent(tx, outbox);
-
-      this.logger.info({ orderId: order.id }, 'Order created');
-      return order.id;
-    }, {
-      isolationLevel: Prisma.TransactionIsolationLevel.Serializable
-    });
+        this.logger.info({ orderId: order.id }, 'Order created');
+        return order.id;
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable
+      }
+    );
 
     const order = await this.getOrderByIdOrThrow(orderId);
     this.publishRealtimeSnapshot(order, 'order.created');
@@ -338,61 +336,122 @@ export class OrderService {
     const customRequest = input.customRequest as unknown as Prisma.InputJsonValue;
     const estimatedDeliveryCost = new Prisma.Decimal(input.estimatedDeliveryCost);
 
-    const orderId = await this.prisma.$transaction(async tx => {
-      const order = await this.repository.create(
-        {
-          customerId: input.customerId,
-          merchantId: null,
-          courierId: null,
-          orderType: OrderType.CUSTOM,
-          fulfillmentType: OrderFulfillmentType.DELIVERY,
-          status: OrderStatus.PLACED,
-          items: [],
-          total: null,
-          currency: input.currency ?? 'PYG',
-          address: input.customRequest.destination.address ?? null,
-          notes: input.notes ?? null,
-          customRequest,
-          estimatedDeliveryCost,
-          priceStatus: PriceStatus.PENDING,
-          statusHistory: {
-            create: {
-              fromStatus: null,
-              toStatus: OrderStatus.PLACED,
-              changedBy: input.createdBy
-            }
-          }
-        },
-        tx
-      );
+    const orderId = await this.prisma.$transaction(
+      async tx => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${advisoryKey('custom-order-auto-assignment')})`;
 
-      const outbox = createOutboxEvent<Prisma.InputJsonValue>(
-        ORDER_EVENT_TYPES.ORDER_CREATED,
-        formatOrderId(order.id),
-        {
-          orderId: formatOrderId(order.id),
-          orderType: order.orderType,
-          customerId: order.customerId,
-          merchantId: null,
-          status: order.status,
-          fulfillmentType: order.fulfillmentType,
-          items: [],
-          total: null,
-          estimatedDeliveryCost: estimatedDeliveryCost.toString(),
-          priceStatus: order.priceStatus,
-          currency: order.currency,
-          address: order.address,
-          customRequest,
-          createdAt: order.createdAt.toISOString()
+        const assignmentCounts = await this.repository.countActiveAssignmentsByCourierIds(
+          input.courierCandidates.map(candidate => candidate.id),
+          tx
+        );
+        const courier = selectLeastLoadedCourier(input.courierCandidates, assignmentCounts);
+
+        if (!courier) {
+          throw new HttpError(409, {
+            title: 'No couriers available',
+            detail: 'A custom delivery order requires at least one active courier'
+          });
         }
-      );
 
-      await this.persistOutboxEvent(tx, outbox);
-      this.logger.info({ orderId: order.id }, 'Custom delivery order created');
-      return order.id;
-    }, {
-      isolationLevel: Prisma.TransactionIsolationLevel.Serializable
-    });
+        const order = await this.repository.create(
+          {
+            customerId: input.customerId,
+            merchantId: null,
+            courierId: null,
+            orderType: OrderType.CUSTOM,
+            fulfillmentType: OrderFulfillmentType.DELIVERY,
+            status: OrderStatus.PLACED,
+            items: [],
+            total: null,
+            currency: input.currency ?? 'PYG',
+            address: input.customRequest.destination.address ?? null,
+            notes: input.notes ?? null,
+            customRequest,
+            estimatedDeliveryCost,
+            priceStatus: PriceStatus.PENDING,
+            statusHistory: {
+              create: {
+                fromStatus: null,
+                toStatus: OrderStatus.PLACED,
+                changedBy: input.createdBy
+              }
+            }
+          },
+          tx
+        );
+
+        const createdOutbox = createOutboxEvent<Prisma.InputJsonValue>(
+          ORDER_EVENT_TYPES.ORDER_CREATED,
+          formatOrderId(order.id),
+          {
+            orderId: formatOrderId(order.id),
+            orderType: order.orderType,
+            customerId: order.customerId,
+            merchantId: null,
+            status: order.status,
+            fulfillmentType: order.fulfillmentType,
+            items: [],
+            total: null,
+            estimatedDeliveryCost: estimatedDeliveryCost.toString(),
+            priceStatus: order.priceStatus,
+            currency: order.currency,
+            address: order.address,
+            customRequest,
+            createdAt: order.createdAt.toISOString()
+          }
+        );
+
+        await this.persistOutboxEvent(tx, createdOutbox);
+
+        const assignedAt = new Date();
+        await this.repository.updateByIdAndVersion(
+          order.id,
+          order.version,
+          {
+            courierId: courier.id,
+            status: OrderStatus.ASSIGNED,
+            version: { increment: 1 },
+            statusHistory: {
+              create: {
+                fromStatus: OrderStatus.PLACED,
+                toStatus: OrderStatus.ASSIGNED,
+                changedBy: input.createdBy,
+                metadata: { automatic: true }
+              }
+            }
+          },
+          tx
+        );
+
+        const assignedOutbox = createOutboxEvent<Prisma.InputJsonValue>(
+          ORDER_EVENT_TYPES.ORDER_ASSIGNED,
+          formatOrderId(order.id),
+          {
+            orderId: formatOrderId(order.id),
+            courierId: courier.id,
+            courierUserId: courier.userId,
+            customerId: order.customerId,
+            merchantId: null,
+            items: [],
+            total: null,
+            currency: order.currency,
+            assignedBy: input.createdBy,
+            automatic: true,
+            assignedAt: assignedAt.toISOString()
+          }
+        );
+
+        await this.persistOutboxEvent(tx, assignedOutbox);
+        this.logger.info(
+          { orderId: order.id, courierId: courier.id },
+          'Custom delivery order created and automatically assigned'
+        );
+        return order.id;
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable
+      }
+    );
 
     const order = await this.getOrderByIdOrThrow(orderId);
     this.publishRealtimeSnapshot(order, 'order.created');
@@ -402,91 +461,98 @@ export class OrderService {
   async assignCourier(input: AssignCourierInput): Promise<OrderWithHistory> {
     const orderId = input.orderId;
 
-    await this.prisma.$transaction(async tx => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${advisoryKey(orderId)})`;
+    await this.prisma.$transaction(
+      async tx => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${advisoryKey(orderId)})`;
 
-      const order = await this.repository.findById(orderId, tx);
-      if (!order) {
-        throw new HttpError(404, {
-          title: 'Order not found',
-          detail: 'Order does not exist'
-        });
-      }
-
-      this.ensureAssignmentAllowed(order, input);
-
-      if (order.fulfillmentType === OrderFulfillmentType.PICKUP) {
-        throw new HttpError(409, {
-          title: 'Order cannot be assigned',
-          detail: 'Pickup orders do not require courier assignment'
-        });
-      }
-
-      const assignmentAllowed =
-        order.orderType === OrderType.CUSTOM
-          ? order.status === OrderStatus.PLACED
-          : ASSIGNMENT_ALLOWED_STATUSES.includes(order.status);
-      if (!assignmentAllowed) {
-        throw new HttpError(409, {
-          title: 'Order cannot be assigned',
-          detail: `Order status ${order.status} does not allow assignment`
-        });
-      }
-
-      if (order.courierId) {
-        throw new HttpError(409, {
-          title: 'Order already assigned',
-          detail: 'Courier is already assigned to this order'
-        });
-      }
-
-      try {
-        await this.repository.updateByIdAndVersion(
-          orderId,
-          input.expectedVersion,
-          {
-            courierId: input.courierId,
-            status: OrderStatus.ASSIGNED,
-            version: { increment: 1 },
-            statusHistory: {
-              create: {
-                fromStatus: order.status,
-                toStatus: OrderStatus.ASSIGNED,
-                changedBy: input.assignedBy
-              }
-            }
-          },
-          tx
-        );
-      } catch (error) {
-        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
-          throw new HttpError(409, {
-            title: 'Version conflict',
-            detail: 'Order has been modified, please reload'
+        const order = await this.repository.findById(orderId, tx);
+        if (!order) {
+          throw new HttpError(404, {
+            title: 'Order not found',
+            detail: 'Order does not exist'
           });
         }
-        throw error;
+
+        this.ensureAssignmentAllowed(order, input);
+
+        if (order.fulfillmentType === OrderFulfillmentType.PICKUP) {
+          throw new HttpError(409, {
+            title: 'Order cannot be assigned',
+            detail: 'Pickup orders do not require courier assignment'
+          });
+        }
+
+        const assignmentAllowed =
+          order.orderType === OrderType.CUSTOM
+            ? order.status === OrderStatus.PLACED
+            : ASSIGNMENT_ALLOWED_STATUSES.includes(order.status);
+        if (!assignmentAllowed) {
+          throw new HttpError(409, {
+            title: 'Order cannot be assigned',
+            detail: `Order status ${order.status} does not allow assignment`
+          });
+        }
+
+        if (order.courierId) {
+          throw new HttpError(409, {
+            title: 'Order already assigned',
+            detail: 'Courier is already assigned to this order'
+          });
+        }
+
+        try {
+          await this.repository.updateByIdAndVersion(
+            orderId,
+            input.expectedVersion,
+            {
+              courierId: input.courierId,
+              status: OrderStatus.ASSIGNED,
+              version: { increment: 1 },
+              statusHistory: {
+                create: {
+                  fromStatus: order.status,
+                  toStatus: OrderStatus.ASSIGNED,
+                  changedBy: input.assignedBy
+                }
+              }
+            },
+            tx
+          );
+        } catch (error) {
+          if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+            throw new HttpError(409, {
+              title: 'Version conflict',
+              detail: 'Order has been modified, please reload'
+            });
+          }
+          throw error;
+        }
+
+        const outbox = createOutboxEvent<Prisma.InputJsonValue>(
+          ORDER_EVENT_TYPES.ORDER_ASSIGNED,
+          formatOrderId(orderId),
+          {
+            orderId: formatOrderId(orderId),
+            courierId: input.courierId,
+            courierUserId: input.courierUserId,
+            customerId: order.customerId,
+            merchantId: order.merchantId,
+            items: order.items as Prisma.InputJsonValue,
+            total: formatOrderTotal(order.total),
+            currency: order.currency,
+            assignedBy: input.assignedBy,
+            assignedAt: new Date().toISOString()
+          }
+        );
+
+        await this.persistOutboxEvent(tx, outbox);
+
+        this.logger.info({ orderId, courierId: input.courierId }, 'Courier assigned to order');
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead
       }
-
-      const outbox = createOutboxEvent<Prisma.InputJsonValue>(ORDER_EVENT_TYPES.ORDER_ASSIGNED, formatOrderId(orderId), {
-        orderId: formatOrderId(orderId),
-        courierId: input.courierId,
-        courierUserId: input.courierUserId,
-        customerId: order.customerId,
-        merchantId: order.merchantId,
-        items: order.items as Prisma.InputJsonValue,
-        total: formatOrderTotal(order.total),
-        currency: order.currency,
-        assignedBy: input.assignedBy,
-        assignedAt: new Date().toISOString()
-      });
-
-      await this.persistOutboxEvent(tx, outbox);
-
-      this.logger.info({ orderId, courierId: input.courierId }, 'Courier assigned to order');
-    }, {
-      isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead
-    });
+    );
 
     const order = await this.getOrderByIdOrThrow(orderId);
     this.publishRealtimeSnapshot(order, 'order.assigned');
@@ -496,91 +562,94 @@ export class OrderService {
   async updateStatus(input: UpdateStatusInput): Promise<OrderWithHistory> {
     const orderId = input.orderId;
 
-    await this.prisma.$transaction(async tx => {
-      const order = await this.repository.findById(orderId, tx);
-      if (!order) {
-        throw new HttpError(404, {
-          title: 'Order not found',
-          detail: 'Order does not exist'
-        });
-      }
-
-      if (order.status === input.toStatus) {
-        return;
-      }
-
-      const allowedStatuses = this.resolveAllowedTransitions(
-        order.status,
-        order.fulfillmentType,
-        order.orderType
-      );
-      if (!allowedStatuses.includes(input.toStatus)) {
-        throw new HttpError(409, {
-          title: 'Invalid transition',
-          detail: `Cannot transition order from ${order.status} to ${input.toStatus}`
-        });
-      }
-
-      this.ensureActorCanMutate(order, input);
-
-      if (
-        order.orderType === OrderType.CUSTOM &&
-        input.toStatus === OrderStatus.PICKED_UP &&
-        order.priceStatus !== PriceStatus.CONFIRMED
-      ) {
-        throw new HttpError(409, {
-          title: 'Price confirmation required',
-          detail: 'Custom order price must be confirmed before pickup'
-        });
-      }
-
-      try {
-        await this.repository.updateByIdAndVersion(
-          orderId,
-          input.expectedVersion,
-          {
-            status: input.toStatus,
-            version: { increment: 1 },
-            statusHistory: {
-              create: {
-                fromStatus: order.status,
-                toStatus: input.toStatus,
-                changedBy: input.actorId
-              }
-            }
-          },
-          tx
-        );
-      } catch (error) {
-        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
-          throw new HttpError(409, {
-            title: 'Version conflict',
-            detail: 'Order has been modified, please reload'
+    await this.prisma.$transaction(
+      async tx => {
+        const order = await this.repository.findById(orderId, tx);
+        if (!order) {
+          throw new HttpError(404, {
+            title: 'Order not found',
+            detail: 'Order does not exist'
           });
         }
-        throw error;
+
+        if (order.status === input.toStatus) {
+          return;
+        }
+
+        const allowedStatuses = this.resolveAllowedTransitions(order.status, order.fulfillmentType, order.orderType);
+        if (!allowedStatuses.includes(input.toStatus)) {
+          throw new HttpError(409, {
+            title: 'Invalid transition',
+            detail: `Cannot transition order from ${order.status} to ${input.toStatus}`
+          });
+        }
+
+        this.ensureActorCanMutate(order, input);
+
+        if (
+          order.orderType === OrderType.CUSTOM &&
+          input.toStatus === OrderStatus.PICKED_UP &&
+          order.priceStatus !== PriceStatus.CONFIRMED
+        ) {
+          throw new HttpError(409, {
+            title: 'Price confirmation required',
+            detail: 'Custom order price must be confirmed before pickup'
+          });
+        }
+
+        try {
+          await this.repository.updateByIdAndVersion(
+            orderId,
+            input.expectedVersion,
+            {
+              status: input.toStatus,
+              version: { increment: 1 },
+              statusHistory: {
+                create: {
+                  fromStatus: order.status,
+                  toStatus: input.toStatus,
+                  changedBy: input.actorId
+                }
+              }
+            },
+            tx
+          );
+        } catch (error) {
+          if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+            throw new HttpError(409, {
+              title: 'Version conflict',
+              detail: 'Order has been modified, please reload'
+            });
+          }
+          throw error;
+        }
+
+        const outbox = createOutboxEvent<Prisma.InputJsonValue>(
+          ORDER_EVENT_TYPES.ORDER_STATUS_CHANGED,
+          formatOrderId(orderId),
+          {
+            orderId: formatOrderId(orderId),
+            fromStatus: order.status,
+            toStatus: input.toStatus,
+            changedBy: input.actorId,
+            changedAt: new Date().toISOString(),
+            customerId: order.customerId,
+            merchantId: order.merchantId,
+            courierId: order.courierId,
+            items: order.items as Prisma.InputJsonValue,
+            total: formatOrderTotal(order.total),
+            currency: order.currency
+          }
+        );
+
+        await this.persistOutboxEvent(tx, outbox);
+
+        this.logger.info({ orderId, status: input.toStatus }, 'Order status updated');
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead
       }
-
-      const outbox = createOutboxEvent<Prisma.InputJsonValue>(ORDER_EVENT_TYPES.ORDER_STATUS_CHANGED, formatOrderId(orderId), {
-        orderId: formatOrderId(orderId),
-        fromStatus: order.status,
-        toStatus: input.toStatus,
-        changedBy: input.actorId,
-        changedAt: new Date().toISOString(),
-        customerId: order.customerId,
-        merchantId: order.merchantId,
-        courierId: order.courierId,
-        items: order.items as Prisma.InputJsonValue,
-        total: formatOrderTotal(order.total),
-        currency: order.currency
-      });
-
-      await this.persistOutboxEvent(tx, outbox);
-
-      this.logger.info({ orderId, status: input.toStatus }, 'Order status updated');
-    }, {
-      isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead
-    });
+    );
 
     const order = await this.getOrderByIdOrThrow(orderId);
     this.publishRealtimeSnapshot(order, 'order.updated');
@@ -590,83 +659,84 @@ export class OrderService {
   async confirmCustomPrice(input: ConfirmCustomPriceInput): Promise<OrderWithHistory> {
     const orderId = input.orderId;
 
-    await this.prisma.$transaction(async tx => {
-      const order = await this.repository.findById(orderId, tx);
-      if (!order) {
-        throw new HttpError(404, {
-          title: 'Order not found',
-          detail: 'Order does not exist'
-        });
-      }
-
-      if (order.orderType !== OrderType.CUSTOM) {
-        throw new HttpError(409, {
-          title: 'Price cannot be confirmed',
-          detail: 'Price confirmation is only available for custom orders'
-        });
-      }
-
-      const isAdmin = input.actorRoles.includes('ADMIN');
-      const isAssignedCourier =
-        input.actorRoles.includes('COURIER') &&
-        input.courierId !== undefined &&
-        input.courierId === order.courierId;
-      if (!isAdmin && !isAssignedCourier) {
-        throw new HttpError(403, {
-          title: 'Forbidden',
-          detail: 'Only the assigned courier or an admin can confirm the price'
-        });
-      }
-
-      if (order.status !== OrderStatus.ASSIGNED) {
-        throw new HttpError(409, {
-          title: 'Price cannot be confirmed',
-          detail: 'Custom order must be assigned and not yet picked up'
-        });
-      }
-
-      const total = new Prisma.Decimal(input.total);
-      try {
-        await this.repository.updateByIdAndVersion(
-          orderId,
-          input.expectedVersion,
-          {
-            total,
-            priceStatus: PriceStatus.CONFIRMED,
-            version: { increment: 1 }
-          },
-          tx
-        );
-      } catch (error) {
-        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
-          throw new HttpError(409, {
-            title: 'Version conflict',
-            detail: 'Order has been modified, please reload'
+    await this.prisma.$transaction(
+      async tx => {
+        const order = await this.repository.findById(orderId, tx);
+        if (!order) {
+          throw new HttpError(404, {
+            title: 'Order not found',
+            detail: 'Order does not exist'
           });
         }
-        throw error;
-      }
 
-      const outbox = createOutboxEvent<Prisma.InputJsonValue>(
-        ORDER_EVENT_TYPES.ORDER_PRICE_CONFIRMED,
-        formatOrderId(orderId),
-        {
-          orderId: formatOrderId(orderId),
-          customerId: order.customerId,
-          courierId: order.courierId,
-          total: total.toString(),
-          currency: order.currency,
-          priceStatus: PriceStatus.CONFIRMED,
-          confirmedBy: input.actorId,
-          confirmedAt: new Date().toISOString()
+        if (order.orderType !== OrderType.CUSTOM) {
+          throw new HttpError(409, {
+            title: 'Price cannot be confirmed',
+            detail: 'Price confirmation is only available for custom orders'
+          });
         }
-      );
 
-      await this.persistOutboxEvent(tx, outbox);
-      this.logger.info({ orderId, total: total.toString() }, 'Custom order price confirmed');
-    }, {
-      isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead
-    });
+        const isAdmin = input.actorRoles.includes('ADMIN');
+        const isAssignedCourier =
+          input.actorRoles.includes('COURIER') && input.courierId !== undefined && input.courierId === order.courierId;
+        if (!isAdmin && !isAssignedCourier) {
+          throw new HttpError(403, {
+            title: 'Forbidden',
+            detail: 'Only the assigned courier or an admin can confirm the price'
+          });
+        }
+
+        if (order.status !== OrderStatus.ASSIGNED) {
+          throw new HttpError(409, {
+            title: 'Price cannot be confirmed',
+            detail: 'Custom order must be assigned and not yet picked up'
+          });
+        }
+
+        const total = new Prisma.Decimal(input.total);
+        try {
+          await this.repository.updateByIdAndVersion(
+            orderId,
+            input.expectedVersion,
+            {
+              total,
+              priceStatus: PriceStatus.CONFIRMED,
+              version: { increment: 1 }
+            },
+            tx
+          );
+        } catch (error) {
+          if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+            throw new HttpError(409, {
+              title: 'Version conflict',
+              detail: 'Order has been modified, please reload'
+            });
+          }
+          throw error;
+        }
+
+        const outbox = createOutboxEvent<Prisma.InputJsonValue>(
+          ORDER_EVENT_TYPES.ORDER_PRICE_CONFIRMED,
+          formatOrderId(orderId),
+          {
+            orderId: formatOrderId(orderId),
+            customerId: order.customerId,
+            courierId: order.courierId,
+            total: total.toString(),
+            currency: order.currency,
+            priceStatus: PriceStatus.CONFIRMED,
+            confirmedBy: input.actorId,
+            confirmedAt: new Date().toISOString()
+          }
+        );
+
+        await this.persistOutboxEvent(tx, outbox);
+        this.logger.info({ orderId, total: total.toString() }, 'Custom order price confirmed');
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead
+      }
+    );
 
     const order = await this.getOrderByIdOrThrow(orderId);
     this.publishRealtimeSnapshot(order, 'order.price_confirmed');
@@ -676,55 +746,53 @@ export class OrderService {
   async addItems(input: AddOrderItemsInput): Promise<OrderWithHistory> {
     const orderId = input.orderId;
 
-    await this.prisma.$transaction(async tx => {
-      const order = await this.repository.findById(orderId, tx);
-      if (!order) {
-        throw new HttpError(404, {
-          title: 'Order not found',
-          detail: 'Order does not exist'
-        });
-      }
-
-      this.ensureItemsUpdateAllowed(order, input);
-
-      if (!ITEMS_UPDATE_ALLOWED_STATUSES.includes(order.status)) {
-        throw new HttpError(409, {
-          title: 'Order cannot be updated',
-          detail: `Order status ${order.status} does not allow adding items`
-        });
-      }
-
-      const currentItems = parseOrderItems(order.items);
-      const mergedItems = mergeOrderItems(currentItems, input.items);
-      const total = calculateOrderTotal(mergedItems);
-      const serializedItems = serializeOrderItems(mergedItems);
-      const addedItems = serializeOrderItems(input.items);
-
-      try {
-        await this.repository.updateByIdAndVersion(
-          orderId,
-          input.expectedVersion,
-          {
-            items: serializedItems,
-            total,
-            version: { increment: 1 }
-          },
-          tx
-        );
-      } catch (error) {
-        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
-          throw new HttpError(409, {
-            title: 'Version conflict',
-            detail: 'Order has been modified, please reload'
+    await this.prisma.$transaction(
+      async tx => {
+        const order = await this.repository.findById(orderId, tx);
+        if (!order) {
+          throw new HttpError(404, {
+            title: 'Order not found',
+            detail: 'Order does not exist'
           });
         }
-        throw error;
-      }
 
-      const outbox = createOutboxEvent<Prisma.InputJsonValue>(
-        'orders.order.items_updated',
-        formatOrderId(orderId),
-        {
+        this.ensureItemsUpdateAllowed(order, input);
+
+        if (!ITEMS_UPDATE_ALLOWED_STATUSES.includes(order.status)) {
+          throw new HttpError(409, {
+            title: 'Order cannot be updated',
+            detail: `Order status ${order.status} does not allow adding items`
+          });
+        }
+
+        const currentItems = parseOrderItems(order.items);
+        const mergedItems = mergeOrderItems(currentItems, input.items);
+        const total = calculateOrderTotal(mergedItems);
+        const serializedItems = serializeOrderItems(mergedItems);
+        const addedItems = serializeOrderItems(input.items);
+
+        try {
+          await this.repository.updateByIdAndVersion(
+            orderId,
+            input.expectedVersion,
+            {
+              items: serializedItems,
+              total,
+              version: { increment: 1 }
+            },
+            tx
+          );
+        } catch (error) {
+          if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+            throw new HttpError(409, {
+              title: 'Version conflict',
+              detail: 'Order has been modified, please reload'
+            });
+          }
+          throw error;
+        }
+
+        const outbox = createOutboxEvent<Prisma.InputJsonValue>('orders.order.items_updated', formatOrderId(orderId), {
           orderId: formatOrderId(orderId),
           customerId: order.customerId,
           merchantId: order.merchantId,
@@ -735,15 +803,16 @@ export class OrderService {
           currency: order.currency,
           updatedBy: input.actorId,
           updatedAt: new Date().toISOString()
-        }
-      );
+        });
 
-      await this.persistOutboxEvent(tx, outbox);
+        await this.persistOutboxEvent(tx, outbox);
 
-      this.logger.info({ orderId, addedItems: input.items.length }, 'Order items updated');
-    }, {
-      isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead
-    });
+        this.logger.info({ orderId, addedItems: input.items.length }, 'Order items updated');
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead
+      }
+    );
 
     const order = await this.getOrderByIdOrThrow(orderId);
     this.publishRealtimeSnapshot(order, 'order.items_updated');
@@ -790,7 +859,10 @@ export class OrderService {
     return this.repository.list(where, { take, cursor: filters.cursor });
   }
 
-  private ensureActorCanMutate(order: { merchantId: number | null; courierId: number | null }, input: UpdateStatusInput): void {
+  private ensureActorCanMutate(
+    order: { merchantId: number | null; courierId: number | null },
+    input: UpdateStatusInput
+  ): void {
     if (input.actorRoles.includes('ADMIN')) {
       return;
     }
@@ -831,9 +903,7 @@ export class OrderService {
 
     const customerAllowed = input.actorRoles.includes('CUSTOMER') && input.actorId === order.customerId;
     const merchantAllowed =
-      input.actorRoles.includes('MERCHANT') &&
-      input.merchantId !== undefined &&
-      input.merchantId === order.merchantId;
+      input.actorRoles.includes('MERCHANT') && input.merchantId !== undefined && input.merchantId === order.merchantId;
 
     if (customerAllowed || merchantAllowed) {
       return;
@@ -913,9 +983,7 @@ export class OrderService {
     }
 
     const transitions =
-      fulfillmentType === OrderFulfillmentType.PICKUP
-        ? PICKUP_ORDER_TRANSITIONS
-        : DELIVERY_ORDER_TRANSITIONS;
+      fulfillmentType === OrderFulfillmentType.PICKUP ? PICKUP_ORDER_TRANSITIONS : DELIVERY_ORDER_TRANSITIONS;
 
     return transitions[currentStatus] ?? [];
   }

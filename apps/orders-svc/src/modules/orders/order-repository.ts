@@ -1,4 +1,4 @@
-import { Prisma } from '#prisma/client';
+import { OrderStatus, Prisma } from '#prisma/client';
 import type { PrismaClient } from '#prisma/client';
 
 export type TransactionClient = PrismaClient | Prisma.TransactionClient;
@@ -51,6 +51,30 @@ export class OrderRepository {
       where: { id },
       include: orderWithHistoryArgs.include
     });
+  }
+
+  async countActiveAssignmentsByCourierIds(
+    courierIds: number[],
+    client?: TransactionClient
+  ): Promise<Map<number, number>> {
+    if (courierIds.length === 0) {
+      return new Map();
+    }
+
+    const assignments = await this.getClient(client).order.groupBy({
+      by: ['courierId'],
+      where: {
+        courierId: { in: courierIds },
+        status: { in: [OrderStatus.ASSIGNED, OrderStatus.PICKED_UP] }
+      },
+      _count: { _all: true }
+    });
+
+    return new Map(
+      assignments.flatMap(assignment =>
+        assignment.courierId === null ? [] : [[assignment.courierId, assignment._count._all] as const]
+      )
+    );
   }
 
   updateByIdAndVersion(

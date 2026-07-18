@@ -28,6 +28,7 @@ export interface LookupInput {
   userIds?: number[];
   merchantIds?: number[];
   courierIds?: number[];
+  allCouriers?: boolean;
 }
 
 export interface LookupResult {
@@ -71,9 +72,9 @@ export class LookupService {
             },
           })
         : Promise.resolve([]),
-      courierIds.length > 0
+      input.allCouriers || courierIds.length > 0
         ? this.prisma.courier.findMany({
-            where: { id: { in: courierIds } },
+            where: input.allCouriers ? { user: { isActive: true } } : { id: { in: courierIds } },
             select: {
               id: true,
               name: true,
