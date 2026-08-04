@@ -1,0 +1,11 @@
+process.env.NODE_ENV ??= 'test';
+process.env.SERVICE_NAME ??= 'products-svc-test';
+process.env.PORT ??= '3004';
+process.env.DATABASE_URL ??= 'postgresql://postgres:postgres@localhost:5432/products_test';
+process.env.DIRECT_URL ??= process.env.DATABASE_URL;
+process.env.REDIS_URL ??= 'redis://localhost:6379/15';
+process.env.AUTH_SVC_INTROSPECT_URL ??= 'http://auth.test/api/v1/introspect';
+process.env.AUTH_SVC_TIMEOUT_MS ??= '2000';
+process.env.AUTH_SVC_API_KEY ??= 'test-api-key';
+process.env.SOCKET_PATH ??= '/ws-tests';
+process.env.SOCKET_CORS_ORIGIN ??= 'http://client.test';

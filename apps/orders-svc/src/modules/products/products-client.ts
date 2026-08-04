@@ -3,6 +3,8 @@ import { HttpError } from '@apipedidos/shared';
 
 import { env } from '../../env';
 
+export type ProductAvailabilityStatus = 'AVAILABLE' | 'PAUSED' | 'OUT_OF_STOCK' | 'INACTIVE';
+
 interface ProductResponse {
   id: number;
   merchantId: string;
@@ -11,6 +13,7 @@ interface ProductResponse {
   price: number;
   currency: string;
   available: boolean;
+  availabilityStatus?: string;
 }
 
 export interface ProductSnapshot {
@@ -21,7 +24,25 @@ export interface ProductSnapshot {
   price: number;
   currency: string;
   available: boolean;
+  availabilityStatus: ProductAvailabilityStatus;
 }
+
+export const isProductPurchasable = (
+  product: Pick<ProductSnapshot, 'available' | 'availabilityStatus'>,
+): boolean => product.available && product.availabilityStatus === 'AVAILABLE';
+
+const resolveAvailabilityStatus = (data: ProductResponse): ProductAvailabilityStatus => {
+  if (
+    data.availabilityStatus === 'AVAILABLE' ||
+    data.availabilityStatus === 'PAUSED' ||
+    data.availabilityStatus === 'OUT_OF_STOCK' ||
+    data.availabilityStatus === 'INACTIVE'
+  ) {
+    return data.availabilityStatus;
+  }
+
+  return data.available ? 'AVAILABLE' : 'PAUSED';
+};
 
 export class ProductsClient {
   constructor(private readonly logger: Logger) {}
@@ -39,9 +60,9 @@ export class ProductsClient {
       const response = await fetch(this.buildUrl(`/products/${productId}`), {
         method: 'GET',
         headers: {
-          authorization
+          authorization,
         },
-        signal: controller.signal
+        signal: controller.signal,
       });
 
       if (response.status === 404) {
@@ -51,14 +72,14 @@ export class ProductsClient {
       if (response.status === 401) {
         throw new HttpError(401, {
           title: 'Unauthorized',
-          detail: 'Session is not authorized to read products'
+          detail: 'Session is not authorized to read products',
         });
       }
 
       if (response.status === 403) {
         throw new HttpError(403, {
           title: 'Forbidden',
-          detail: 'Not authorized to read products'
+          detail: 'Not authorized to read products',
         });
       }
 
@@ -66,7 +87,7 @@ export class ProductsClient {
         this.logger.error({ status: response.status }, 'Products service error');
         throw new HttpError(502, {
           title: 'Catalog unavailable',
-          detail: 'Failed to fetch product details'
+          detail: 'Failed to fetch product details',
         });
       }
 
@@ -74,10 +95,13 @@ export class ProductsClient {
       const merchantId = Number(data.merchantId);
 
       if (!Number.isFinite(merchantId)) {
-        this.logger.error({ productId, merchantId: data.merchantId }, 'Invalid merchant id from catalog');
+        this.logger.error(
+          { productId, merchantId: data.merchantId },
+          'Invalid merchant id from catalog',
+        );
         throw new HttpError(502, {
           title: 'Catalog unavailable',
-          detail: 'Product data is invalid'
+          detail: 'Product data is invalid',
         });
       }
 
@@ -88,14 +112,15 @@ export class ProductsClient {
         name: data.name,
         price: data.price,
         currency: data.currency,
-        available: data.available
+        available: data.available,
+        availabilityStatus: resolveAvailabilityStatus(data),
       };
     } catch (error) {
       if ((error as Error).name === 'AbortError') {
         this.logger.error({ productId }, 'Products service timeout');
         throw new HttpError(503, {
           title: 'Catalog unavailable',
-          detail: 'Products service timed out'
+          detail: 'Products service timed out',
         });
       }
 
@@ -106,7 +131,7 @@ export class ProductsClient {
       this.logger.error({ error }, 'Products service request failed');
       throw new HttpError(503, {
         title: 'Catalog unavailable',
-        detail: 'Products service request failed'
+        detail: 'Products service request failed',
       });
     } finally {
       clearTimeout(timeoutId);

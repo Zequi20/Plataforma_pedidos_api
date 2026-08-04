@@ -322,12 +322,16 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
             },
             responses: {
               '201': {
-                description: 'Order created',
+                description:
+                  'Order created and assigned to an active courier with the lowest workload',
                 content: {
                   'application/json': {
                     schema: { $ref: '#/components/schemas/Order' },
                   },
                 },
+              },
+              '409': {
+                description: 'No active couriers are available for automatic assignment',
               },
             },
           },
@@ -632,7 +636,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
         },
         '/orders/{orderId}/assign': {
           post: {
-            summary: 'Assign courier to order',
+            summary: 'Manually assign a courier to a legacy unassigned order',
             security: [{ bearerAuth: [] }],
             tags: ['Orders'],
             parameters: [

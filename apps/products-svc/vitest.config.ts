@@ -11,13 +11,14 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     clearMocks: true,
+    setupFiles: ['./tests/setup-env.ts'],
     coverage: {
-      reporter: ['text', 'json', 'html']
-    }
+      reporter: ['text', 'json', 'html'],
+    },
   },
   resolve: {
     alias: {
-      '@apipedidos/shared': sharedSource
-    }
-  }
+      '@apipedidos/shared': sharedSource,
+    },
+  },
 });

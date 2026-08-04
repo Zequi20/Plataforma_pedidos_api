@@ -104,6 +104,7 @@ const catalogProducts = new Map<number, unknown>([
       price: 19.95,
       currency: 'PYG',
       available: true,
+      availabilityStatus: 'AVAILABLE',
     },
   ],
   [
@@ -116,6 +117,20 @@ const catalogProducts = new Map<number, unknown>([
       price: 10,
       currency: 'PYG',
       available: true,
+      availabilityStatus: 'AVAILABLE',
+    },
+  ],
+  [
+    1003,
+    {
+      id: 1003,
+      merchantId: 101,
+      sku: 'SKU-TEST-1003',
+      name: 'Out of stock item',
+      price: 15,
+      currency: 'PYG',
+      available: true,
+      availabilityStatus: 'OUT_OF_STOCK',
     },
   ],
 ]);

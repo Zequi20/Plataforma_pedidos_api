@@ -1443,7 +1443,7 @@
           }
         },
         {
-          "name": "Update status to CONFIRMED",
+          "name": "Legacy: update status to CONFIRMED (not needed for new orders)",
           "event": [
             {
               "listen": "test",
@@ -1483,7 +1483,7 @@
           }
         },
         {
-          "name": "Assign courier",
+          "name": "Legacy: assign courier (not needed for new orders)",
           "event": [
             {
               "listen": "prerequest",
@@ -1670,7 +1670,7 @@
           }
         },
         {
-          "name": "Pickup status to CONFIRMED",
+          "name": "Pickup status to PICKED_UP",
           "event": [
             {
               "listen": "test",
@@ -1699,7 +1699,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"toStatus\": \"CONFIRMED\",\n  \"expectedVersion\": {{pickup_order_version}}\n}",
+              "raw": "{\n  \"toStatus\": \"PICKED_UP\",\n  \"expectedVersion\": {{pickup_order_version}}\n}",
               "options": {
                 "raw": {
                   "language": "json"

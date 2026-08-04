@@ -25,6 +25,12 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
         },
       },
       schemas: {
+        ProductAvailabilityStatus: {
+          type: 'string',
+          enum: ['AVAILABLE', 'PAUSED', 'OUT_OF_STOCK', 'INACTIVE'],
+          description:
+            'Estado canónico: AVAILABLE (Activo, visible y comprable); PAUSED (visible, pausado y bloqueado); OUT_OF_STOCK (visible, sin stock y bloqueado); INACTIVE (oculto y bloqueado). Sólo AVAILABLE mantiene available=true.',
+        },
         MerchantSummary: {
           type: 'object',
           properties: {
@@ -50,6 +56,7 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
             price: { type: 'number', format: 'float' },
             currency: { type: 'string', example: 'PYG' },
             available: { type: 'boolean' },
+            availabilityStatus: { $ref: '#/components/schemas/ProductAvailabilityStatus' },
             metadata: { type: 'object', additionalProperties: true, nullable: true },
             createdAt: { type: 'string', format: 'date-time' },
             updatedAt: { type: 'string', format: 'date-time' },
@@ -74,6 +81,7 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
             price: { type: 'number', format: 'float' },
             currency: { type: 'string', example: 'PYG' },
             available: { type: 'boolean' },
+            availabilityStatus: { $ref: '#/components/schemas/ProductAvailabilityStatus' },
             metadata: { type: 'object', additionalProperties: true },
           },
         },
@@ -88,6 +96,7 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
             price: { type: 'number', format: 'float' },
             currency: { type: 'string', example: 'PYG' },
             available: { type: 'boolean' },
+            availabilityStatus: { $ref: '#/components/schemas/ProductAvailabilityStatus' },
             metadata: { type: 'object', additionalProperties: true },
           },
         },
@@ -120,10 +129,17 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
       '/products': {
         get: {
           summary: 'List products',
+          description:
+            'CUSTOMER/COURIER reciben AVAILABLE, PAUSED y OUT_OF_STOCK; INACTIVE queda oculto. MERCHANT/ADMIN pueden consultar y filtrar todos los estados.',
           parameters: [
             { in: 'query', name: 'merchantId', schema: { type: 'string', pattern: '^\\d+$' } },
             { in: 'query', name: 'type', schema: { type: 'string', enum: ['PRODUCT', 'SERVICE'] } },
             { in: 'query', name: 'available', schema: { type: 'boolean' } },
+            {
+              in: 'query',
+              name: 'availabilityStatus',
+              schema: { $ref: '#/components/schemas/ProductAvailabilityStatus' },
+            },
             { in: 'query', name: 'q', schema: { type: 'string' } },
             { in: 'query', name: 'limit', schema: { type: 'integer', maximum: 100 } },
             { in: 'query', name: 'cursor', schema: { type: 'integer', format: 'int64' } },

@@ -138,6 +138,10 @@ services:
           name: yapido-auth-svc
           type: web
           envVarKey: AUTH_SVC_API_KEY
+      - key: SOCKET_PATH
+        value: /ws
+      - key: SOCKET_CORS_ORIGIN
+        sync: false
 
   - type: web
     name: yapido-orders-svc

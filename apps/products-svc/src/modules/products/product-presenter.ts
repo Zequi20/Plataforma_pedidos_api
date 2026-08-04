@@ -24,6 +24,7 @@ export interface ProductResponse {
   price: number;
   currency: string;
   available: boolean;
+  availabilityStatus: Product['availabilityStatus'];
   metadata?: Record<string, unknown> | null;
   createdAt: string;
   updatedAt: string;
@@ -50,6 +51,7 @@ export const presentProduct = (
     price: Number(product.price),
     currency: product.currency,
     available: product.available,
+    availabilityStatus: product.availabilityStatus,
     metadata: product.metadata as Record<string, unknown> | null,
     createdAt: product.createdAt.toISOString(),
     updatedAt: product.updatedAt.toISOString(),

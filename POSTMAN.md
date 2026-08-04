@@ -31,15 +31,15 @@ Flujo DELIVERY:
 - `Create order`
 - `Create order (service item)` (opcional para probar servicios)
 - `Add items to order`
-- `Update status to CONFIRMED`
-- `Assign courier`
+- El pedido ya queda en `ASSIGNED` con un repartidor activo al crearse
 - `Update status to PICKED_UP`
 - `Update status to DELIVERED`
 
 Flujo PICKUP:
 
 - `Create pickup order`
-- `Pickup status to CONFIRMED`
+- El pedido pickup también queda en `ASSIGNED` automáticamente
+- `Pickup status to PICKED_UP`
 - `Pickup status to DELIVERED`
 
 Verificación:

@@ -13,7 +13,7 @@ import {
   createNotFoundHandler,
   createRequestLogger,
   requestIdMiddleware,
-  type Logger
+  type Logger,
 } from '@apipedidos/shared';
 import type { PrismaClient } from '#prisma/client';
 import type { Redis } from 'ioredis';
@@ -25,18 +25,27 @@ import { AuthClient } from './modules/auth/auth-client';
 import { registerProductRoutes } from './routes/products';
 import { registerHealthRoutes } from './routes/health';
 import { buildOpenApiSpecification } from './swagger';
+import type { ProductsGateway } from './ws/products-gateway';
 
 export interface AppDependencies {
   logger: Logger;
   prisma: PrismaClient;
   redis: Redis;
+  authClient?: AuthClient;
+  gateway?: ProductsGateway;
 }
 
-export const createApp = ({ logger, prisma, redis }: AppDependencies): Express => {
+export const createApp = ({
+  logger,
+  prisma,
+  redis,
+  authClient: configuredAuthClient,
+  gateway,
+}: AppDependencies): Express => {
   const app = express();
   const metrics = createHttpMetrics(env.SERVICE_NAME);
   const idempotencyStore = new NamespacedIdempotencyStore(prisma, redis);
-  const authClient = new AuthClient(logger);
+  const authClient = configuredAuthClient ?? new AuthClient(logger);
   const authenticate = createAuthenticate(authClient);
 
   app.disable('x-powered-by');
@@ -52,14 +61,14 @@ export const createApp = ({ logger, prisma, redis }: AppDependencies): Express =
 
   const document = buildOpenApiSpecification();
   registerHealthRoutes(app, { logger, prisma, metrics });
-  registerProductRoutes(app, { logger, prisma, redis, authenticate, authClient });
+  registerProductRoutes(app, { logger, prisma, redis, authenticate, authClient, gateway });
 
   app.use(
     '/docs',
     swaggerUi.serve,
     swaggerUi.setup(undefined, {
-      swaggerOptions: { url: '/openapi.json' }
-    })
+      swaggerOptions: { url: '/openapi.json' },
+    }),
   );
   app.get('/openapi.json', (_req, res) => res.json(document));
 

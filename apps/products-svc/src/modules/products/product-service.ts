@@ -2,7 +2,8 @@ import {
   Prisma,
   type CatalogItemType,
   type PrismaClient,
-  type Product
+  type Product,
+  type ProductAvailabilityStatus,
 } from '#prisma/client';
 
 export interface CreateProductInput {
@@ -14,6 +15,7 @@ export interface CreateProductInput {
   price: number;
   currency: string;
   available?: boolean;
+  availabilityStatus?: ProductAvailabilityStatus;
   metadata?: Record<string, unknown>;
 }
 
@@ -27,6 +29,7 @@ export interface UpdateProductInput {
   price?: number;
   currency?: string;
   available?: boolean;
+  availabilityStatus?: ProductAvailabilityStatus;
   metadata?: Record<string, unknown> | null;
 }
 
@@ -34,6 +37,8 @@ export interface ListProductsFilters {
   merchantId?: number;
   type?: CatalogItemType;
   available?: boolean;
+  availabilityStatus?: ProductAvailabilityStatus;
+  customerCatalogVisibleOnly?: boolean;
   query?: string;
   limit?: number;
   cursor?: number;
@@ -75,8 +80,29 @@ export interface ImportProductsResult {
 export class ProductService {
   constructor(private readonly prisma: PrismaClient) {}
 
+  private resolveAvailability(
+    availabilityStatus: ProductAvailabilityStatus | undefined,
+    available: boolean | undefined,
+  ): { available: boolean; availabilityStatus: ProductAvailabilityStatus } | undefined {
+    if (availabilityStatus !== undefined) {
+      return {
+        available: availabilityStatus === 'AVAILABLE',
+        availabilityStatus,
+      };
+    }
+
+    if (available !== undefined) {
+      return {
+        available,
+        availabilityStatus: available ? 'AVAILABLE' : 'PAUSED',
+      };
+    }
+
+    return undefined;
+  }
+
   private toMetadataInput(
-    metadata: Record<string, unknown> | null | undefined
+    metadata: Record<string, unknown> | null | undefined,
   ): Prisma.NullableJsonNullValueInput | Prisma.InputJsonValue | undefined {
     if (metadata === undefined) return undefined;
     if (metadata === null) return Prisma.DbNull;
@@ -85,6 +111,10 @@ export class ProductService {
 
   async createProduct(input: CreateProductInput): Promise<Product> {
     const price = new Prisma.Decimal(input.price);
+    const availability = this.resolveAvailability(input.availabilityStatus, input.available) ?? {
+      available: true,
+      availabilityStatus: 'AVAILABLE' as const,
+    };
 
     return this.prisma.product.create({
       data: {
@@ -95,9 +125,9 @@ export class ProductService {
         description: input.description,
         price,
         currency: input.currency,
-        available: input.available ?? true,
-        metadata: this.toMetadataInput(input.metadata)
-      }
+        ...availability,
+        metadata: this.toMetadataInput(input.metadata),
+      },
     });
   }
 
@@ -116,12 +146,18 @@ export class ProductService {
       where.available = filters.available;
     }
 
+    if (filters.customerCatalogVisibleOnly) {
+      where.availabilityStatus = { not: 'INACTIVE' };
+    } else if (filters.availabilityStatus) {
+      where.availabilityStatus = filters.availabilityStatus;
+    }
+
     if (filters.query) {
       const q = filters.query.trim();
       if (q.length > 0) {
         where.OR = [
           { name: { contains: q, mode: 'insensitive' } },
-          { sku: { contains: q, mode: 'insensitive' } }
+          { sku: { contains: q, mode: 'insensitive' } },
         ];
       }
     }
@@ -132,13 +168,13 @@ export class ProductService {
       where,
       take,
       orderBy: { createdAt: 'desc' },
-      ...(filters.cursor ? { skip: 1, cursor: { id: filters.cursor } } : {})
+      ...(filters.cursor ? { skip: 1, cursor: { id: filters.cursor } } : {}),
     });
   }
 
   async getProductById(id: number): Promise<Product | null> {
     return this.prisma.product.findUnique({
-      where: { id }
+      where: { id },
     });
   }
 
@@ -152,18 +188,22 @@ export class ProductService {
     if (input.description !== undefined) data.description = input.description;
     if (input.price !== undefined) data.price = new Prisma.Decimal(input.price);
     if (input.currency !== undefined) data.currency = input.currency;
-    if (input.available !== undefined) data.available = input.available;
+    const availability = this.resolveAvailability(input.availabilityStatus, input.available);
+    if (availability) {
+      data.available = availability.available;
+      data.availabilityStatus = availability.availabilityStatus;
+    }
     if (input.metadata !== undefined) data.metadata = this.toMetadataInput(input.metadata);
 
     return this.prisma.product.update({
       where: { id: input.id },
-      data
+      data,
     });
   }
 
   async deleteProduct(id: number): Promise<Product> {
     return this.prisma.product.delete({
-      where: { id }
+      where: { id },
     });
   }
 
@@ -182,7 +222,7 @@ export class ProductService {
           row: row.rowNumber,
           sku,
           field: 'sku',
-          message: `SKU is duplicated in the import file. First occurrence is row ${firstRow}`
+          message: `SKU is duplicated in the import file. First occurrence is row ${firstRow}`,
         });
         continue;
       }
@@ -196,7 +236,7 @@ export class ProductService {
         processed: input.totalRows,
         created: 0,
         failed: new Set(errors.map(error => error.row)).size,
-        errors
+        errors,
       };
     }
 
@@ -205,13 +245,13 @@ export class ProductService {
         OR: candidates.map(row => ({
           sku: {
             equals: row.sku,
-            mode: 'insensitive'
-          }
-        }))
+            mode: 'insensitive',
+          },
+        })),
       },
       select: {
-        sku: true
-      }
+        sku: true,
+      },
     });
     const existingSkus = new Set(existingProducts.map(product => product.sku.toLowerCase()));
     const rowsToCreate = candidates.filter(row => {
@@ -223,7 +263,7 @@ export class ProductService {
         row: row.rowNumber,
         sku: row.sku,
         field: 'sku',
-        message: 'SKU already exists'
+        message: 'SKU already exists',
       });
 
       return false;
@@ -242,7 +282,7 @@ export class ProductService {
           price: row.price,
           currency: row.currency,
           available: row.available,
-          metadata: row.metadata
+          metadata: row.metadata,
         });
         created += 1;
       } catch (error) {
@@ -251,7 +291,7 @@ export class ProductService {
             row: row.rowNumber,
             sku: row.sku,
             field: 'sku',
-            message: 'SKU already exists'
+            message: 'SKU already exists',
           });
           continue;
         }
@@ -264,7 +304,7 @@ export class ProductService {
       processed: input.totalRows,
       created,
       failed: new Set(errors.map(error => error.row)).size,
-      errors
+      errors,
     };
   }
 }

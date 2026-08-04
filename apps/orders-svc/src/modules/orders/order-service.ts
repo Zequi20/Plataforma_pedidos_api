@@ -24,15 +24,6 @@ const DELIVERY_ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   CANCELED: []
 };
 
-const PICKUP_ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
-  PLACED: [OrderStatus.CONFIRMED, OrderStatus.CANCELED],
-  CONFIRMED: [OrderStatus.DELIVERED, OrderStatus.CANCELED],
-  ASSIGNED: [],
-  PICKED_UP: [],
-  DELIVERED: [],
-  CANCELED: []
-};
-
 const CUSTOM_ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   PLACED: [OrderStatus.CANCELED],
   CONFIRMED: [OrderStatus.CANCELED],
@@ -43,7 +34,12 @@ const CUSTOM_ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
 };
 
 const ASSIGNMENT_ALLOWED_STATUSES: OrderStatus[] = [OrderStatus.CONFIRMED];
-const ITEMS_UPDATE_ALLOWED_STATUSES: OrderStatus[] = [OrderStatus.PLACED, OrderStatus.CONFIRMED];
+const ITEMS_UPDATE_ALLOWED_STATUSES: OrderStatus[] = [
+  OrderStatus.PLACED,
+  OrderStatus.CONFIRMED,
+  OrderStatus.ASSIGNED
+];
+const AUTO_ASSIGNMENT_LOCK_KEY = 'order-auto-assignment';
 
 const advisoryKey = (orderId: number | string): bigint => {
   const hash = createHash('sha256').update(orderId.toString()).digest('hex');
@@ -165,6 +161,7 @@ export interface OrderItemInput {
 export interface CreateOrderInput {
   merchantId: number;
   customerId: number;
+  courierCandidates: CourierAssignmentCandidate[];
   fulfillmentType: OrderFulfillmentType;
   address?: string | null;
   items: OrderItemInput[];
@@ -245,6 +242,17 @@ export interface ListOrdersFilters {
   cursor?: number;
 }
 
+interface OrderForAutomaticAssignment {
+  id: number;
+  version: number;
+  customerId: number;
+  merchantId: number | null;
+  status: OrderStatus;
+  items: Prisma.JsonValue;
+  total: Prisma.Decimal | null;
+  currency: string;
+}
+
 export class OrderService {
   constructor(
     private readonly prisma: PrismaClient,
@@ -271,12 +279,82 @@ export class OrderService {
     });
   }
 
+  private async selectCourierForAutomaticAssignment(
+    tx: Prisma.TransactionClient,
+    candidates: CourierAssignmentCandidate[]
+  ): Promise<CourierAssignmentCandidate> {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${advisoryKey(AUTO_ASSIGNMENT_LOCK_KEY)})`;
+
+    const assignmentCounts = await this.repository.countActiveAssignmentsByCourierIds(
+      candidates.map(candidate => candidate.id),
+      tx
+    );
+    const courier = selectLeastLoadedCourier(candidates, assignmentCounts);
+
+    if (!courier) {
+      throw new HttpError(409, {
+        title: 'No couriers available',
+        detail: 'An order requires at least one active courier for automatic assignment'
+      });
+    }
+
+    return courier;
+  }
+
+  private async automaticallyAssignOrder(
+    tx: Prisma.TransactionClient,
+    order: OrderForAutomaticAssignment,
+    courier: CourierAssignmentCandidate,
+    assignedBy: number
+  ): Promise<void> {
+    await this.repository.updateByIdAndVersion(
+      order.id,
+      order.version,
+      {
+        courierId: courier.id,
+        status: OrderStatus.ASSIGNED,
+        version: { increment: 1 },
+        statusHistory: {
+          create: {
+            fromStatus: order.status,
+            toStatus: OrderStatus.ASSIGNED,
+            changedBy: assignedBy,
+            metadata: { automatic: true }
+          }
+        }
+      },
+      tx
+    );
+
+    const assignedOutbox = createOutboxEvent<Prisma.InputJsonValue>(
+      ORDER_EVENT_TYPES.ORDER_ASSIGNED,
+      formatOrderId(order.id),
+      {
+        orderId: formatOrderId(order.id),
+        courierId: courier.id,
+        courierUserId: courier.userId,
+        customerId: order.customerId,
+        merchantId: order.merchantId,
+        items: order.items as Prisma.InputJsonValue,
+        total: formatOrderTotal(order.total),
+        currency: order.currency,
+        assignedBy,
+        automatic: true,
+        assignedAt: new Date().toISOString()
+      }
+    );
+
+    await this.persistOutboxEvent(tx, assignedOutbox);
+    this.logger.info({ orderId: order.id, courierId: courier.id }, 'Order automatically assigned');
+  }
+
   async createOrder(input: CreateOrderInput): Promise<OrderWithHistory> {
     const total = calculateOrderTotal(input.items);
     const serializedItems = serializeOrderItems(input.items);
 
     const orderId = await this.prisma.$transaction(
       async tx => {
+        const courier = await this.selectCourierForAutomaticAssignment(tx, input.courierCandidates);
         const order = await this.repository.create(
           {
             customerId: input.customerId,
@@ -318,8 +396,9 @@ export class OrderService {
         );
 
         await this.persistOutboxEvent(tx, outbox);
+        await this.automaticallyAssignOrder(tx, order, courier, input.createdBy);
 
-        this.logger.info({ orderId: order.id }, 'Order created');
+        this.logger.info({ orderId: order.id }, 'Order created and automatically assigned');
         return order.id;
       },
       {
@@ -338,20 +417,7 @@ export class OrderService {
 
     const orderId = await this.prisma.$transaction(
       async tx => {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${advisoryKey('custom-order-auto-assignment')})`;
-
-        const assignmentCounts = await this.repository.countActiveAssignmentsByCourierIds(
-          input.courierCandidates.map(candidate => candidate.id),
-          tx
-        );
-        const courier = selectLeastLoadedCourier(input.courierCandidates, assignmentCounts);
-
-        if (!courier) {
-          throw new HttpError(409, {
-            title: 'No couriers available',
-            detail: 'A custom delivery order requires at least one active courier'
-          });
-        }
+        const courier = await this.selectCourierForAutomaticAssignment(tx, input.courierCandidates);
 
         const order = await this.repository.create(
           {
@@ -402,50 +468,8 @@ export class OrderService {
         );
 
         await this.persistOutboxEvent(tx, createdOutbox);
-
-        const assignedAt = new Date();
-        await this.repository.updateByIdAndVersion(
-          order.id,
-          order.version,
-          {
-            courierId: courier.id,
-            status: OrderStatus.ASSIGNED,
-            version: { increment: 1 },
-            statusHistory: {
-              create: {
-                fromStatus: OrderStatus.PLACED,
-                toStatus: OrderStatus.ASSIGNED,
-                changedBy: input.createdBy,
-                metadata: { automatic: true }
-              }
-            }
-          },
-          tx
-        );
-
-        const assignedOutbox = createOutboxEvent<Prisma.InputJsonValue>(
-          ORDER_EVENT_TYPES.ORDER_ASSIGNED,
-          formatOrderId(order.id),
-          {
-            orderId: formatOrderId(order.id),
-            courierId: courier.id,
-            courierUserId: courier.userId,
-            customerId: order.customerId,
-            merchantId: null,
-            items: [],
-            total: null,
-            currency: order.currency,
-            assignedBy: input.createdBy,
-            automatic: true,
-            assignedAt: assignedAt.toISOString()
-          }
-        );
-
-        await this.persistOutboxEvent(tx, assignedOutbox);
-        this.logger.info(
-          { orderId: order.id, courierId: courier.id },
-          'Custom delivery order created and automatically assigned'
-        );
+        await this.automaticallyAssignOrder(tx, order, courier, input.createdBy);
+        this.logger.info({ orderId: order.id }, 'Custom delivery order created and automatically assigned');
         return order.id;
       },
       {
@@ -474,13 +498,6 @@ export class OrderService {
         }
 
         this.ensureAssignmentAllowed(order, input);
-
-        if (order.fulfillmentType === OrderFulfillmentType.PICKUP) {
-          throw new HttpError(409, {
-            title: 'Order cannot be assigned',
-            detail: 'Pickup orders do not require courier assignment'
-          });
-        }
 
         const assignmentAllowed =
           order.orderType === OrderType.CUSTOM
@@ -576,7 +593,7 @@ export class OrderService {
           return;
         }
 
-        const allowedStatuses = this.resolveAllowedTransitions(order.status, order.fulfillmentType, order.orderType);
+        const allowedStatuses = this.resolveAllowedTransitions(order.status, order.orderType);
         if (!allowedStatuses.includes(input.toStatus)) {
           throw new HttpError(409, {
             title: 'Invalid transition',
@@ -975,16 +992,12 @@ export class OrderService {
 
   private resolveAllowedTransitions(
     currentStatus: OrderStatus,
-    fulfillmentType: OrderFulfillmentType,
     orderType: OrderType
   ): OrderStatus[] {
     if (orderType === OrderType.CUSTOM) {
       return CUSTOM_ORDER_TRANSITIONS[currentStatus] ?? [];
     }
 
-    const transitions =
-      fulfillmentType === OrderFulfillmentType.PICKUP ? PICKUP_ORDER_TRANSITIONS : DELIVERY_ORDER_TRANSITIONS;
-
-    return transitions[currentStatus] ?? [];
+    return DELIVERY_ORDER_TRANSITIONS[currentStatus] ?? [];
   }
 }

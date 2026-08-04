@@ -32,7 +32,12 @@ import {
 } from '../modules/orders/order-service';
 import type { AuthClient } from '../modules/auth/auth-client';
 import { estimateCustomDeliveryCost } from '../modules/orders/custom-delivery-pricing';
-import type { ProductSnapshot, ProductsClient } from '../modules/products/products-client';
+import { unavailableCatalogItemsError } from '../modules/orders/order-errors';
+import {
+  isProductPurchasable,
+  type ProductSnapshot,
+  type ProductsClient,
+} from '../modules/products/products-client';
 import { CourierLocationService } from '../modules/tracking/courier-location-service';
 import type { OrdersGateway } from '../ws/orders-gateway';
 
@@ -445,10 +450,9 @@ const loadProductsById = async (
 
   const missing = results.filter(result => !result.product).map(result => result.id);
   if (missing.length > 0) {
-    throw new HttpError(409, {
-      title: 'Invalid items',
-      detail: `Catalog items not found: ${missing.join(', ')}`,
-    });
+    throw unavailableCatalogItemsError(
+      missing.map(productId => ({ productId, availabilityStatus: 'NOT_FOUND' })),
+    );
   }
 
   return new Map(results.map(result => [result.id, result.product!] as const));
@@ -463,14 +467,17 @@ const buildValidatedOrderItems = async (
 ): Promise<{ items: OrderItemInput[]; currency: string }> => {
   const productMap = await loadProductsById(items, productsClient, authorization);
 
-  const unavailable = Array.from(productMap.values())
-    .filter(product => !product.available)
-    .map(product => product.id);
+  const unavailable = Array.from(productMap.values()).filter(
+    product => !isProductPurchasable(product),
+  );
   if (unavailable.length > 0) {
-    throw new HttpError(409, {
-      title: 'Unavailable items',
-      detail: `Catalog items not available: ${unavailable.join(', ')}`,
-    });
+    throw unavailableCatalogItemsError(
+      unavailable.map(product => ({
+        productId: product.id,
+        name: product.name,
+        availabilityStatus: product.availabilityStatus,
+      })),
+    );
   }
 
   const wrongMerchant = Array.from(productMap.values())
@@ -551,9 +558,11 @@ const toCreateOrderInput = (
   actor: AuthenticatedUser,
   items: OrderItemInput[],
   currency: string,
+  courierCandidates: CreateOrderInput['courierCandidates'],
 ): CreateOrderInput => ({
   merchantId: body.merchantId,
   customerId: actor.id,
+  courierCandidates,
   fulfillmentType: body.fulfillmentType,
   address: normalizeAddress(body.address),
   items,
@@ -759,16 +768,28 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
       }
 
       assertMerchantScopeForOrder(actor, body.merchantId);
-      const validated = await buildValidatedOrderItems(
-        body.items,
-        body.merchantId,
-        body.currency,
-        deps.productsClient,
-        authorization,
+      const [validated, references] = await Promise.all([
+        buildValidatedOrderItems(
+          body.items,
+          body.merchantId,
+          body.currency,
+          deps.productsClient,
+          authorization,
+        ),
+        deps.authClient.lookupReferences({ allCouriers: true }),
+      ]);
+      const courierCandidates = references.couriers.flatMap(courier =>
+        courier.user?.id ? [{ id: courier.id, userId: courier.user.id }] : [],
       );
 
       const order = await orderService.createOrder(
-        toCreateOrderInput(body, actor, validated.items, validated.currency),
+        toCreateOrderInput(
+          body,
+          actor,
+          validated.items,
+          validated.currency,
+          courierCandidates,
+        ),
       );
       const response = presentOrder(order);
 
@@ -825,9 +846,7 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
       const references = await deps.authClient.lookupReferences({
         courierIds: [body.courierId],
       });
-      const courier = references.couriers.find(
-        candidate => candidate.id === body.courierId,
-      );
+      const courier = references.couriers.find(candidate => candidate.id === body.courierId);
       const courierUserId = courier?.user?.id;
       if (!courierUserId) {
         throw new HttpError(404, {

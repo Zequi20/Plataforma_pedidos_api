@@ -1,7 +1,12 @@
 import type { Express, Request, RequestHandler } from 'express';
 import { Router } from 'express';
 import multer from 'multer';
-import { CatalogItemType, type PrismaClient, type Product } from '#prisma/client';
+import {
+  CatalogItemType,
+  ProductAvailabilityStatus,
+  type PrismaClient,
+  type Product,
+} from '#prisma/client';
 import type { Buffer as NodeBuffer } from 'node:buffer';
 import type { Redis } from 'ioredis';
 import type { Logger, AuthenticatedUser } from '@apipedidos/shared';
@@ -16,14 +21,20 @@ import {
   ProductService,
   type CreateProductInput,
   type ListProductsFilters,
-  type UpdateProductInput
+  type UpdateProductInput,
 } from '../modules/products/product-service';
+import { availabilityFiltersForActor } from '../modules/products/product-visibility';
 import {
   parseProductImportWorkbook,
   ProductImportParseError,
-  type ProductImportParseResult
+  type ProductImportParseResult,
 } from '../modules/products/product-import-parser';
-import { presentProduct, presentProducts, type ProductReferenceLookup } from '../modules/products/product-presenter';
+import {
+  presentProduct,
+  presentProducts,
+  type ProductReferenceLookup,
+} from '../modules/products/product-presenter';
+import type { ProductsGateway } from '../ws/products-gateway';
 
 interface ProductsDependencies {
   logger: Logger;
@@ -31,13 +42,19 @@ interface ProductsDependencies {
   redis: Redis;
   authenticate: RequestHandler;
   authClient: AuthClient;
+  gateway?: Pick<ProductsGateway, 'emitCatalogUpdated'>;
 }
 
-const numericIdSchema = z.union([z.coerce.number().int().positive(), z.string().regex(/^\d+$/)]).transform(value =>
-  Number(value)
-);
+const numericIdSchema = z
+  .union([z.coerce.number().int().positive(), z.string().regex(/^\d+$/)])
+  .transform(value => Number(value));
 
 const catalogItemTypeSchema = z.string().trim().toUpperCase().pipe(z.nativeEnum(CatalogItemType));
+const productAvailabilityStatusSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .pipe(z.nativeEnum(ProductAvailabilityStatus));
 
 const createProductSchema = z.object({
   merchantId: numericIdSchema,
@@ -48,17 +65,18 @@ const createProductSchema = z.object({
   price: z.number().positive(),
   currency: z.string().length(3),
   available: z.boolean().optional(),
-  metadata: z.record(z.string(), z.unknown()).optional()
+  availabilityStatus: productAvailabilityStatusSchema.optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 const updateProductSchema = createProductSchema
   .partial()
   .extend({
     merchantId: numericIdSchema.optional(),
-    price: z.number().positive().optional()
+    price: z.number().positive().optional(),
   })
   .refine(data => Object.keys(data).length > 0, {
-    message: 'At least one field must be provided'
+    message: 'At least one field must be provided',
   });
 
 const listProductsQuerySchema = z.object({
@@ -76,10 +94,11 @@ const listProductsQuerySchema = z.object({
       if (typeof value === 'boolean') return value;
       return value.toLowerCase() === 'true';
     }),
+  availabilityStatus: productAvailabilityStatusSchema.optional(),
   q: z.string().optional(),
   limit: z.coerce.number().int().positive().max(100).optional(),
   cursor: z.coerce.number().int().positive().optional(),
-  expand: z.union([z.string(), z.array(z.string())]).optional()
+  expand: z.union([z.string(), z.array(z.string())]).optional(),
 });
 
 type ProductExpandField = 'merchant';
@@ -91,7 +110,9 @@ const parseProductExpand = (value: unknown): Set<ProductExpandField> => {
     return new Set<ProductExpandField>();
   }
 
-  const rawValues = (Array.isArray(value) ? value : String(value).split(',')).map(raw => String(raw));
+  const rawValues = (Array.isArray(value) ? value : String(value).split(',')).map(raw =>
+    String(raw),
+  );
   const expanded = new Set<ProductExpandField>();
 
   for (const raw of rawValues) {
@@ -104,9 +125,7 @@ const parseProductExpand = (value: unknown): Set<ProductExpandField> => {
   return expanded;
 };
 
-type AsyncRequestHandler = (
-  ...args: Parameters<RequestHandler>
-) => Promise<void>;
+type AsyncRequestHandler = (...args: Parameters<RequestHandler>) => Promise<void>;
 
 const wrapAsync = (handler: AsyncRequestHandler): RequestHandler => {
   return (req, res, next) => {
@@ -118,7 +137,7 @@ const maxImportFileSizeBytes = 5 * 1024 * 1024;
 const allowedImportMimeTypes = new Set([
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   'application/octet-stream',
-  'application/zip'
+  'application/zip',
 ]);
 
 const isXlsxFile = (file: Express.Multer.File): boolean =>
@@ -129,21 +148,21 @@ const productImportUpload = multer({
   storage: multer.memoryStorage(),
   limits: {
     fileSize: maxImportFileSizeBytes,
-    files: 1
+    files: 1,
   },
   fileFilter: (_req, file, callback) => {
     if (!isXlsxFile(file)) {
       callback(
         new HttpError(400, {
           title: 'Invalid import file',
-          detail: 'Only .xlsx files are supported'
-        })
+          detail: 'Only .xlsx files are supported',
+        }),
       );
       return;
     }
 
     callback(null, true);
-  }
+  },
 }).single('file');
 
 const uploadProductImportFile: RequestHandler = (req, res, next) => {
@@ -161,8 +180,8 @@ const uploadProductImportFile: RequestHandler = (req, res, next) => {
           detail:
             error.code === 'LIMIT_FILE_SIZE'
               ? 'The uploaded file exceeds the 5 MB limit'
-              : error.message
-        })
+              : error.message,
+        }),
       );
       return;
     }
@@ -178,7 +197,7 @@ const parseProductImportFile = async (buffer: NodeBuffer): Promise<ProductImport
     if (error instanceof ProductImportParseError) {
       throw new HttpError(400, {
         title: error.title,
-        detail: error.detail
+        detail: error.detail,
       });
     }
 
@@ -204,7 +223,7 @@ const requireActor = (req: RequestWithMaybeUser): AuthenticatedUser => {
 
   throw new HttpError(401, {
     title: 'Unauthorized',
-    detail: 'User session missing'
+    detail: 'User session missing',
   });
 };
 
@@ -218,15 +237,18 @@ const requireProductId = (params: { productId?: string }): number => {
 
   throw new HttpError(400, {
     title: 'Invalid request',
-    detail: 'Product identifier is required and must be a positive integer'
+    detail: 'Product identifier is required and must be a positive integer',
   });
 };
 
 const buildReferenceMap = <T extends { id: number }>(items: T[]): Record<number, T> => {
-  return items.reduce((acc, item) => {
-    acc[item.id] = item;
-    return acc;
-  }, {} as Record<number, T>);
+  return items.reduce(
+    (acc, item) => {
+      acc[item.id] = item;
+      return acc;
+    },
+    {} as Record<number, T>,
+  );
 };
 
 const toCreateProductInput = (body: z.infer<typeof createProductSchema>): CreateProductInput => ({
@@ -238,12 +260,13 @@ const toCreateProductInput = (body: z.infer<typeof createProductSchema>): Create
   price: body.price,
   currency: body.currency.toUpperCase(),
   available: body.available,
-  metadata: body.metadata
+  availabilityStatus: body.availabilityStatus,
+  metadata: body.metadata,
 });
 
 const toUpdateProductInput = (
   productId: number,
-  body: z.infer<typeof updateProductSchema>
+  body: z.infer<typeof updateProductSchema>,
 ): UpdateProductInput => ({
   id: productId,
   merchantId: body.merchantId,
@@ -254,22 +277,24 @@ const toUpdateProductInput = (
   price: body.price,
   currency: body.currency?.toUpperCase(),
   available: body.available,
-  metadata: body.metadata
+  availabilityStatus: body.availabilityStatus,
+  metadata: body.metadata,
 });
 
 const toListFilters = (query: z.infer<typeof listProductsQuerySchema>): ListProductsFilters => ({
   merchantId: query.merchantId,
   type: query.type,
   available: query.available,
+  availabilityStatus: query.availabilityStatus,
   query: query.q,
   limit: query.limit,
-  cursor: query.cursor
+  cursor: query.cursor,
 });
 
 const resolveProductReferences = async (
   products: Product[],
   expand: Set<ProductExpandField>,
-  authClient: AuthClient
+  authClient: AuthClient,
 ): Promise<ProductReferenceLookup | undefined> => {
   if (!expand.has('merchant')) {
     return undefined;
@@ -292,24 +317,24 @@ export const registerProductRoutes = (app: Express, deps: ProductsDependencies):
     createRateLimiter(deps.redis, {
       keyPrefix: `${env.SERVICE_NAME}:products:create`,
       limit: 30,
-      windowMs: 60_000
-    })
+      windowMs: 60_000,
+    }),
   );
 
   const mutateLimiter = wrapAsync(
     createRateLimiter(deps.redis, {
       keyPrefix: `${env.SERVICE_NAME}:products:update`,
       limit: 60,
-      windowMs: 60_000
-    })
+      windowMs: 60_000,
+    }),
   );
 
   const importLimiter = wrapAsync(
     createRateLimiter(deps.redis, {
       keyPrefix: `${env.SERVICE_NAME}:products:import`,
       limit: 10,
-      windowMs: 60_000
-    })
+      windowMs: 60_000,
+    }),
   );
 
   router.post(
@@ -325,13 +350,21 @@ export const registerProductRoutes = (app: Express, deps: ProductsDependencies):
       if (actor.role !== 'ADMIN' && actor.merchantId && actor.merchantId !== body.merchantId) {
         throw new HttpError(403, {
           title: 'Forbidden',
-          detail: 'Cannot create products for another merchant'
+          detail: 'Cannot create products for another merchant',
         });
       }
 
       const product = await productService.createProduct(toCreateProductInput(body));
+      deps.gateway?.emitCatalogUpdated({
+        action: 'CREATED',
+        merchantId: product.merchantId,
+        productId: product.id,
+        available: product.available,
+        availabilityStatus: product.availabilityStatus,
+        updatedAt: product.updatedAt.toISOString(),
+      });
       res.status(201).json(presentProduct(product));
-    })
+    }),
   );
 
   router.post(
@@ -345,14 +378,14 @@ export const registerProductRoutes = (app: Express, deps: ProductsDependencies):
       if (!actor.merchantId) {
         throw new HttpError(400, {
           title: 'Invalid session',
-          detail: 'Current session is not linked to a merchant'
+          detail: 'Current session is not linked to a merchant',
         });
       }
 
       if (!req.file) {
         throw new HttpError(400, {
           title: 'Invalid import file',
-          detail: 'A .xlsx file must be provided in the "file" form field'
+          detail: 'A .xlsx file must be provided in the "file" form field',
         });
       }
 
@@ -361,8 +394,16 @@ export const registerProductRoutes = (app: Express, deps: ProductsDependencies):
         merchantId: actor.merchantId,
         totalRows: parsed.totalRows,
         rows: parsed.rows,
-        errors: parsed.errors
+        errors: parsed.errors,
       });
+
+      if (result.created > 0) {
+        deps.gateway?.emitCatalogUpdated({
+          action: 'IMPORTED',
+          merchantId: actor.merchantId,
+          updatedAt: new Date().toISOString(),
+        });
+      }
 
       deps.logger.info(
         {
@@ -370,13 +411,13 @@ export const registerProductRoutes = (app: Express, deps: ProductsDependencies):
           merchantId: actor.merchantId,
           processed: result.processed,
           created: result.created,
-          failed: result.failed
+          failed: result.failed,
         },
-        'Products imported from Excel'
+        'Products imported from Excel',
       );
 
       res.status(200).json(result);
-    })
+    }),
   );
 
   router.get(
@@ -392,15 +433,21 @@ export const registerProductRoutes = (app: Express, deps: ProductsDependencies):
         query.merchantId = actor.merchantId;
       }
 
-      const filters = toListFilters(query);
+      const filters: ListProductsFilters = {
+        ...toListFilters(query),
+        ...availabilityFiltersForActor(actor, {
+          available: query.available,
+          availabilityStatus: query.availabilityStatus,
+        }),
+      };
       const products = await productService.listProducts(filters);
       const references = await resolveProductReferences(products, expand, deps.authClient);
 
       res.status(200).json({
         data: presentProducts(products, references),
-        cursor: products.length > 0 ? products[products.length - 1]?.id : null
+        cursor: products.length > 0 ? products[products.length - 1]?.id : null,
       });
-    })
+    }),
   );
 
   router.get(
@@ -415,19 +462,19 @@ export const registerProductRoutes = (app: Express, deps: ProductsDependencies):
       if (!product) {
         throw new HttpError(404, {
           title: 'Product not found',
-          detail: 'Product does not exist'
+          detail: 'Product does not exist',
         });
       }
 
       if (actor.role !== 'ADMIN' && actor.merchantId && actor.merchantId !== product.merchantId) {
         throw new HttpError(403, {
           title: 'Forbidden',
-          detail: 'Cannot access products from another merchant'
+          detail: 'Cannot access products from another merchant',
         });
       }
 
       res.status(200).json(presentProduct(product));
-    })
+    }),
   );
 
   router.patch(
@@ -444,20 +491,28 @@ export const registerProductRoutes = (app: Express, deps: ProductsDependencies):
       if (!existing) {
         throw new HttpError(404, {
           title: 'Product not found',
-          detail: 'Product does not exist'
+          detail: 'Product does not exist',
         });
       }
 
       if (actor.role !== 'ADMIN' && actor.merchantId && actor.merchantId !== existing.merchantId) {
         throw new HttpError(403, {
           title: 'Forbidden',
-          detail: 'Cannot modify products from another merchant'
+          detail: 'Cannot modify products from another merchant',
         });
       }
 
       const updated = await productService.updateProduct(toUpdateProductInput(productId, body));
+      deps.gateway?.emitCatalogUpdated({
+        action: 'UPDATED',
+        merchantId: updated.merchantId,
+        productId: updated.id,
+        available: updated.available,
+        availabilityStatus: updated.availabilityStatus,
+        updatedAt: updated.updatedAt.toISOString(),
+      });
       res.status(200).json(presentProduct(updated));
-    })
+    }),
   );
 
   router.delete(
@@ -473,20 +528,28 @@ export const registerProductRoutes = (app: Express, deps: ProductsDependencies):
       if (!existing) {
         throw new HttpError(404, {
           title: 'Product not found',
-          detail: 'Product does not exist'
+          detail: 'Product does not exist',
         });
       }
 
       if (actor.role !== 'ADMIN' && actor.merchantId && actor.merchantId !== existing.merchantId) {
         throw new HttpError(403, {
           title: 'Forbidden',
-          detail: 'Cannot delete products from another merchant'
+          detail: 'Cannot delete products from another merchant',
         });
       }
 
-      await productService.deleteProduct(productId);
+      const deleted = await productService.deleteProduct(productId);
+      deps.gateway?.emitCatalogUpdated({
+        action: 'DELETED',
+        merchantId: deleted.merchantId,
+        productId: deleted.id,
+        available: false,
+        availabilityStatus: 'INACTIVE',
+        updatedAt: new Date().toISOString(),
+      });
       res.status(204).send();
-    })
+    }),
   );
 
   app.use('/api/v1', router);

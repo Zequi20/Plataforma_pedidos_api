@@ -205,7 +205,7 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
        -H 'Idempotency-Key: ORD-001' \
        -d '{ "merchantId": 101, "fulfillmentType": "DELIVERY", "address": "742 Evergreen Terrace", "currency": "PYG", "items": [{ "productId": 1001, "quantity": 2 }] }'
      ```
-   - Crear pedido para retiro en tienda (sin repartidor):
+   - Crear pedido para retiro en tienda (también se autoasigna):
      ```bash
      curl -X POST http://localhost:3002/api/v1/orders \
        -H 'Authorization: Bearer <customer-token>' \
@@ -213,14 +213,16 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
        -H 'Idempotency-Key: ORD-002' \
        -d '{ "merchantId": 101, "fulfillmentType": "PICKUP", "currency": "PYG", "items": [{ "productId": 1001, "quantity": 1 }] }'
      ```
+   - Todos los pedidos se crean en `ASSIGNED` (versión `1`) con el repartidor activo de menor carga.
    - Cambiar estado con control de versión:
      ```bash
      curl -X PATCH http://localhost:3002/api/v1/orders/<orderId>/status \
-       -H 'Authorization: Bearer <merchant-token>' \
+       -H 'Authorization: Bearer <courier-token>' \
        -H 'Content-Type: application/json' \
-       -d '{ "toStatus": "CONFIRMED", "expectedVersion": 0 }'
+       -d '{ "toStatus": "PICKED_UP", "expectedVersion": 1 }'
      ```
-   - Asignar repartidor (`POST /orders/{id}/assign`) y listar pedidos filtrando por `status`, `merchantId`, etc.
+   - La asignación manual (`POST /orders/{id}/assign`) queda disponible para recuperar pedidos
+     anteriores que todavía no tengan repartidor.
    - `productId` se mantiene por compatibilidad y referencia un ítem de catálogo (`PRODUCT` o `SERVICE`).
 4. **Tiempo real:** conecta un cliente Socket.IO (`path` por defecto `/ws`) autenticado con Bearer token, y únete a `room:order:{orderId}` (vía `orders.join`) para recibir `orders.updated`.
 

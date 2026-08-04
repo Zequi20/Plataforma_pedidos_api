@@ -5,7 +5,9 @@ import { createLogger } from '@apipedidos/shared';
 import { env } from './env';
 import { getPrismaClient } from './infra/prisma';
 import { getRedisClient } from './infra/redis';
+import { AuthClient } from './modules/auth/auth-client';
 import { createApp } from './server';
+import { ProductsGateway } from './ws/products-gateway';
 
 const logger = createLogger({ serviceName: env.SERVICE_NAME });
 
@@ -31,9 +33,12 @@ const closeServer = (server: HttpServer): Promise<void> => {
 const bootstrap = async (): Promise<void> => {
   const prisma = getPrismaClient();
   const redis = getRedisClient();
-  const app = createApp({ logger, prisma, redis });
+  const authClient = new AuthClient(logger);
+  const gateway = new ProductsGateway(logger, authClient);
+  const app = createApp({ logger, prisma, redis, authClient, gateway });
 
   const httpServer = createServer(app);
+  gateway.initialize(httpServer);
 
   const server = httpServer.listen(env.PORT, '0.0.0.0');
   await waitForServer(server);

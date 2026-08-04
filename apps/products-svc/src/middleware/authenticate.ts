@@ -5,10 +5,10 @@ import {
   listPermissionsForRoles,
   type AuthenticatedUser,
   type Permission,
-  type RoleName
+  type RoleName,
 } from '@apipedidos/shared';
 
-import type { AuthClient } from '../modules/auth/auth-client';
+import type { AuthClient, IntrospectResponse } from '../modules/auth/auth-client';
 
 const ALL_ROLES: RoleName[] = ['ADMIN', 'MERCHANT', 'COURIER', 'CUSTOMER'];
 const KNOWN_PERMISSIONS = new Set<Permission>(listPermissionsForRoles(ALL_ROLES));
@@ -36,6 +36,29 @@ const coerceRoles = (payload: { roles?: string[]; role?: string }): RoleName[] =
   return ['CUSTOMER'];
 };
 
+export const authenticatedUserFromIntrospection = (
+  introspection: IntrospectResponse,
+): AuthenticatedUser | undefined => {
+  if (!introspection.active) {
+    return undefined;
+  }
+
+  const roles = coerceRoles(introspection);
+  const primaryRole = roles[0] ?? 'CUSTOMER';
+  const permissions = coercePermissions(introspection.perms);
+  const merchantId = introspection.merchantId ? Number(introspection.merchantId) : undefined;
+
+  return {
+    id: introspection.sub,
+    role: primaryRole,
+    roles,
+    permissions,
+    email: introspection.email,
+    merchantId: merchantId && Number.isFinite(merchantId) ? merchantId : undefined,
+    courierId: introspection.courierId ?? undefined,
+  };
+};
+
 export const createAuthenticate = (authClient: AuthClient): RequestHandler => {
   return (req: Request, _res: Response, next: NextFunction) => {
     void (async () => {
@@ -43,7 +66,7 @@ export const createAuthenticate = (authClient: AuthClient): RequestHandler => {
       if (!header) {
         throw new HttpError(401, {
           title: 'Unauthorized',
-          detail: 'Authorization header is required'
+          detail: 'Authorization header is required',
         });
       }
 
@@ -51,33 +74,26 @@ export const createAuthenticate = (authClient: AuthClient): RequestHandler => {
       if (!token || scheme.toLowerCase() !== 'bearer') {
         throw new HttpError(401, {
           title: 'Unauthorized',
-          detail: 'Invalid authorization header format'
+          detail: 'Invalid authorization header format',
         });
       }
 
       const introspection = await authClient.introspect(token);
-      
+
       if (!introspection.active) {
         throw new HttpError(401, {
           title: 'Unauthorized',
-          detail: 'Session is no longer valid'
+          detail: 'Session is no longer valid',
         });
       }
 
-      const roles = coerceRoles(introspection);
-      const primaryRole = roles[0] ?? 'CUSTOMER';
-      const permissions = coercePermissions(introspection.perms);
-      const merchantId = introspection.merchantId ? Number(introspection.merchantId) : undefined;
-
-      const user: AuthenticatedUser = {
-        id: introspection.sub,
-        role: primaryRole,
-        roles,
-        permissions,
-        email: introspection.email,
-        merchantId: merchantId && Number.isFinite(merchantId) ? merchantId : undefined,
-        courierId: introspection.courierId
-      };
+      const user = authenticatedUserFromIntrospection(introspection);
+      if (!user) {
+        throw new HttpError(401, {
+          title: 'Unauthorized',
+          detail: 'Session is no longer valid',
+        });
+      }
 
       req.user = user;
       next();
