@@ -94,7 +94,30 @@ docker compose --env-file .dev.docker up --build
 | `pnpm test` | Ejecuta los scripts de pruebas (placeholders por defecto) |
 | `pnpm migrate` | Ejecuta migraciones Prisma (`migrate deploy`) en todos los servicios |
 | `pnpm db:seed` | Ejecuta scripts de seeds |
+| `pnpm db:seed:external` | Ejecuta seeds en una URL PostgreSQL externa |
 | `pnpm format` | Aplica formato Prettier |
+
+### Seeds en una base externa
+
+Primero aplica las migraciones remotas con `./migrate-render.sh`. Después ejecuta:
+
+```bash
+pnpm db:seed:external
+```
+
+El script solicita de forma oculta la External Database URL y el password del administrador. Para
+automatización se pueden proporcionar las variables sin pasar secretos como argumentos:
+
+```bash
+EXTERNAL_DATABASE_URL='postgresql://...' \
+SEED_ADMIN_EMAILS='admin@example.com' \
+SEED_ADMIN_PASSWORD='password-seguro' \
+pnpm db:seed:external -- --yes
+```
+
+Los seeds se ejecutan en orden sobre los schemas `auth`, `products` y `orders`. `notify` se omite
+porque no contiene datos iniciales. Los seeds se pueden volver a ejecutar sin duplicar los datos
+demo.
 
 ## Docker (infra + servicios)
 

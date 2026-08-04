@@ -3,6 +3,19 @@ import { PrismaClient, OrderStatus, OrderFulfillmentType, Prisma } from '#prisma
 const prisma = new PrismaClient();
 
 const seed = async (): Promise<void> => {
+  const existingDemoOrder = await prisma.order.findFirst({
+    where: {
+      customerId: 201,
+      merchantId: 1,
+      notes: 'Seeded order'
+    },
+    select: { id: true }
+  });
+
+  if (existingDemoOrder) {
+    return;
+  }
+
   await prisma.order.create({
     data: {
       customerId: 201,

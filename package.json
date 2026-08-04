@@ -13,6 +13,7 @@
     "migrate": "pnpm run -r --filter \"./apps/*\" migrate",
     "migrate:render": "bash ./migrate-render.sh",
     "db:seed": "pnpm run -r --filter \"./apps/*\" db:seed",
+    "db:seed:external": "bash ./seed-external.sh",
     "format": "pnpm exec prettier --write \"**/*.{ts,tsx,js,json,md}\""
   },
   "devDependencies": {
