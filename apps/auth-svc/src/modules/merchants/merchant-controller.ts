@@ -76,11 +76,15 @@ export class MerchantController {
   update = async (req: Request, res: Response): Promise<void> => {
     const merchantId = merchantIdSchema.parse(req.params.merchantId);
     const body = updateSchema.parse(req.body);
+    const metadataIsOpen =
+      body.metadata !== null && typeof body.metadata?.isOpen === 'boolean'
+        ? body.metadata.isOpen
+        : undefined;
     const merchant = await this.merchantService.updateMerchant(merchantId, {
       name: body.name,
       contactEmail: body.contactEmail,
       deliveryCost: body.deliveryCost,
-      isOpen: body.isOpen,
+      isOpen: body.isOpen ?? metadataIsOpen,
       metadata: body.metadata as Prisma.InputJsonValue | null | undefined,
     });
 

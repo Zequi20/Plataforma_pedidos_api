@@ -265,7 +265,11 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             name: { type: 'string', minLength: 1, maxLength: 255 },
             contactEmail: { type: 'string', format: 'email', nullable: true },
             deliveryCost: { type: 'number', minimum: 0 },
-            isOpen: { type: 'boolean' },
+            isOpen: {
+              type: 'boolean',
+              description:
+                'Canonical open/closed status. metadata.isOpen is also accepted for backwards compatibility.',
+            },
             metadata: { type: 'object', additionalProperties: true, nullable: true },
           },
           minProperties: 1,

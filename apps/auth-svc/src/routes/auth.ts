@@ -7,7 +7,7 @@ import type { Logger } from 'pino';
 import { env } from '../env';
 import { authenticate } from '../middleware/authenticate';
 import { authenticateService } from '../middleware/authenticate-service';
-import { authorize } from '../middleware/authorize';
+import { authorize, authorizeMerchantManagement } from '../middleware/authorize';
 import { createRateLimiter } from '../middleware/rate-limit';
 import { AuthController } from '../modules/auth/auth-controller';
 import { PasswordResetService } from '../modules/auth/password-reset-service';
@@ -161,7 +161,7 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
   router.patch(
     '/merchants/:merchantId',
     authenticate,
-    authorize('auth.users:manage'),
+    authorizeMerchantManagement,
     asRequestHandler(merchantController.update)
   );
 
