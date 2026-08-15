@@ -24,6 +24,15 @@ const DELIVERY_ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   CANCELED: []
 };
 
+const PICKUP_ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
+  PLACED: [OrderStatus.CONFIRMED, OrderStatus.CANCELED],
+  CONFIRMED: [OrderStatus.DELIVERED, OrderStatus.CANCELED],
+  ASSIGNED: [],
+  PICKED_UP: [],
+  DELIVERED: [],
+  CANCELED: []
+};
+
 const CUSTOM_ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   PLACED: [OrderStatus.CANCELED],
   CONFIRMED: [OrderStatus.CANCELED],
@@ -34,12 +43,8 @@ const CUSTOM_ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
 };
 
 const ASSIGNMENT_ALLOWED_STATUSES: OrderStatus[] = [OrderStatus.CONFIRMED];
-const ITEMS_UPDATE_ALLOWED_STATUSES: OrderStatus[] = [
-  OrderStatus.PLACED,
-  OrderStatus.CONFIRMED,
-  OrderStatus.ASSIGNED
-];
-const AUTO_ASSIGNMENT_LOCK_KEY = 'order-auto-assignment';
+const ITEMS_UPDATE_ALLOWED_STATUSES: OrderStatus[] = [OrderStatus.PLACED, OrderStatus.CONFIRMED];
+const CUSTOM_ORDER_AUTO_ASSIGNMENT_LOCK_KEY = 'custom-order-auto-assignment';
 
 const advisoryKey = (orderId: number | string): bigint => {
   const hash = createHash('sha256').update(orderId.toString()).digest('hex');
@@ -161,7 +166,6 @@ export interface OrderItemInput {
 export interface CreateOrderInput {
   merchantId: number;
   customerId: number;
-  courierCandidates: CourierAssignmentCandidate[];
   fulfillmentType: OrderFulfillmentType;
   address?: string | null;
   items: OrderItemInput[];
@@ -283,7 +287,7 @@ export class OrderService {
     tx: Prisma.TransactionClient,
     candidates: CourierAssignmentCandidate[]
   ): Promise<CourierAssignmentCandidate> {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${advisoryKey(AUTO_ASSIGNMENT_LOCK_KEY)})`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${advisoryKey(CUSTOM_ORDER_AUTO_ASSIGNMENT_LOCK_KEY)})`;
 
     const assignmentCounts = await this.repository.countActiveAssignmentsByCourierIds(
       candidates.map(candidate => candidate.id),
@@ -294,7 +298,7 @@ export class OrderService {
     if (!courier) {
       throw new HttpError(409, {
         title: 'No couriers available',
-        detail: 'An order requires at least one active courier for automatic assignment'
+        detail: 'A custom delivery order requires at least one active courier for automatic assignment'
       });
     }
 
@@ -354,7 +358,6 @@ export class OrderService {
 
     const orderId = await this.prisma.$transaction(
       async tx => {
-        const courier = await this.selectCourierForAutomaticAssignment(tx, input.courierCandidates);
         const order = await this.repository.create(
           {
             customerId: input.customerId,
@@ -396,9 +399,8 @@ export class OrderService {
         );
 
         await this.persistOutboxEvent(tx, outbox);
-        await this.automaticallyAssignOrder(tx, order, courier, input.createdBy);
 
-        this.logger.info({ orderId: order.id }, 'Order created and automatically assigned');
+        this.logger.info({ orderId: order.id }, 'Order created');
         return order.id;
       },
       {
@@ -499,6 +501,13 @@ export class OrderService {
 
         this.ensureAssignmentAllowed(order, input);
 
+        if (order.fulfillmentType === OrderFulfillmentType.PICKUP) {
+          throw new HttpError(409, {
+            title: 'Order cannot be assigned',
+            detail: 'Pickup orders do not require courier assignment'
+          });
+        }
+
         const assignmentAllowed =
           order.orderType === OrderType.CUSTOM
             ? order.status === OrderStatus.PLACED
@@ -593,7 +602,7 @@ export class OrderService {
           return;
         }
 
-        const allowedStatuses = this.resolveAllowedTransitions(order.status, order.orderType);
+        const allowedStatuses = this.resolveAllowedTransitions(order.status, order.fulfillmentType, order.orderType);
         if (!allowedStatuses.includes(input.toStatus)) {
           throw new HttpError(409, {
             title: 'Invalid transition',
@@ -1050,12 +1059,16 @@ export class OrderService {
 
   private resolveAllowedTransitions(
     currentStatus: OrderStatus,
+    fulfillmentType: OrderFulfillmentType,
     orderType: OrderType
   ): OrderStatus[] {
     if (orderType === OrderType.CUSTOM) {
       return CUSTOM_ORDER_TRANSITIONS[currentStatus] ?? [];
     }
 
-    return DELIVERY_ORDER_TRANSITIONS[currentStatus] ?? [];
+    const transitions =
+      fulfillmentType === OrderFulfillmentType.PICKUP ? PICKUP_ORDER_TRANSITIONS : DELIVERY_ORDER_TRANSITIONS;
+
+    return transitions[currentStatus] ?? [];
   }
 }

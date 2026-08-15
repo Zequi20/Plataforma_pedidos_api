@@ -578,11 +578,9 @@ const toCreateOrderInput = (
   actor: AuthenticatedUser,
   items: OrderItemInput[],
   currency: string,
-  courierCandidates: CreateOrderInput['courierCandidates'],
 ): CreateOrderInput => ({
   merchantId: body.merchantId,
   customerId: actor.id,
-  courierCandidates,
   fulfillmentType: body.fulfillmentType,
   address: normalizeAddress(body.address),
   items,
@@ -788,29 +786,17 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
       }
 
       assertMerchantScopeForOrder(actor, body.merchantId);
-      const [validated, references] = await Promise.all([
-        buildValidatedOrderItems(
-          body.items,
-          body.merchantId,
-          body.currency,
-          deps.productsClient,
-          authorization,
-        ),
-        deps.authClient.lookupReferences({ allCouriers: true }),
-      ]);
-      const courierCandidates = references.couriers.flatMap(courier =>
-        courier.user?.id ? [{ id: courier.id, userId: courier.user.id }] : [],
+      const validated = await buildValidatedOrderItems(
+        body.items,
+        body.merchantId,
+        body.currency,
+        deps.productsClient,
+        authorization,
       );
       assertOrderFulfillmentCompatibility(validated.products, body.fulfillmentType);
 
       const order = await orderService.createOrder(
-        toCreateOrderInput(
-          body,
-          actor,
-          validated.items,
-          validated.currency,
-          courierCandidates,
-        ),
+        toCreateOrderInput(body, actor, validated.items, validated.currency),
       );
       const response = presentOrder(order);
 

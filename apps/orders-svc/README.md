@@ -7,7 +7,8 @@ Servicio responsable de la gestión completa del ciclo de vida de pedidos en Api
 - Creación idempotente de pedidos (`POST /orders`) por clientes.
 - Validación de catálogo al crear pedidos (existencia, disponibilidad, moneda y merchant).
 - Transiciones de estado con bloqueo optimista y validaciones de máquina de estados.
-- Asignación automática de todos los pedidos al repartidor activo con menor carga, protegida con
+- Asignación manual de pedidos de catálogo `DELIVERY` después de su confirmación.
+- Asignación automática de pedidos libres al repartidor activo con menor carga, protegida con
   `pg_advisory_xact_lock` para evitar carreras.
 - Historial de cambios y publicación de eventos en Outbox + Redis Stream `orders.events`.
 - Consultas filtradas por rol (cliente, comercio, repartidor, administrador).
@@ -127,13 +128,11 @@ curl -X POST http://localhost:3002/api/v1/orders/custom \
   }'
 ```
 
-Al crear cualquier pedido —catálogo `DELIVERY`, catálogo `PICKUP` o libre— el backend lo asigna
-automáticamente al repartidor activo con menos pedidos en curso (`ASSIGNED` o `PICKED_UP`). Si hay
-empate entre los repartidores con menor carga, elige uno aleatoriamente. La creación es rechazada
-con `409` si no existe ningún repartidor activo.
-
-En los pedidos libres, el repartidor asignado o un administrador confirma además el precio final
-antes de retirar el producto:
+Al crear un pedido libre, el backend lo asigna automáticamente al repartidor activo con menos
+pedidos en curso (`ASSIGNED` o `PICKED_UP`). Si hay empate entre los repartidores con menor carga,
+elige uno aleatoriamente. La creación es rechazada con `409` si no existe ningún repartidor activo.
+El repartidor asignado o un administrador confirma además el precio final antes de retirar el
+producto:
 
 ```
 curl -X PATCH http://localhost:3002/api/v1/orders/<orderId>/price \
@@ -142,14 +141,23 @@ curl -X PATCH http://localhost:3002/api/v1/orders/<orderId>/price \
   -d '{ "total": 350000, "expectedVersion": 1 }'
 ```
 
-Los pedidos de catálogo quedan en `ASSIGNED` con versión `1` desde su creación y pueden avanzar a
-`PICKED_UP` y `DELIVERED`. Mientras sigan en `ASSIGNED`, se permite agregar ítems; una vez retirados,
-los ítems ya no se pueden modificar.
+Los pedidos de catálogo se crean en `PLACED`, sin repartidor, y deben ser confirmados por el
+comercio:
 
-### Asignar repartidor manualmente (recuperación de pedidos anteriores)
+```
+curl -X PATCH http://localhost:3002/api/v1/orders/<orderId>/status \
+  -H 'Authorization: Bearer <merchant-token>' \
+  -H 'Content-Type: application/json' \
+  -d '{ "toStatus": "CONFIRMED", "expectedVersion": 0 }'
+```
 
-Los pedidos nuevos no requieren esta operación. El endpoint se mantiene para pedidos existentes
-que aún estén sin repartidor y en un estado asignable:
+Los pedidos a domicilio (`DELIVERY`) se asignan a un repartidor después de la confirmación. Los
+pedidos para retirar en el local (`PICKUP`) no admiten repartidor y el comercio los completa con la
+transición `CONFIRMED` → `DELIVERED`.
+
+### Asignar repartidor a un pedido a domicilio (comercio/admin)
+
+La asignación requiere que el pedido de catálogo `DELIVERY` esté en `CONFIRMED` y sin repartidor:
 
 ```
 curl -X POST http://localhost:3002/api/v1/orders/<orderId>/assign \
@@ -233,7 +241,7 @@ Incluyen:
 
 1. Creación idempotente con `Idempotency-Key`.
 2. Detección de conflictos de versión en transiciones.
-3. Autoasignación y balanceo por carga entre repartidores activos.
+3. Asignación concurrente de catálogo y autoasignación balanceada de pedidos libres.
 4. Tracking efímero en Redis, autorización, orden de muestras y limpieza al finalizar.
 
 ## Outbox & Notificaciones

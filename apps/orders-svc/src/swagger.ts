@@ -322,16 +322,12 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
             },
             responses: {
               '201': {
-                description:
-                  'Order created and assigned to an active courier with the lowest workload',
+                description: 'Catalog order created in PLACED status without a courier',
                 content: {
                   'application/json': {
                     schema: { $ref: '#/components/schemas/Order' },
                   },
                 },
-              },
-              '409': {
-                description: 'No active couriers are available for automatic assignment',
               },
             },
           },
@@ -636,7 +632,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
         },
         '/orders/{orderId}/assign': {
           post: {
-            summary: 'Manually assign a courier to a legacy unassigned order',
+            summary: 'Assign a courier to a confirmed delivery order',
             security: [{ bearerAuth: [] }],
             tags: ['Orders'],
             parameters: [
@@ -665,7 +661,8 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
                 },
               },
               '409': {
-                description: 'Order already assigned or version conflict',
+                description:
+                  'Order is pickup, is not confirmed, is already assigned, or has a version conflict',
               },
             },
           },
