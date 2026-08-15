@@ -1,11 +1,12 @@
 # Colección Postman para ApiPedidos
 
-Colección lista para importar y probar los cuatro microservicios (`auth-svc`, `products-svc`, `orders-svc`, `notify-svc`) usando variables de colección (sin crear environment).
+La colección se mantiene en el repositorio independiente `pedidos_api_test`, junto con sus plantillas de entorno, controles de seguridad y ejecutor para Postman CLI.
 
 ## Cómo usarla
 
-1. Importa `apipedidos.postman_collection.json` en Postman/Insomnia (Collection v2.1).
-2. Ejecuta los requests en este orden para encadenar variables (`tokens`, `ids`, versiones):
+1. Abre el repositorio `pedidos_api_test` y sigue su `README.md` para preparar el entorno local.
+2. Importa `collection/pedidos_api_test.postman_collection.json` y `environments/pedidos_api_test.postman_environment.json` en Postman (Collection v2.1).
+3. Ejecuta los requests en este orden para encadenar variables (`tokens`, `ids`, versiones):
 
 ### 1) Auth Service
 

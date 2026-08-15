@@ -841,7 +841,36 @@ export class OrderService {
   }
 
   async deleteOrder(orderId: number): Promise<void> {
-    await this.repository.deleteById(orderId);
+    const { order, deletedAt } = await this.prisma.$transaction(async tx => {
+      const currentOrder = await this.repository.findDetailedById(orderId, tx);
+      if (!currentOrder) {
+        throw new HttpError(404, {
+          title: 'Order not found',
+          detail: 'Order does not exist'
+        });
+      }
+
+      const deletionTimestamp = new Date();
+      await this.repository.deleteById(orderId, tx);
+
+      const outbox = createOutboxEvent<Prisma.InputJsonValue>(
+        ORDER_EVENT_TYPES.ORDER_DELETED,
+        formatOrderId(orderId),
+        {
+          orderId: formatOrderId(orderId),
+          customerId: currentOrder.customerId,
+          merchantId: currentOrder.merchantId,
+          courierId: currentOrder.courierId,
+          status: currentOrder.status,
+          deletedAt: deletionTimestamp.toISOString()
+        }
+      );
+      await this.persistOutboxEvent(tx, outbox);
+
+      return { order: currentOrder, deletedAt: deletionTimestamp };
+    });
+
+    this.publishRealtimeDeletion(order, deletedAt);
     this.logger.info({ orderId }, 'Order deleted');
   }
 
@@ -988,6 +1017,35 @@ export class OrderService {
     if (order.courierId) {
       this.gateway.emitToCourier(order.courierId, event, payload);
     }
+    this.gateway.emitToAdmins(event, payload);
+  }
+
+  private publishRealtimeDeletion(order: OrderWithHistory, deletedAt: Date): void {
+    const orderId = formatOrderId(order.id);
+    const merchantId = order.merchantId;
+    const event = 'order.deleted';
+    const payload: OrderRealtimePayload = {
+      id: orderId,
+      status: order.status,
+      customerId: order.customerId,
+      merchantId,
+      courierId: order.courierId,
+      version: order.version,
+      updatedAt: deletedAt.toISOString(),
+      snapshot: null,
+      deleted: true,
+      deletedAt: deletedAt.toISOString()
+    };
+
+    this.gateway.emitToOrder(orderId, event, payload);
+    this.gateway.emitToUser(order.customerId, event, payload);
+    if (merchantId) {
+      this.gateway.emitToMerchant(merchantId, event, payload);
+    }
+    if (order.courierId) {
+      this.gateway.emitToCourier(order.courierId, event, payload);
+    }
+    this.gateway.emitToAdmins(event, payload);
   }
 
   private resolveAllowedTransitions(

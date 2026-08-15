@@ -23,6 +23,8 @@ export interface OrderRealtimePayload {
   version: number;
   updatedAt: string;
   snapshot: unknown;
+  deleted?: boolean;
+  deletedAt?: string;
 }
 
 export interface CourierLocationRealtimePayload {
@@ -189,6 +191,9 @@ export class OrdersGateway {
       if (user.courierId) {
         void socket.join(this.courierRoom(user.courierId));
       }
+      if (user.roles.includes('ADMIN')) {
+        void socket.join(this.adminRoom());
+      }
       this.logger.debug({ socketId: socket.id, userId: user.id }, 'Socket connected');
 
       socket.on('orders.join', (payload: OrdersJoinPayload, ack?: SocketAck) => {
@@ -239,6 +244,13 @@ export class OrdersGateway {
       return;
     }
     this.io.to(this.courierRoom(courierId)).emit(event, payload);
+  }
+
+  emitToAdmins(event: string, payload: OrderRealtimePayload): void {
+    if (!this.io) {
+      return;
+    }
+    this.io.to(this.adminRoom()).emit(event, payload);
   }
 
   emitCourierLocationToOrder(orderId: string, payload: CourierLocationRealtimePayload): void {
@@ -438,5 +450,9 @@ export class OrdersGateway {
 
   private courierRoom(courierId: number): string {
     return `room:courier:${String(courierId)}`;
+  }
+
+  private adminRoom(): string {
+    return 'room:admin';
   }
 }

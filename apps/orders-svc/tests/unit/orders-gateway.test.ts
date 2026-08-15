@@ -100,4 +100,46 @@ describe('OrdersGateway', () => {
 
     await expect(createdEvent).resolves.toEqual(payload);
   });
+
+  it('delivers new order events to administrator sockets', async () => {
+    const logger = {
+      debug: vi.fn(),
+      warn: vi.fn(),
+    } as unknown as Logger;
+    const authClient = {
+      introspect: vi.fn().mockResolvedValue({
+        active: true,
+        sub: 1,
+        roles: ['ADMIN'],
+        perms: ['orders:read'],
+      }),
+    } as unknown as AuthClient;
+    const gateway = new OrdersGateway(logger, {} as PrismaClient, authClient);
+    const server = createServer();
+    httpServers.push(server);
+    gateway.initialize(server);
+    const port = await listen(server);
+    const socket = io(`http://127.0.0.1:${String(port)}`, {
+      path: process.env.SOCKET_PATH,
+      transports: ['websocket'],
+      auth: { token: 'Bearer admin-token' },
+    });
+    connectedSockets.push(socket);
+    await waitForConnection(socket);
+
+    const payload: OrderRealtimePayload = {
+      id: '9002',
+      status: 'PLACED',
+      customerId: 202,
+      merchantId: 102,
+      version: 1,
+      updatedAt: new Date().toISOString(),
+      snapshot: {},
+    };
+    const createdEvent = waitForEvent<OrderRealtimePayload>(socket, 'order.created');
+
+    gateway.emitToAdmins('order.created', payload);
+
+    await expect(createdEvent).resolves.toEqual(payload);
+  });
 });
