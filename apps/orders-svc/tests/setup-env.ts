@@ -133,6 +133,51 @@ const catalogProducts = new Map<number, unknown>([
       availabilityStatus: 'OUT_OF_STOCK',
     },
   ],
+  [
+    1004,
+    {
+      id: 1004,
+      merchantId: 101,
+      type: 'SERVICE',
+      sku: 'SERVICE-DELIVERY-1004',
+      name: 'Delivery service',
+      price: 25,
+      currency: 'PYG',
+      available: true,
+      availabilityStatus: 'AVAILABLE',
+      metadata: { serviceMode: 'DELIVERY' },
+    },
+  ],
+  [
+    1005,
+    {
+      id: 1005,
+      merchantId: 101,
+      type: 'SERVICE',
+      sku: 'SERVICE-PICKUP-1005',
+      name: 'In-store service',
+      price: 30,
+      currency: 'PYG',
+      available: true,
+      availabilityStatus: 'AVAILABLE',
+      metadata: { serviceMode: 'PICKUP' },
+    },
+  ],
+  [
+    1006,
+    {
+      id: 1006,
+      merchantId: 101,
+      type: 'PRODUCT',
+      sku: 'PRODUCT-PICKUP-1006',
+      name: 'Pickup-only product',
+      price: 12,
+      currency: 'PYG',
+      available: true,
+      availabilityStatus: 'AVAILABLE',
+      metadata: { serviceMode: 'PICKUP' },
+    },
+  ],
 ]);
 
 type FetchInput = string | URL | Request;

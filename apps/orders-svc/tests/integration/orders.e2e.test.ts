@@ -293,6 +293,64 @@ describe('Orders API', () => {
     expect(created.body.status).toBe(OrderStatus.ASSIGNED);
   });
 
+  it('creates a mixed product and service order when delivery is shared', async () => {
+    const created = await request()
+      .post('/api/v1/orders')
+      .set(customerHeaders())
+      .set('idempotency-key', makeIdempotencyKey())
+      .send({
+        ...createOrderPayload(),
+        items: [
+          { productId: 1001, quantity: 1 },
+          { productId: 1004, quantity: 1 },
+        ],
+      })
+      .expect(201);
+
+    expect(created.body.fulfillmentType).toBe(OrderFulfillmentType.DELIVERY);
+    expect(created.body.items).toHaveLength(2);
+  });
+
+  it('rejects a mixed order when the selected fulfillment type is not shared', async () => {
+    const response = await request()
+      .post('/api/v1/orders')
+      .set(customerHeaders())
+      .set('idempotency-key', makeIdempotencyKey())
+      .send({
+        ...createPickupOrderPayload(),
+        items: [
+          { productId: 1001, quantity: 1 },
+          { productId: 1004, quantity: 1 },
+        ],
+      })
+      .expect(409);
+
+    expect(response.body).toMatchObject({
+      title: 'Incompatible fulfillment',
+    });
+    expect(response.body.detail).toContain('allowed: DELIVERY');
+  });
+
+  it('rejects mixed items without a shared fulfillment type', async () => {
+    const response = await request()
+      .post('/api/v1/orders')
+      .set(customerHeaders())
+      .set('idempotency-key', makeIdempotencyKey())
+      .send({
+        ...createOrderPayload(),
+        items: [
+          { productId: 1004, quantity: 1 },
+          { productId: 1006, quantity: 1 },
+        ],
+      })
+      .expect(409);
+
+    expect(response.body).toMatchObject({
+      title: 'Incompatible fulfillment',
+    });
+    expect(response.body.detail).toContain('split them into separate orders');
+  });
+
   it('rejects items whose canonical availability status is not available', async () => {
     const response = await request()
       .post('/api/v1/orders')
@@ -425,6 +483,29 @@ describe('Orders API', () => {
 
     expect(existingItem?.quantity).toBe(2);
     expect(appendedItem?.quantity).toBe(1);
+  });
+
+  it('rejects adding an item incompatible with the existing order fulfillment', async () => {
+    const created = await request()
+      .post('/api/v1/orders')
+      .set(customerHeaders())
+      .set('idempotency-key', makeIdempotencyKey())
+      .send(createOrderPayload())
+      .expect(201);
+
+    const response = await request()
+      .patch(`/api/v1/orders/${String(created.body.id)}/items`)
+      .set(customerHeaders())
+      .send({
+        expectedVersion: created.body.version,
+        items: [{ productId: 1005, quantity: 1 }],
+      })
+      .expect(409);
+
+    expect(response.body).toMatchObject({
+      title: 'Incompatible fulfillment',
+    });
+    expect(response.body.detail).toContain('allowed: PICKUP');
   });
 
   it('rejects adding items after the assigned courier has picked up the order', async () => {

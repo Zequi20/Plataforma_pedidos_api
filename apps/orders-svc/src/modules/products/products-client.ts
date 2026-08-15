@@ -4,27 +4,32 @@ import { HttpError } from '@apipedidos/shared';
 import { env } from '../../env';
 
 export type ProductAvailabilityStatus = 'AVAILABLE' | 'PAUSED' | 'OUT_OF_STOCK' | 'INACTIVE';
+export type CatalogItemType = 'PRODUCT' | 'SERVICE';
 
 interface ProductResponse {
   id: number;
   merchantId: string;
+  type?: string;
   sku: string;
   name: string;
   price: number;
   currency: string;
   available: boolean;
   availabilityStatus?: string;
+  metadata?: unknown;
 }
 
 export interface ProductSnapshot {
   id: number;
   merchantId: number;
+  type: CatalogItemType;
   sku: string;
   name: string;
   price: number;
   currency: string;
   available: boolean;
   availabilityStatus: ProductAvailabilityStatus;
+  metadata: Record<string, unknown> | null;
 }
 
 export const isProductPurchasable = (
@@ -42,6 +47,14 @@ const resolveAvailabilityStatus = (data: ProductResponse): ProductAvailabilitySt
   }
 
   return data.available ? 'AVAILABLE' : 'PAUSED';
+};
+
+const resolveMetadata = (data: ProductResponse): Record<string, unknown> | null => {
+  if (!data.metadata || typeof data.metadata !== 'object' || Array.isArray(data.metadata)) {
+    return null;
+  }
+
+  return data.metadata as Record<string, unknown>;
 };
 
 export class ProductsClient {
@@ -108,12 +121,14 @@ export class ProductsClient {
       return {
         id: data.id,
         merchantId,
+        type: data.type === 'SERVICE' ? 'SERVICE' : 'PRODUCT',
         sku: data.sku,
         name: data.name,
         price: data.price,
         currency: data.currency,
         available: data.available,
         availabilityStatus: resolveAvailabilityStatus(data),
+        metadata: resolveMetadata(data),
       };
     } catch (error) {
       if ((error as Error).name === 'AbortError') {

@@ -33,6 +33,7 @@ import {
 import type { AuthClient } from '../modules/auth/auth-client';
 import { estimateCustomDeliveryCost } from '../modules/orders/custom-delivery-pricing';
 import { unavailableCatalogItemsError } from '../modules/orders/order-errors';
+import { assertOrderFulfillmentCompatibility } from '../modules/orders/order-fulfillment';
 import {
   isProductPurchasable,
   type ProductSnapshot,
@@ -458,13 +459,28 @@ const loadProductsById = async (
   return new Map(results.map(result => [result.id, result.product!] as const));
 };
 
+const readOrderItemProductIds = (items: unknown): number[] => {
+  if (!Array.isArray(items)) {
+    return [];
+  }
+
+  return items.flatMap(item => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return [];
+    }
+
+    const productId = Number((item as Record<string, unknown>).productId);
+    return Number.isInteger(productId) && productId > 0 ? [productId] : [];
+  });
+};
+
 const buildValidatedOrderItems = async (
   items: OrderItemRequest[],
   merchantId: number,
   currency: string | undefined,
   productsClient: ProductsClient,
   authorization: string,
-): Promise<{ items: OrderItemInput[]; currency: string }> => {
+): Promise<{ items: OrderItemInput[]; currency: string; products: ProductSnapshot[] }> => {
   const productMap = await loadProductsById(items, productsClient, authorization);
 
   const unavailable = Array.from(productMap.values()).filter(
@@ -550,7 +566,11 @@ const buildValidatedOrderItems = async (
     } satisfies OrderItemInput;
   });
 
-  return { items: validatedItems, currency: resolvedCurrency };
+  return {
+    items: validatedItems,
+    currency: resolvedCurrency,
+    products: Array.from(productMap.values()),
+  };
 };
 
 const toCreateOrderInput = (
@@ -781,6 +801,7 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
       const courierCandidates = references.couriers.flatMap(courier =>
         courier.user?.id ? [{ id: courier.id, userId: courier.user.id }] : [],
       );
+      assertOrderFulfillmentCompatibility(validated.products, body.fulfillmentType);
 
       const order = await orderService.createOrder(
         toCreateOrderInput(
@@ -886,12 +907,23 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
           detail: 'Custom orders do not use catalog items',
         });
       }
-      const validated = await buildValidatedOrderItems(
-        body.items,
-        order.merchantId,
-        order.currency,
-        deps.productsClient,
-        authorization,
+      const incomingProductIds = new Set(body.items.map(item => item.productId));
+      const existingItemRequests = readOrderItemProductIds(order.items)
+        .filter(productId => !incomingProductIds.has(productId))
+        .map(productId => ({ productId, quantity: 1 }));
+      const [validated, existingProductMap] = await Promise.all([
+        buildValidatedOrderItems(
+          body.items,
+          order.merchantId,
+          order.currency,
+          deps.productsClient,
+          authorization,
+        ),
+        loadProductsById(existingItemRequests, deps.productsClient, authorization),
+      ]);
+      assertOrderFulfillmentCompatibility(
+        [...existingProductMap.values(), ...validated.products],
+        order.fulfillmentType,
       );
 
       const updatedOrder = await orderService.addItems(
