@@ -109,30 +109,13 @@ const createAssignedOrder = async (): Promise<AssignedOrderReference> => {
     .send(createOrderPayload())
     .expect(201);
 
-  const confirmed = await request()
-    .patch(`/api/v1/orders/${String(created.body.id)}/status`)
-    .set(merchantHeaders())
-    .send({
-      toStatus: OrderStatus.CONFIRMED,
-      expectedVersion: created.body.version,
-    })
-    .expect(200);
-
-  const assigned = await request()
-    .post(`/api/v1/orders/${String(created.body.id)}/assign`)
-    .set(merchantHeaders())
-    .send({
-      courierId: 501,
-      expectedVersion: confirmed.body.version,
-    })
-    .expect(200);
-
+  const courierId = created.body.courier.id as number;
   return {
-    id: assigned.body.id as number,
-    version: assigned.body.version as number,
-    courierId: 501,
-    courierToken: makeCourierToken(),
-    otherCourierToken: makeOtherCourierToken(),
+    id: created.body.id as number,
+    version: created.body.version as number,
+    courierId,
+    courierToken: courierId === 501 ? makeCourierToken() : makeOtherCourierToken(),
+    otherCourierToken: courierId === 501 ? makeOtherCourierToken() : makeCourierToken(),
   };
 };
 
@@ -171,7 +154,7 @@ describe('Orders API', () => {
     expect(response.body.detail).toBe('Only admins can query all orders');
   });
 
-  it('creates catalog delivery orders without assigning a courier', async () => {
+  it('automatically assigns catalog delivery orders to an active courier', async () => {
     const created = await request()
       .post('/api/v1/orders')
       .set(customerHeaders())
@@ -179,11 +162,17 @@ describe('Orders API', () => {
       .send(createOrderPayload())
       .expect(201);
 
-    expect(created.body.courier).toBeNull();
-    expect(created.body.status).toBe(OrderStatus.PLACED);
-    expect(created.body.version).toBe(0);
+    const assignedCourierId = created.body.courier.id as number;
+    expect([501, 502]).toContain(assignedCourierId);
+    expect(created.body.fulfillmentType).toBe(OrderFulfillmentType.DELIVERY);
+    expect(created.body.status).toBe(OrderStatus.ASSIGNED);
+    expect(created.body.version).toBe(1);
     expect(created.body.history).toMatchObject([
       { fromStatus: null, toStatus: OrderStatus.PLACED },
+      {
+        fromStatus: OrderStatus.PLACED,
+        toStatus: OrderStatus.ASSIGNED,
+      },
     ]);
 
     const assignmentEvent = await (
@@ -191,7 +180,12 @@ describe('Orders API', () => {
     ).outboxEvent.findFirst({
       where: { aggregateId: String(created.body.id), type: 'orders.order.assigned' },
     });
-    expect(assignmentEvent).toBeNull();
+    expect(assignmentEvent?.payload).toMatchObject({
+      courierId: assignedCourierId,
+      courierUserId: assignedCourierId === 501 ? 401 : 402,
+      merchantId: 101,
+      automatic: true,
+    });
   });
 
   it('creates a custom delivery without catalog or merchant data', async () => {
@@ -273,7 +267,7 @@ describe('Orders API', () => {
   });
 
   it('assigns a custom delivery to the active courier with fewer orders', async () => {
-    await createAssignedOrder();
+    const existingOrder = await createAssignedOrder();
 
     const created = await request()
       .post('/api/v1/orders/custom')
@@ -282,7 +276,7 @@ describe('Orders API', () => {
       .send(createCustomOrderPayload())
       .expect(201);
 
-    expect(created.body.courier.id).toBe(502);
+    expect(created.body.courier.id).not.toBe(existingOrder.courierId);
     expect(created.body.status).toBe(OrderStatus.ASSIGNED);
   });
 
@@ -527,7 +521,7 @@ describe('Orders API', () => {
     expect(response.body.detail).toContain('allowed: PICKUP');
   });
 
-  it('rejects adding items when the order is already assigned', async () => {
+  it('rejects adding items after the assigned courier has picked up the order', async () => {
     const created = await request()
       .post('/api/v1/orders')
       .set(customerHeaders())
@@ -537,21 +531,15 @@ describe('Orders API', () => {
 
     const orderId = created.body.id as number;
 
-    const confirmed = await request()
+    const assignedCourierId = created.body.courier.id as number;
+    const assignedCourierToken =
+      assignedCourierId === 501 ? makeCourierToken() : makeOtherCourierToken();
+    const pickedUp = await request()
       .patch(`/api/v1/orders/${orderId}/status`)
-      .set(merchantHeaders())
+      .set(courierHeaders(assignedCourierToken))
       .send({
-        toStatus: OrderStatus.CONFIRMED,
+        toStatus: OrderStatus.PICKED_UP,
         expectedVersion: created.body.version,
-      })
-      .expect(200);
-
-    const assigned = await request()
-      .post(`/api/v1/orders/${orderId}/assign`)
-      .set(merchantHeaders())
-      .send({
-        courierId: 501,
-        expectedVersion: confirmed.body.version,
       })
       .expect(200);
 
@@ -559,7 +547,7 @@ describe('Orders API', () => {
       .patch(`/api/v1/orders/${orderId}/items`)
       .set(customerHeaders())
       .send({
-        expectedVersion: assigned.body.version,
+        expectedVersion: pickedUp.body.version,
         items: [{ productId: 1002, quantity: 1 }],
       })
       .expect(409);
@@ -577,59 +565,48 @@ describe('Orders API', () => {
 
     const orderId = created.body.id as number;
 
-    const confirmed = await request()
+    const assignedCourierId = created.body.courier.id as number;
+    const assignedCourierToken =
+      assignedCourierId === 501 ? makeCourierToken() : makeOtherCourierToken();
+    const pickedUp = await request()
       .patch(`/api/v1/orders/${orderId}/status`)
-      .set(merchantHeaders())
+      .set(courierHeaders(assignedCourierToken))
       .send({
-        toStatus: OrderStatus.CONFIRMED,
+        toStatus: OrderStatus.PICKED_UP,
         expectedVersion: created.body.version,
       })
       .expect(200);
 
-    expect(confirmed.body.status).toBe(OrderStatus.CONFIRMED);
+    expect(pickedUp.body.status).toBe(OrderStatus.PICKED_UP);
 
     await request()
       .patch(`/api/v1/orders/${orderId}/status`)
-      .set(merchantHeaders())
+      .set(courierHeaders(assignedCourierToken))
       .send({
-        toStatus: OrderStatus.CANCELED,
+        toStatus: OrderStatus.DELIVERED,
         expectedVersion: created.body.version,
       })
       .expect(409);
   });
 
-  it('allows only one concurrent assignment to succeed', async () => {
-    const created = await request()
+  it('balances automatic delivery assignments between active couriers', async () => {
+    const first = await request()
       .post('/api/v1/orders')
       .set(customerHeaders())
       .set('idempotency-key', makeIdempotencyKey())
       .send(createOrderPayload())
       .expect(201);
 
-    const orderId = created.body.id as number;
-    const confirmed = await request()
-      .patch(`/api/v1/orders/${orderId}/status`)
-      .set(merchantHeaders())
-      .send({
-        toStatus: OrderStatus.CONFIRMED,
-        expectedVersion: created.body.version,
-      })
-      .expect(200);
+    const second = await request()
+      .post('/api/v1/orders')
+      .set(otherCustomerHeaders())
+      .set('idempotency-key', makeIdempotencyKey())
+      .send(createOrderPayload())
+      .expect(201);
 
-    const [first, second] = await Promise.all([
-      request().post(`/api/v1/orders/${orderId}/assign`).set(merchantHeaders()).send({
-        courierId: 501,
-        expectedVersion: confirmed.body.version,
-      }),
-      request().post(`/api/v1/orders/${orderId}/assign`).set(merchantHeaders()).send({
-        courierId: 501,
-        expectedVersion: confirmed.body.version,
-      }),
-    ]);
-
-    const statuses = [first.status, second.status];
-    expect(statuses.filter(status => status === 200)).toHaveLength(1);
-    expect(statuses.filter(status => status === 409)).toHaveLength(1);
+    expect(new Set([first.body.courier.id, second.body.courier.id])).toEqual(
+      new Set([501, 502]),
+    );
   });
 
   it('stores only the latest courier location in Redis and exposes it to the customer', async () => {

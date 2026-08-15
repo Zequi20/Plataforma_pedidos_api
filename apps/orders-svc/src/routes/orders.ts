@@ -33,7 +33,10 @@ import {
 import type { AuthClient } from '../modules/auth/auth-client';
 import { estimateCustomDeliveryCost } from '../modules/orders/custom-delivery-pricing';
 import { unavailableCatalogItemsError } from '../modules/orders/order-errors';
-import { assertOrderFulfillmentCompatibility } from '../modules/orders/order-fulfillment';
+import {
+  assertOrderFulfillmentCompatibility,
+  requiresAutomaticCourierAssignment,
+} from '../modules/orders/order-fulfillment';
 import {
   isProductPurchasable,
   type ProductSnapshot,
@@ -578,9 +581,11 @@ const toCreateOrderInput = (
   actor: AuthenticatedUser,
   items: OrderItemInput[],
   currency: string,
+  courierCandidates: CreateOrderInput['courierCandidates'],
 ): CreateOrderInput => ({
   merchantId: body.merchantId,
   customerId: actor.id,
+  courierCandidates,
   fulfillmentType: body.fulfillmentType,
   address: normalizeAddress(body.address),
   items,
@@ -795,8 +800,21 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
       );
       assertOrderFulfillmentCompatibility(validated.products, body.fulfillmentType);
 
+      const courierCandidates =
+        requiresAutomaticCourierAssignment(body.fulfillmentType)
+          ? (await deps.authClient.lookupReferences({ allCouriers: true })).couriers.flatMap(courier =>
+              courier.user?.id ? [{ id: courier.id, userId: courier.user.id }] : [],
+            )
+          : [];
+
       const order = await orderService.createOrder(
-        toCreateOrderInput(body, actor, validated.items, validated.currency),
+        toCreateOrderInput(
+          body,
+          actor,
+          validated.items,
+          validated.currency,
+          courierCandidates,
+        ),
       );
       const response = presentOrder(order);
 

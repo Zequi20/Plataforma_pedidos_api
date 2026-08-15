@@ -8,6 +8,10 @@ const ORDER_FULFILLMENT_TYPES: readonly OrderFulfillmentType[] = [
   OrderFulfillmentType.PICKUP,
 ];
 
+export const requiresAutomaticCourierAssignment = (
+  fulfillmentType: OrderFulfillmentType,
+): boolean => fulfillmentType === OrderFulfillmentType.DELIVERY;
+
 export const productFulfillmentTypes = (
   product: Pick<ProductSnapshot, 'metadata'>,
 ): readonly OrderFulfillmentType[] => {

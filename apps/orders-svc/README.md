@@ -7,9 +7,9 @@ Servicio responsable de la gestión completa del ciclo de vida de pedidos en Api
 - Creación idempotente de pedidos (`POST /orders`) por clientes.
 - Validación de catálogo al crear pedidos (existencia, disponibilidad, moneda y merchant).
 - Transiciones de estado con bloqueo optimista y validaciones de máquina de estados.
-- Asignación manual de pedidos de catálogo `DELIVERY` después de su confirmación.
-- Asignación automática de pedidos libres al repartidor activo con menor carga, protegida con
-  `pg_advisory_xact_lock` para evitar carreras.
+- Asignación automática de pedidos `DELIVERY` —de catálogo o libres— al repartidor activo con
+  menor carga, protegida con `pg_advisory_xact_lock` para evitar carreras.
+- Pedidos `PICKUP` sin asignación de repartidor y con flujo de retiro en el local.
 - Historial de cambios y publicación de eventos en Outbox + Redis Stream `orders.events`.
 - Consultas filtradas por rol (cliente, comercio, repartidor, administrador).
 - Última ubicación del repartidor en Redis con expiración automática, sin historial persistente.
@@ -141,8 +141,13 @@ curl -X PATCH http://localhost:3002/api/v1/orders/<orderId>/price \
   -d '{ "total": 350000, "expectedVersion": 1 }'
 ```
 
-Los pedidos de catálogo se crean en `PLACED`, sin repartidor, y deben ser confirmados por el
-comercio:
+Los pedidos de catálogo a domicilio (`DELIVERY`) se asignan automáticamente al repartidor activo
+con menor carga y quedan en `ASSIGNED` con versión `1`. Si no existe ningún repartidor activo, la
+creación es rechazada con `409`. Mientras sigan en `ASSIGNED`, se pueden agregar ítems; después de
+`PICKED_UP` ya no se pueden modificar.
+
+Los pedidos para retirar en el local (`PICKUP`) se crean en `PLACED`, sin repartidor, y deben ser
+confirmados por el comercio:
 
 ```
 curl -X PATCH http://localhost:3002/api/v1/orders/<orderId>/status \
@@ -151,13 +156,13 @@ curl -X PATCH http://localhost:3002/api/v1/orders/<orderId>/status \
   -d '{ "toStatus": "CONFIRMED", "expectedVersion": 0 }'
 ```
 
-Los pedidos a domicilio (`DELIVERY`) se asignan a un repartidor después de la confirmación. Los
-pedidos para retirar en el local (`PICKUP`) no admiten repartidor y el comercio los completa con la
+Los pedidos `PICKUP` no admiten asignación automática ni manual. El comercio los completa con la
 transición `CONFIRMED` → `DELIVERED`.
 
-### Asignar repartidor a un pedido a domicilio (comercio/admin)
+### Asignar repartidor manualmente (recuperación)
 
-La asignación requiere que el pedido de catálogo `DELIVERY` esté en `CONFIRMED` y sin repartidor:
+El endpoint se mantiene para recuperar pedidos `DELIVERY` existentes que estén en `CONFIRMED` y
+sin repartidor. Los pedidos nuevos a domicilio ya quedan asignados durante su creación:
 
 ```
 curl -X POST http://localhost:3002/api/v1/orders/<orderId>/assign \
@@ -241,7 +246,7 @@ Incluyen:
 
 1. Creación idempotente con `Idempotency-Key`.
 2. Detección de conflictos de versión en transiciones.
-3. Asignación concurrente de catálogo y autoasignación balanceada de pedidos libres.
+3. Autoasignación balanceada de pedidos `DELIVERY` y rechazo de asignación para `PICKUP`.
 4. Tracking efímero en Redis, autorización, orden de muestras y limpieza al finalizar.
 
 ## Outbox & Notificaciones

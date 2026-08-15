@@ -322,12 +322,17 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
             },
             responses: {
               '201': {
-                description: 'Catalog order created in PLACED status without a courier',
+                description:
+                  'Catalog order created; DELIVERY is automatically assigned and PICKUP remains unassigned',
                 content: {
                   'application/json': {
                     schema: { $ref: '#/components/schemas/Order' },
                   },
                 },
+              },
+              '409': {
+                description:
+                  'Incompatible fulfillment or no active courier available for a DELIVERY order',
               },
             },
           },
@@ -632,7 +637,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
         },
         '/orders/{orderId}/assign': {
           post: {
-            summary: 'Assign a courier to a confirmed delivery order',
+            summary: 'Manually assign a confirmed unassigned delivery order',
             security: [{ bearerAuth: [] }],
             tags: ['Orders'],
             parameters: [

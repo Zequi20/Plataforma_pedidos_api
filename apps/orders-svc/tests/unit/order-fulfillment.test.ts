@@ -6,6 +6,7 @@ import { OrderFulfillmentType } from '#prisma/client';
 import {
   assertOrderFulfillmentCompatibility,
   compatibleOrderFulfillmentTypes,
+  requiresAutomaticCourierAssignment,
 } from '../../src/modules/orders/order-fulfillment';
 import { ProductsClient, type ProductSnapshot } from '../../src/modules/products/products-client';
 
@@ -27,6 +28,11 @@ const product = (
 });
 
 describe('order fulfillment compatibility', () => {
+  it('requires automatic courier assignment only for delivery orders', () => {
+    expect(requiresAutomaticCourierAssignment(OrderFulfillmentType.DELIVERY)).toBe(true);
+    expect(requiresAutomaticCourierAssignment(OrderFulfillmentType.PICKUP)).toBe(false);
+  });
+
   it('reads item type and service mode from the products service', async () => {
     const productsClient = new ProductsClient(pino({ level: 'silent' }));
 
