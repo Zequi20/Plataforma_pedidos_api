@@ -5,6 +5,7 @@ export type RoleName = 'ADMIN' | 'MERCHANT' | 'COURIER' | 'CUSTOMER';
 export type Permission =
   | 'auth.users:read'
   | 'auth.users:manage'
+  | 'auth.couriers:manage'
   | 'auth.merchants:manage'
   | 'auth.sessions:revoke'
   | 'orders:create'
@@ -33,6 +34,7 @@ const ROLE_PERMISSIONS: Record<RoleName, Permission[]> = {
   ADMIN: [
     'auth.users:read',
     'auth.users:manage',
+    'auth.couriers:manage',
     'auth.merchants:manage',
     'auth.sessions:revoke',
     'orders:create',
@@ -45,10 +47,11 @@ const ROLE_PERMISSIONS: Record<RoleName, Permission[]> = {
     'products:read',
     'products:update',
     'notifications:send',
-    'notifications:read'
+    'notifications:read',
   ],
   MERCHANT: [
     'auth.users:read',
+    'auth.couriers:manage',
     'auth.merchants:manage',
     'orders:create',
     'orders:read',
@@ -60,22 +63,17 @@ const ROLE_PERMISSIONS: Record<RoleName, Permission[]> = {
     'products:read',
     'products:update',
     'notifications:send',
-    'notifications:read'
+    'notifications:read',
   ],
-  COURIER: [
-    'orders:read',
-    'orders:update-status',
-    'products:read',
-    'notifications:read'
-  ],
+  COURIER: ['orders:read', 'orders:update-status', 'products:read', 'notifications:read'],
   CUSTOMER: [
     'auth.users:read',
     'orders:create',
     'orders:read',
     'orders:update-items',
     'products:read',
-    'notifications:read'
-  ]
+    'notifications:read',
+  ],
 };
 
 export const listPermissionsForRole = (role: RoleName): Permission[] => {
@@ -98,7 +96,7 @@ export const listPermissionsForRoles = (roles: RoleName[]): Permission[] => {
 
 export const hasPermission = (
   user: AuthenticatedUser | undefined,
-  permission: Permission
+  permission: Permission,
 ): boolean => {
   if (!user) {
     return false;
@@ -114,12 +112,12 @@ export const hasPermission = (
 
 export const assertPermission = (
   user: AuthenticatedUser | undefined,
-  permission: Permission
+  permission: Permission,
 ): void => {
   if (!hasPermission(user, permission)) {
     throw new HttpError(403, {
       title: 'Forbidden',
-      detail: `Missing permission: ${permission}`
+      detail: `Missing permission: ${permission}`,
     });
   }
 };

@@ -33,6 +33,7 @@ export interface UpdateCourierInput {
 export interface ListCouriersFilters {
   limit?: number;
   cursor?: number;
+  merchantId?: number;
 }
 
 export class CourierService {
@@ -40,7 +41,10 @@ export class CourierService {
   private readonly roleRepository: RoleRepository;
   private readonly userRepository: UserRepository;
 
-  constructor(private readonly prisma: PrismaClient, private readonly logger: Logger) {
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly logger: Logger,
+  ) {
     this.courierRepository = new CourierRepository(prisma);
     this.roleRepository = new RoleRepository(prisma);
     this.userRepository = new UserRepository(prisma);
@@ -53,135 +57,157 @@ export class CourierService {
       user: {
         id: record.userId,
         email: record.user.email,
-        phone: record.user.phone ?? undefined
+        phone: record.user.phone ?? undefined,
       },
       isActive: record.user.isActive,
       metadata: record.metadata ?? null,
       createdAt: record.createdAt,
-      updatedAt: record.updatedAt
+      updatedAt: record.updatedAt,
     } satisfies CourierProfile;
   }
 
   async createCourier(
     input: CreateCourierInput,
-    actorId?: number
+    actorId?: number,
+    merchantId?: number,
   ): Promise<{ courier: CourierProfile; created: boolean }> {
-    return this.prisma.$transaction(async tx => {
-      const userRecord = await this.userRepository.findWithRolesById(input.userId, tx);
+    return this.prisma.$transaction(
+      async tx => {
+        const userRecord = await this.userRepository.findWithRolesById(input.userId, tx);
 
-      if (!userRecord) {
-        throw new HttpError(404, {
-          title: 'User not found',
-          detail: 'Target user does not exist'
-        });
-      }
-
-      const role = await this.roleRepository.ensureByName(RoleName.COURIER, tx);
-      const alreadyHasRole = userRecord.roles.some(entry => entry.roleId === role.id);
-
-      if (!alreadyHasRole) {
-        await this.userRepository.addRole(input.userId, role.id, actorId, tx);
-      }
-
-      const existingCourier = await this.courierRepository.findByUserId(input.userId, tx);
-      let courierRecord = existingCourier;
-      let created = false;
-
-      if (!courierRecord) {
-        courierRecord = await this.courierRepository.createForUser(
-          input.userId,
-          input.metadata ?? null,
-          input.name ?? null,
-          tx
-        );
-        created = true;
-      } else if (input.metadata !== undefined || input.name !== undefined) {
-        courierRecord = await this.courierRepository.updateProfile(
-          courierRecord.id,
-          {
-            metadata: input.metadata,
-            name: input.name
-          },
-          tx
-        );
-      }
-
-      if (!alreadyHasRole) {
-        const updatedRecord = await this.userRepository.findWithRolesById(input.userId, tx);
-        const profile = mapUserProfile(updatedRecord);
-
-        if (!profile) {
-          throw new HttpError(500, {
-            title: 'Failed to map user',
-            detail: 'Unable to project user roles'
+        if (!userRecord) {
+          throw new HttpError(404, {
+            title: 'User not found',
+            detail: 'Target user does not exist',
           });
         }
 
-        const event = createOutboxEvent(AUTH_EVENT_TYPES.USER_ROLE_CHANGED, String(input.userId), {
-          userId: input.userId,
-          roles: profile.roles,
-          changedBy: actorId ?? null,
-          action: 'assigned',
-          role: RoleName.COURIER
-        });
+        if (
+          merchantId !== undefined &&
+          !userRecord.merchantMemberships.some(member => member.merchantId === merchantId)
+        ) {
+          throw new HttpError(403, {
+            title: 'Forbidden',
+            detail: 'Merchant users can only manage couriers from their own merchant',
+          });
+        }
 
-        await tx.outboxEvent.create({
-          data: {
-            aggregateId: event.aggregateId,
-            type: event.type,
-            payload: event.payload,
-            status: event.status,
-            createdAt: event.createdAt,
-            processedAt: event.processedAt,
-            retries: event.retries,
-            error: null
+        const role = await this.roleRepository.ensureByName(RoleName.COURIER, tx);
+        const alreadyHasRole = userRecord.roles.some(entry => entry.roleId === role.id);
+
+        if (!alreadyHasRole) {
+          await this.userRepository.addRole(input.userId, role.id, actorId, tx);
+        }
+
+        const existingCourier = await this.courierRepository.findByUserId(input.userId, tx);
+        let courierRecord = existingCourier;
+        let created = false;
+
+        if (!courierRecord) {
+          courierRecord = await this.courierRepository.createForUser(
+            input.userId,
+            input.metadata ?? null,
+            input.name ?? null,
+            tx,
+          );
+          created = true;
+        } else if (input.metadata !== undefined || input.name !== undefined) {
+          courierRecord = await this.courierRepository.updateProfile(
+            courierRecord.id,
+            {
+              metadata: input.metadata,
+              name: input.name,
+            },
+            tx,
+          );
+        }
+
+        if (!alreadyHasRole) {
+          const updatedRecord = await this.userRepository.findWithRolesById(input.userId, tx);
+          const profile = mapUserProfile(updatedRecord);
+
+          if (!profile) {
+            throw new HttpError(500, {
+              title: 'Failed to map user',
+              detail: 'Unable to project user roles',
+            });
           }
-        });
-      }
 
-      if (!courierRecord) {
-        this.logger.error({ userId: input.userId }, 'Failed to create courier profile');
-        throw new HttpError(500, {
-          title: 'Courier creation failed',
-          detail: 'Unable to create courier profile'
-        });
-      }
+          const event = createOutboxEvent(
+            AUTH_EVENT_TYPES.USER_ROLE_CHANGED,
+            String(input.userId),
+            {
+              userId: input.userId,
+              roles: profile.roles,
+              changedBy: actorId ?? null,
+              action: 'assigned',
+              role: RoleName.COURIER,
+            },
+          );
 
-      return {
-        courier: this.mapCourier(courierRecord),
-        created
-      };
-    }, {
-      isolationLevel: Prisma.TransactionIsolationLevel.Serializable
-    });
+          await tx.outboxEvent.create({
+            data: {
+              aggregateId: event.aggregateId,
+              type: event.type,
+              payload: event.payload,
+              status: event.status,
+              createdAt: event.createdAt,
+              processedAt: event.processedAt,
+              retries: event.retries,
+              error: null,
+            },
+          });
+        }
+
+        if (!courierRecord) {
+          this.logger.error({ userId: input.userId }, 'Failed to create courier profile');
+          throw new HttpError(500, {
+            title: 'Courier creation failed',
+            detail: 'Unable to create courier profile',
+          });
+        }
+
+        return {
+          courier: this.mapCourier(courierRecord),
+          created,
+        };
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      },
+    );
   }
 
-  async updateCourier(id: number, input: UpdateCourierInput): Promise<CourierProfile> {
-    const existing = await this.courierRepository.findById(id);
+  async updateCourier(
+    id: number,
+    input: UpdateCourierInput,
+    merchantId?: number,
+  ): Promise<CourierProfile> {
+    const existing = await this.courierRepository.findById(id, undefined, merchantId);
 
     if (!existing) {
       throw new HttpError(404, {
         title: 'Courier not found',
-        detail: 'Courier does not exist'
+        detail: 'Courier does not exist',
       });
     }
 
     if (input.metadata === undefined && input.name === undefined) {
       throw new HttpError(400, {
         title: 'Invalid request',
-        detail: 'At least one field must be provided'
+        detail: 'At least one field must be provided',
       });
     }
 
     const updated = await this.courierRepository.updateProfile(id, {
       metadata: input.metadata,
-      name: input.name
+      name: input.name,
     });
     return this.mapCourier(updated);
   }
 
-  async getCourierById(id: number): Promise<CourierProfile | null> {
-    const record = await this.courierRepository.findById(id);
+  async getCourierById(id: number, merchantId?: number): Promise<CourierProfile | null> {
+    const record = await this.courierRepository.findById(id, undefined, merchantId);
     return record ? this.mapCourier(record) : null;
   }
 
@@ -189,85 +215,91 @@ export class CourierService {
     const take = Math.min(filters.limit ?? 20, 100);
     const records = await this.courierRepository.list({
       take,
-      cursor: filters.cursor
+      cursor: filters.cursor,
+      merchantId: filters.merchantId,
     });
     return records.map(record => this.mapCourier(record));
   }
 
-  async deleteCourier(id: number, actorId?: number): Promise<void> {
-    await this.prisma.$transaction(async tx => {
-      const courier = await this.courierRepository.findById(id, tx);
+  async deleteCourier(id: number, actorId?: number, merchantId?: number): Promise<void> {
+    await this.prisma.$transaction(
+      async tx => {
+        const courier = await this.courierRepository.findById(id, tx, merchantId);
 
-      if (!courier) {
-        throw new HttpError(404, {
-          title: 'Courier not found',
-          detail: 'Courier does not exist'
-        });
-      }
-
-      const userRecord = await this.userRepository.findWithRolesById(courier.userId, tx);
-
-      if (!userRecord) {
-        throw new HttpError(404, {
-          title: 'User not found',
-          detail: 'Courier user does not exist'
-        });
-      }
-
-      const role = await this.roleRepository.findByName(RoleName.COURIER, tx);
-      if (!role) {
-        throw new HttpError(404, {
-          title: 'Role not found',
-          detail: 'Courier role does not exist'
-        });
-      }
-
-      const hasRole = userRecord.roles.some(entry => entry.roleId === role.id);
-
-      if (hasRole) {
-        if (userRecord.roles.length <= 1) {
-          throw new HttpError(400, {
-            title: 'Cannot remove last role',
-            detail: 'User must have at least one role assigned'
+        if (!courier) {
+          throw new HttpError(404, {
+            title: 'Courier not found',
+            detail: 'Courier does not exist',
           });
         }
 
-        await this.userRepository.removeRole(userRecord.id, role.id, tx);
-        const updatedRecord = await this.userRepository.findWithRolesById(userRecord.id, tx);
-        const profile = mapUserProfile(updatedRecord);
+        const userRecord = await this.userRepository.findWithRolesById(courier.userId, tx);
 
-        if (!profile) {
-          throw new HttpError(500, {
-            title: 'Failed to map user',
-            detail: 'Unable to project user roles'
+        if (!userRecord) {
+          throw new HttpError(404, {
+            title: 'User not found',
+            detail: 'Courier user does not exist',
           });
         }
 
-        const event = createOutboxEvent(AUTH_EVENT_TYPES.USER_ROLE_CHANGED, String(userRecord.id), {
-          userId: userRecord.id,
-          roles: profile.roles,
-          changedBy: actorId ?? null,
-          action: 'removed',
-          role: RoleName.COURIER
-        });
+        const role = await this.roleRepository.findByName(RoleName.COURIER, tx);
+        if (!role) {
+          throw new HttpError(404, {
+            title: 'Role not found',
+            detail: 'Courier role does not exist',
+          });
+        }
 
-        await tx.outboxEvent.create({
-          data: {
-            aggregateId: event.aggregateId,
-            type: event.type,
-            payload: event.payload,
-            status: event.status,
-            createdAt: event.createdAt,
-            processedAt: event.processedAt,
-            retries: event.retries,
-            error: null
+        const hasRole = userRecord.roles.some(entry => entry.roleId === role.id);
+
+        if (hasRole) {
+          if (userRecord.roles.length <= 1) {
+            const fallbackRole = await this.roleRepository.ensureByName(RoleName.CUSTOMER, tx);
+            await this.userRepository.addRole(userRecord.id, fallbackRole.id, actorId, tx);
           }
-        });
-      }
 
-      await this.courierRepository.deleteById(id, tx);
-    }, {
-      isolationLevel: Prisma.TransactionIsolationLevel.Serializable
-    });
+          await this.userRepository.removeRole(userRecord.id, role.id, tx);
+          const updatedRecord = await this.userRepository.findWithRolesById(userRecord.id, tx);
+          const profile = mapUserProfile(updatedRecord);
+
+          if (!profile) {
+            throw new HttpError(500, {
+              title: 'Failed to map user',
+              detail: 'Unable to project user roles',
+            });
+          }
+
+          const event = createOutboxEvent(
+            AUTH_EVENT_TYPES.USER_ROLE_CHANGED,
+            String(userRecord.id),
+            {
+              userId: userRecord.id,
+              roles: profile.roles,
+              changedBy: actorId ?? null,
+              action: 'removed',
+              role: RoleName.COURIER,
+            },
+          );
+
+          await tx.outboxEvent.create({
+            data: {
+              aggregateId: event.aggregateId,
+              type: event.type,
+              payload: event.payload,
+              status: event.status,
+              createdAt: event.createdAt,
+              processedAt: event.processedAt,
+              retries: event.retries,
+              error: null,
+            },
+          });
+        }
+
+        await this.courierRepository.deleteById(id, tx);
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      },
+    );
   }
 }

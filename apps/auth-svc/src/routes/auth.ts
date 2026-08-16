@@ -54,7 +54,7 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
     deps.logger,
     userService,
     tokenService,
-    passwordResetService
+    passwordResetService,
   );
   const userController = new UserController(deps.prisma, userService, tokenService);
   const roleService = new RoleService(deps.prisma, deps.logger);
@@ -68,149 +68,152 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
 
   const namespace = env.SERVICE_NAME;
 
-  const loginRateLimiter = asRequestHandler(createRateLimiter(deps.redis, {
-    keyPrefix: `${namespace}:login`,
-    limit: 10,
-    windowMs: 5 * 60 * 1000
-  }));
+  const loginRateLimiter = asRequestHandler(
+    createRateLimiter(deps.redis, {
+      keyPrefix: `${namespace}:login`,
+      limit: 10,
+      windowMs: 5 * 60 * 1000,
+    }),
+  );
 
-  const passwordResetLimiter = asRequestHandler(createRateLimiter(deps.redis, {
-    keyPrefix: `${namespace}:password_reset`,
-    limit: 5,
-    windowMs: 15 * 60 * 1000
-  }));
+  const passwordResetLimiter = asRequestHandler(
+    createRateLimiter(deps.redis, {
+      keyPrefix: `${namespace}:password_reset`,
+      limit: 5,
+      windowMs: 15 * 60 * 1000,
+    }),
+  );
 
   router.post('/auth/register', asRequestHandler(authController.register));
   router.post('/auth/login', loginRateLimiter, asRequestHandler(authController.login));
   router.post('/auth/refresh', asRequestHandler(authController.refresh));
   router.post('/auth/logout', asRequestHandler(authController.logout));
-  router.post('/auth/password/reset/request', passwordResetLimiter, asRequestHandler(authController.requestPasswordReset));
-  router.post('/auth/password/reset/confirm', asRequestHandler(authController.confirmPasswordReset));
+  router.post(
+    '/auth/password/reset/request',
+    passwordResetLimiter,
+    asRequestHandler(authController.requestPasswordReset),
+  );
+  router.post(
+    '/auth/password/reset/confirm',
+    asRequestHandler(authController.confirmPasswordReset),
+  );
   router.get('/auth/me', authenticate, asRequestHandler(authController.me));
 
   router.get(
     '/users',
     authenticate,
     authorize('auth.users:read'),
-    asRequestHandler(userController.list)
+    asRequestHandler(userController.list),
   );
 
   router.patch(
     '/users/:userId',
     authenticate,
     authorize('auth.users:manage'),
-    asRequestHandler(userController.update)
+    asRequestHandler(userController.update),
   );
 
   router.delete(
     '/users/:userId',
     authenticate,
     authorize('auth.users:manage'),
-    asRequestHandler(userController.remove)
+    asRequestHandler(userController.remove),
   );
 
   router.post(
     '/users/:userId/reactivate',
     authenticate,
     authorize('auth.users:manage'),
-    asRequestHandler(userController.reactivate)
+    asRequestHandler(userController.reactivate),
   );
 
   router.post(
     '/roles/assign',
     authenticate,
     authorize('auth.users:manage'),
-    asRequestHandler(roleController.assign)
+    asRequestHandler(roleController.assign),
   );
 
   router.get(
     '/roles',
     authenticate,
     authorize('auth.users:manage'),
-    asRequestHandler(roleController.list)
+    asRequestHandler(roleController.list),
   );
 
   router.delete(
     '/roles/assign',
     authenticate,
     authorize('auth.users:manage'),
-    asRequestHandler(roleController.remove)
+    asRequestHandler(roleController.remove),
   );
 
   router.post(
     '/merchants',
     authenticate,
     authorize('auth.users:manage'),
-    asRequestHandler(merchantController.create)
+    asRequestHandler(merchantController.create),
   );
 
   router.get(
     '/merchants',
     authenticate,
     authorize('auth.users:read'),
-    asRequestHandler(merchantController.list)
+    asRequestHandler(merchantController.list),
   );
 
   router.get(
     '/merchants/:merchantId',
     authenticate,
     authorize('auth.users:read'),
-    asRequestHandler(merchantController.get)
+    asRequestHandler(merchantController.get),
   );
 
   router.patch(
     '/merchants/:merchantId',
     authenticate,
     authorizeMerchantManagement,
-    asRequestHandler(merchantController.update)
+    asRequestHandler(merchantController.update),
   );
 
   router.delete(
     '/merchants/:merchantId',
     authenticate,
     authorize('auth.users:manage'),
-    asRequestHandler(merchantController.remove)
+    asRequestHandler(merchantController.remove),
   );
 
   router.post(
     '/couriers',
     authenticate,
-    authorize('auth.users:manage'),
-    asRequestHandler(courierController.create)
+    authorize('auth.couriers:manage'),
+    asRequestHandler(courierController.create),
   );
 
   router.get(
     '/couriers',
     authenticate,
-    authorize('auth.users:read'),
-    asRequestHandler(courierController.list)
+    authorize('auth.couriers:manage'),
+    asRequestHandler(courierController.list),
   );
 
-  router.get(
-    '/couriers/:courierId',
-    authenticate,
-    asRequestHandler(courierController.get)
-  );
+  router.get('/couriers/:courierId', authenticate, asRequestHandler(courierController.get));
 
   router.patch(
     '/couriers/:courierId',
     authenticate,
-    authorize('auth.users:manage'),
-    asRequestHandler(courierController.update)
+    authorize('auth.couriers:manage'),
+    asRequestHandler(courierController.update),
   );
 
   router.delete(
     '/couriers/:courierId',
     authenticate,
-    authorize('auth.users:manage'),
-    asRequestHandler(courierController.remove)
+    authorize('auth.couriers:manage'),
+    asRequestHandler(courierController.remove),
   );
 
-  router.post(
-    '/internal/lookup',
-    authenticateService,
-    asRequestHandler(lookupController.lookup)
-  );
+  router.post('/internal/lookup', authenticateService, asRequestHandler(lookupController.lookup));
 
   router.post('/introspect', asRequestHandler(authController.introspect));
 

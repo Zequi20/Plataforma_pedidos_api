@@ -7,6 +7,13 @@ describe('RBAC role permissions', () => {
     expect(listPermissionsForRole('MERCHANT')).toContain('auth.merchants:manage');
   });
 
+  it('allows only administrators and merchants to manage couriers', () => {
+    expect(listPermissionsForRole('ADMIN')).toContain('auth.couriers:manage');
+    expect(listPermissionsForRole('MERCHANT')).toContain('auth.couriers:manage');
+    expect(listPermissionsForRole('COURIER')).not.toContain('auth.couriers:manage');
+    expect(listPermissionsForRole('CUSTOMER')).not.toContain('auth.couriers:manage');
+  });
+
   it('allows merchants to assign orders', () => {
     expect(listPermissionsForRole('MERCHANT')).toContain('orders:assign');
     expect(
