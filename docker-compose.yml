@@ -34,7 +34,6 @@ services:
       dockerfile: Dockerfile
       args:
         SERVICE_PACKAGE: '@apipedidos/auth-svc'
-        SERVICE_PATH: 'apps/auth-svc'
     environment:
       NODE_ENV: "${NODE_ENV:-production}"
       SERVICE_NAME: "${AUTH_SERVICE_NAME:-auth-svc}"
@@ -69,7 +68,6 @@ services:
       dockerfile: Dockerfile
       args:
         SERVICE_PACKAGE: '@apipedidos/products-svc'
-        SERVICE_PATH: 'apps/products-svc'
     environment:
       NODE_ENV: "${NODE_ENV:-production}"
       SERVICE_NAME: "${PRODUCTS_SERVICE_NAME:-products-svc}"
@@ -103,7 +101,6 @@ services:
       dockerfile: Dockerfile
       args:
         SERVICE_PACKAGE: '@apipedidos/orders-svc'
-        SERVICE_PATH: 'apps/orders-svc'
     environment:
       NODE_ENV: "${NODE_ENV:-production}"
       SERVICE_NAME: "${ORDERS_SERVICE_NAME:-orders-svc}"
@@ -143,7 +140,6 @@ services:
       dockerfile: Dockerfile
       args:
         SERVICE_PACKAGE: '@apipedidos/notify-svc'
-        SERVICE_PATH: 'apps/notify-svc'
     environment:
       NODE_ENV: "${NODE_ENV:-production}"
       SERVICE_NAME: "${NOTIFY_SERVICE_NAME:-notify-svc}"

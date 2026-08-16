@@ -9,4 +9,6 @@ process.env.ACCESS_TOKEN_TTL_MINUTES ??= '15';
 process.env.REFRESH_TOKEN_TTL_DAYS ??= '7';
 process.env.OUTBOX_DISPATCH_INTERVAL_MS ??= '1000';
 process.env.DATABASE_URL ??= 'postgresql://postgres:postgres@localhost:5432/auth_svc_test';
+process.env.DIRECT_URL ??= process.env.DATABASE_URL;
 process.env.REDIS_URL ??= 'redis://localhost:6379/0';
+process.env.AUTH_SVC_API_KEY ??= 'test-service-key';

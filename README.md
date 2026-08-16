@@ -142,6 +142,12 @@ Notas:
 - `notify-svc` usa `PUSH_PROVIDER=noop` por defecto (útil para local/Codespaces sin Firebase).
 - Para envíos push reales, usa `PUSH_PROVIDER=firebase` y configura `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL` y `FCM_PRIVATE_KEY`.
 
+## Railway
+
+La configuracion y las variables requeridas para desplegar los cuatro servicios en Railway estan
+documentadas en [RAILWAY.md](./RAILWAY.md). El despliegue de Render definido en `render.yaml`
+continua siendo independiente.
+
 ## Guía de uso de los servicios
 
 La siguiente guía resume cómo poner en marcha y consumir cada servicio en desarrollo. Se asume que ya corriste `pnpm install`, configuraste las variables con `.env.example` y tienes PostgreSQL + Redis accesibles localmente.

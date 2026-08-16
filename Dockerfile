@@ -14,17 +14,16 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY tsconfig.base.json tsconfig.json tsconfig.eslint.json ./
 COPY packages ./packages
 COPY apps ./apps
+COPY docker ./docker
 
 RUN pnpm install --frozen-lockfile
 RUN pnpm --filter @apipedidos/shared build
 
 ARG SERVICE_PACKAGE
-ARG SERVICE_PATH
+ARG RAILWAY_SERVICE_NAME
 
 ENV SERVICE_PACKAGE=${SERVICE_PACKAGE}
 
-RUN pnpm --filter ${SERVICE_PACKAGE} prisma:generate
-RUN pnpm --filter ${SERVICE_PACKAGE} build
-RUN cp ${SERVICE_PATH}/.env.example ${SERVICE_PATH}/.env
+RUN sh ./docker/service-command.sh build
 
-CMD ["sh", "-c", "pnpm --filter ${SERVICE_PACKAGE} start"]
+CMD ["sh", "./docker/service-command.sh", "start"]
