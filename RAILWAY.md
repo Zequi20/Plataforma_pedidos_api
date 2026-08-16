@@ -30,13 +30,27 @@ REDIS_URL=${{Redis.REDIS_URL}}
 AUTH_SVC_API_KEY=<mismo-secreto-en-los-cuatro-servicios>
 ```
 
-Configurar la misma base de datos con un schema diferente para cada servicio:
+Referenciar la misma base de datos en los cuatro servicios:
 
 ```dotenv
-# Ejemplo para auth; reemplazar auth por products, orders o notify segun el servicio.
-DATABASE_URL=${{Postgres.DATABASE_URL}}?schema=auth
-DIRECT_URL=${{Postgres.DATABASE_URL}}?schema=auth
+DATABASE_URL=${{Postgres.DATABASE_URL}}
+DIRECT_URL=${{Postgres.DATABASE_URL}}
 ```
+
+El comando del contenedor agrega o reemplaza automaticamente el parametro `schema` con `auth`,
+`products`, `orders` o `notify`, segun el servicio. Esto se aplica tanto a las migraciones como al
+proceso HTTP y evita que dos servicios creen sus tablas en el schema `public`.
+
+### Si una migracion anterior uso `public`
+
+Un error `P3018` con `relation ... already exists` y un log que indique `schema "public"` significa
+que mas de un servicio intento migrar el mismo schema. Desplegar esta configuracion nuevamente hace
+que cada servicio use su propio schema y su propio historial de migraciones.
+
+No marcar la migracion fallida de `public` como aplicada: pertenece al schema equivocado. Tampoco
+eliminar tablas de `public` sin revisar antes si contienen datos que deban conservarse. Si la base es
+descartable y solo contiene intentos de despliegue, recrearla es una limpieza opcional, no un
+requisito para usar los schemas separados.
 
 El servicio de autenticacion tambien requiere secretos JWT aleatorios de al menos 32 caracteres:
 

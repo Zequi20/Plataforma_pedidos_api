@@ -37,6 +37,64 @@ resolve_service_package() {
   esac
 }
 
+database_schema_for_package() {
+  case "$1" in
+    '@apipedidos/auth-svc') printf '%s\n' 'auth' ;;
+    '@apipedidos/products-svc') printf '%s\n' 'products' ;;
+    '@apipedidos/orders-svc') printf '%s\n' 'orders' ;;
+    '@apipedidos/notify-svc') printf '%s\n' 'notify' ;;
+    *)
+      echo >&2 "Unable to determine the database schema for: $1"
+      exit 64
+      ;;
+  esac
+}
+
+url_with_schema() {
+  schema="$1"
+  database_url="$2"
+
+  printf '%s' "$database_url" | DATABASE_SCHEMA="$schema" node -e '
+    let input = "";
+
+    process.stdin.setEncoding("utf8");
+    process.stdin.on("data", chunk => { input += chunk; });
+    process.stdin.on("end", () => {
+      try {
+        const url = new URL(input.trim());
+        if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") {
+          throw new Error("unsupported protocol");
+        }
+        url.searchParams.set("schema", process.env.DATABASE_SCHEMA);
+        process.stdout.write(url.toString());
+      } catch {
+        process.stderr.write("DATABASE_URL and DIRECT_URL must be valid PostgreSQL URLs.\n");
+        process.exit(1);
+      }
+    });
+  '
+}
+
+configure_database_urls() {
+  schema="$(database_schema_for_package "$service_package")"
+
+  if [ -z "${DATABASE_URL:-}" ]; then
+    echo >&2 'DATABASE_URL is required for migrate and start commands.'
+    exit 64
+  fi
+
+  DATABASE_URL="$(url_with_schema "$schema" "$DATABASE_URL")"
+
+  if [ -n "${DIRECT_URL:-}" ]; then
+    DIRECT_URL="$(url_with_schema "$schema" "$DIRECT_URL")"
+  else
+    DIRECT_URL="$DATABASE_URL"
+  fi
+
+  export DATABASE_URL DIRECT_URL
+  echo "Using PostgreSQL schema '$schema'"
+}
+
 command="${1:-}"
 service_package="$(resolve_service_package)"
 
@@ -48,9 +106,11 @@ case "$command" in
     exec pnpm --filter "$service_package" build
     ;;
   migrate)
+    configure_database_urls
     exec pnpm --filter "$service_package" migrate
     ;;
   start)
+    configure_database_urls
     exec pnpm --filter "$service_package" start
     ;;
   *)
