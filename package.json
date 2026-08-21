@@ -11,6 +11,7 @@
     "lint": "pnpm run -r lint",
     "test": "pnpm run -r test",
     "migrate": "pnpm run -r --filter \"./apps/*\" migrate",
+    "migrate:railway": "bash ./migrate-railway.sh",
     "migrate:render": "bash ./migrate-render.sh",
     "db:seed": "pnpm run -r --filter \"./apps/*\" db:seed",
     "db:seed:external": "bash ./seed-external.sh",

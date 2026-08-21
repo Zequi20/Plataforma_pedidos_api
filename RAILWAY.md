@@ -41,6 +41,24 @@ El comando del contenedor agrega o reemplaza automaticamente el parametro `schem
 `products`, `orders` o `notify`, segun el servicio. Esto se aplica tanto a las migraciones como al
 proceso HTTP y evita que dos servicios creen sus tablas en el schema `public`.
 
+### Migraciones desde una maquina local
+
+Para aplicar las migraciones mediante el proxy TCP publico de Railway, se puede indicar como
+parametro la URL PostgreSQL publica completa. En ese caso el script la usa directamente y no pide
+otra URL. Tambien se puede indicar solamente el endpoint:
+
+```bash
+./migrate-railway.sh hayabusa.proxy.rlwy.net:51086
+```
+
+Con solo el endpoint, el script usa `RAILWAY_DATABASE_URL` como URL base o solicita de forma oculta
+el password y asume el usuario `postgres` y la base `railway`. Estos valores se pueden cambiar con
+`RAILWAY_PGUSER` y `RAILWAY_PGDATABASE`.
+
+El endpoint se obtiene en `Postgres` > `Settings` > `Public Networking`. Para una ejecucion no
+interactiva se pueden definir `RAILWAY_PUBLIC_ENDPOINT`, `RAILWAY_DATABASE_URL` y usar `--yes`; ver
+`./migrate-railway.sh --help`.
+
 ### Si una migracion anterior uso `public`
 
 Un error `P3018` con `relation ... already exists` y un log que indique `schema "public"` significa

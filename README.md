@@ -93,13 +93,15 @@ docker compose --env-file .dev.docker up --build
 | `pnpm lint` | Ejecuta ESLint en todos los paquetes |
 | `pnpm test` | Ejecuta los scripts de pruebas (placeholders por defecto) |
 | `pnpm migrate` | Ejecuta migraciones Prisma (`migrate deploy`) en todos los servicios |
+| `pnpm migrate:railway -- <host:puerto>` | Ejecuta migraciones mediante el proxy publico de Railway |
 | `pnpm db:seed` | Ejecuta scripts de seeds |
 | `pnpm db:seed:external` | Ejecuta seeds en una URL PostgreSQL externa |
 | `pnpm format` | Aplica formato Prettier |
 
 ### Seeds en una base externa
 
-Primero aplica las migraciones remotas con `./migrate-render.sh`. Después ejecuta:
+Primero aplica las migraciones remotas con `./migrate-render.sh` o, para Railway, con
+`./migrate-railway.sh <host-publico:puerto>`. Después ejecuta:
 
 ```bash
 pnpm db:seed:external
