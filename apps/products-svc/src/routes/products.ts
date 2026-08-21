@@ -227,6 +227,40 @@ const requireActor = (req: RequestWithMaybeUser): AuthenticatedUser => {
   });
 };
 
+const resolveImportMerchantId = (
+  actor: AuthenticatedUser,
+  requestedMerchantId: unknown,
+): number => {
+  const isAdmin = actor.roles.includes('ADMIN');
+  const hasRequestedMerchantId =
+    requestedMerchantId !== undefined &&
+    requestedMerchantId !== null &&
+    String(requestedMerchantId).trim().length > 0;
+
+  if (isAdmin && hasRequestedMerchantId) {
+    return numericIdSchema.parse(requestedMerchantId);
+  }
+
+  if (actor.merchantId) {
+    return actor.merchantId;
+  }
+
+  throw new HttpError(400, {
+    title: 'Invalid session',
+    detail: isAdmin
+      ? 'A merchantId is required when the administrator is not linked to a merchant'
+      : 'Current session is not linked to a merchant',
+  });
+};
+
+const importMerchantIdFromBody = (body: unknown): unknown => {
+  if (!body || typeof body !== 'object' || !('merchantId' in body)) {
+    return undefined;
+  }
+
+  return body.merchantId;
+};
+
 const requireProductId = (params: { productId?: string }): number => {
   if (params.productId) {
     const id = Number(params.productId);
@@ -375,12 +409,7 @@ export const registerProductRoutes = (app: Express, deps: ProductsDependencies):
     uploadProductImportFile,
     wrapAsync(async (req, res) => {
       const actor = requireActor(req);
-      if (!actor.merchantId) {
-        throw new HttpError(400, {
-          title: 'Invalid session',
-          detail: 'Current session is not linked to a merchant',
-        });
-      }
+      const merchantId = resolveImportMerchantId(actor, importMerchantIdFromBody(req.body));
 
       if (!req.file) {
         throw new HttpError(400, {
@@ -391,7 +420,7 @@ export const registerProductRoutes = (app: Express, deps: ProductsDependencies):
 
       const parsed = await parseProductImportFile(req.file.buffer);
       const result = await productService.importProducts({
-        merchantId: actor.merchantId,
+        merchantId,
         totalRows: parsed.totalRows,
         rows: parsed.rows,
         errors: parsed.errors,
@@ -400,7 +429,7 @@ export const registerProductRoutes = (app: Express, deps: ProductsDependencies):
       if (result.created > 0) {
         deps.gateway?.emitCatalogUpdated({
           action: 'IMPORTED',
-          merchantId: actor.merchantId,
+          merchantId,
           updatedAt: new Date().toISOString(),
         });
       }
@@ -408,7 +437,7 @@ export const registerProductRoutes = (app: Express, deps: ProductsDependencies):
       deps.logger.info(
         {
           actorId: actor.id,
-          merchantId: actor.merchantId,
+          merchantId,
           processed: result.processed,
           created: result.created,
           failed: result.failed,

@@ -187,7 +187,7 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
         post: {
           summary: 'Import products from Excel',
           description:
-            'Imports products from a .xlsx template. merchantId is resolved from the current session and duplicated SKUs are rejected per row.',
+            'Imports products from a .xlsx template. merchantId is resolved from the current session by default; an administrator may provide a target merchantId. Duplicated SKUs are rejected per row.',
           requestBody: {
             required: true,
             content: {
@@ -196,6 +196,13 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
                   type: 'object',
                   required: ['file'],
                   properties: {
+                    merchantId: {
+                      type: 'integer',
+                      format: 'int32',
+                      minimum: 1,
+                      description:
+                        'Optional target merchant for administrators. Required when the administrator session is not linked to a merchant.',
+                    },
                     file: {
                       type: 'string',
                       format: 'binary',

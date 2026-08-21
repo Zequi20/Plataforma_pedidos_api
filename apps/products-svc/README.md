@@ -25,6 +25,7 @@ Swagger: `http://localhost:3004/docs`
 ## Endpoints principales (`/api/v1`)
 
 - `POST /products` — crear ítem de catálogo (`type=PRODUCT|SERVICE`, por defecto `PRODUCT`) (requiere `products:create`)
+- `POST /products/import` — importar una plantilla `.xlsx`; acepta `merchantId` en el form-data para administradores no vinculados (requiere `products:create`)
 - `GET /products` — listar con filtros `merchantId`, `type`, `available`, `availabilityStatus`, `q`, `limit`, `cursor` (requiere `products:read`)
 - `GET /products/{id}` — detalle (requiere `products:read`)
 - `PATCH /products/{id}` — actualizar (requiere `products:update`)

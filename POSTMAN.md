@@ -108,6 +108,7 @@ El request `Products Service > Import products from Excel` usa:
 - Auth: `Authorization: Bearer {{access_token}}`
 - Body: `form-data`
 - Campo: `file`
+- Campo opcional: `merchantId` (para que un administrador importe al comercio seleccionado)
 - Tipo de archivo: `.xlsx`
 
 La primera fila del Excel debe contener estas columnas:
@@ -125,7 +126,10 @@ Ejemplo de filas:
 
 Reglas principales:
 
-- `merchantId` no va en el Excel ni en el body; se toma desde la sesión actual.
+- Para comercios, `merchantId` no va en el Excel ni es necesario en el body: se toma desde la
+  sesión actual.
+- Un administrador puede enviar `merchantId` en el `form-data`; es obligatorio si su sesión no
+  está vinculada a un comercio y opcional si ya lo está.
 - `sku`, `name`, `price` y `currency` son obligatorios.
 - `currency` debe tener 3 letras y se normaliza a mayúsculas.
 - `type` acepta `PRODUCT` o `SERVICE`; si se omite, el backend crea `PRODUCT`.
