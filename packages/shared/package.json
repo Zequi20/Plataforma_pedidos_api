@@ -16,7 +16,7 @@
     "build": "tsup src/index.ts --format esm,cjs --dts --clean --sourcemap",
     "dev": "tsup src/index.ts --format esm,cjs --dts --watch --sourcemap",
     "lint": "pnpm eslint \"src/**/*.ts\"",
-    "test": "echo \"No shared tests yet\""
+    "test": "vitest run"
   },
   "dependencies": {
     "ioredis": "^5.4.1",
@@ -24,5 +24,8 @@
     "pino-http": "^9.0.0",
     "prom-client": "^15.1.2",
     "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "vitest": "^1.6.0"
   }
 }
