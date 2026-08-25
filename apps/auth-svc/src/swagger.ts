@@ -149,6 +149,7 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             email: { type: 'string', format: 'email' },
             nickname: { type: 'string', minLength: 1, maxLength: 255, nullable: true },
             phone: { type: 'string', minLength: 5, maxLength: 20, nullable: true },
+            merchantId: { type: 'integer', format: 'int32', nullable: true },
           },
           minProperties: 1,
         },

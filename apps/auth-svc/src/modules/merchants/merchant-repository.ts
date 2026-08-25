@@ -116,4 +116,31 @@ export class MerchantRepository {
       },
     });
   }
+
+  setMemberMerchant(
+    merchantId: number,
+    userId: number,
+    defaultRole: MerchantRole,
+    client?: TransactionClient,
+  ): Promise<MerchantMember> {
+    return this.db(client).merchantMember.upsert({
+      where: {
+        userId,
+      },
+      create: {
+        merchantId,
+        userId,
+        role: defaultRole,
+      },
+      update: {
+        merchantId,
+      },
+    });
+  }
+
+  removeMemberForUser(userId: number, client?: TransactionClient): Promise<Prisma.BatchPayload> {
+    return this.db(client).merchantMember.deleteMany({
+      where: { userId },
+    });
+  }
 }

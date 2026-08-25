@@ -19,6 +19,7 @@ const updateSchema = z
     email: z.string().email().optional(),
     nickname: z.string().min(1).max(255).optional().nullable(),
     phone: z.string().min(5).max(20).optional().nullable(),
+    merchantId: z.coerce.number().int().positive().optional().nullable(),
   })
   .refine(data => Object.keys(data).length > 0, {
     message: 'At least one field must be provided',
@@ -54,11 +55,22 @@ export class UserController {
     const userId = userIdSchema.parse(req.params.userId);
     const body = updateSchema.parse(req.body);
     const expand = parseUserExpand(req.query.expand);
-    const updated = await this.userService.updateUser(userId, {
-      email: body.email,
-      nickname: body.nickname,
-      phone: body.phone,
-    });
+    const updated = await this.prisma.$transaction(
+      tx =>
+        this.userService.updateUser(
+          userId,
+          {
+            email: body.email,
+            nickname: body.nickname,
+            phone: body.phone,
+            merchantId: body.merchantId,
+          },
+          tx,
+        ),
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      },
+    );
 
     res.status(200).json(presentUser(updated, expand));
   };

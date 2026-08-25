@@ -24,6 +24,7 @@ export interface UpdateUserInput {
   email?: string;
   nickname?: string | null;
   phone?: string | null;
+  merchantId?: number | null;
 }
 
 export interface EntityReference {
@@ -267,23 +268,55 @@ export class UserService {
       });
     }
 
-    if (input.email === undefined && input.nickname === undefined && input.phone === undefined) {
+    if (
+      input.email === undefined &&
+      input.nickname === undefined &&
+      input.phone === undefined &&
+      input.merchantId === undefined
+    ) {
       throw new HttpError(400, {
         title: 'Invalid request',
         detail: 'At least one field must be provided',
       });
     }
 
+    if (input.merchantId !== undefined && input.merchantId !== null) {
+      const merchant = await this.merchantRepository.findById(input.merchantId, db);
+      if (!merchant) {
+        throw new HttpError(404, {
+          title: 'Merchant not found',
+          detail: 'Merchant does not exist',
+        });
+      }
+    }
+
     try {
-      await this.userRepository.updateUser(
-        userId,
-        {
-          email: input.email,
-          nickname: input.nickname,
-          phone: input.phone,
-        },
-        db,
-      );
+      if (
+        input.email !== undefined ||
+        input.nickname !== undefined ||
+        input.phone !== undefined
+      ) {
+        await this.userRepository.updateUser(
+          userId,
+          {
+            email: input.email,
+            nickname: input.nickname,
+            phone: input.phone,
+          },
+          db,
+        );
+      }
+
+      if (input.merchantId === null) {
+        await this.merchantRepository.removeMemberForUser(userId, db);
+      } else if (input.merchantId !== undefined) {
+        await this.merchantRepository.setMemberMerchant(
+          input.merchantId,
+          userId,
+          MerchantRole.OWNER,
+          db,
+        );
+      }
     } catch (error) {
       if (error instanceof PrismaClientKnownRequestError && error.code === 'P2002') {
         throw new HttpError(409, {
