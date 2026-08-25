@@ -57,6 +57,10 @@ const buildApp = (actor: AuthenticatedUser) => {
   const app = express();
   const create = vi.fn().mockResolvedValue({});
   const prisma = {
+    $transaction: vi.fn(async callback => callback(prisma)),
+    merchantCatalogCounter: {
+      upsert: vi.fn().mockResolvedValue({ lastNumber: 1 }),
+    },
     product: {
       findMany: vi.fn().mockResolvedValue([]),
       create,

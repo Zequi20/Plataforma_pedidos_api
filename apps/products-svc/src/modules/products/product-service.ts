@@ -80,6 +80,19 @@ export interface ImportProductsResult {
 export class ProductService {
   constructor(private readonly prisma: PrismaClient) {}
 
+  private async allocateCatalogNumber(
+    client: Prisma.TransactionClient,
+    merchantId: number,
+  ): Promise<number> {
+    const counter = await client.merchantCatalogCounter.upsert({
+      where: { merchantId },
+      create: { merchantId, lastNumber: 1 },
+      update: { lastNumber: { increment: 1 } },
+    });
+
+    return counter.lastNumber;
+  }
+
   private resolveAvailability(
     availabilityStatus: ProductAvailabilityStatus | undefined,
     available: boolean | undefined,
@@ -116,18 +129,23 @@ export class ProductService {
       availabilityStatus: 'AVAILABLE' as const,
     };
 
-    return this.prisma.product.create({
-      data: {
-        merchantId: input.merchantId,
-        type: input.type ?? 'PRODUCT',
-        sku: input.sku,
-        name: input.name,
-        description: input.description,
-        price,
-        currency: input.currency,
-        ...availability,
-        metadata: this.toMetadataInput(input.metadata),
-      },
+    return this.prisma.$transaction(async tx => {
+      const catalogNumber = await this.allocateCatalogNumber(tx, input.merchantId);
+
+      return tx.product.create({
+        data: {
+          merchantId: input.merchantId,
+          catalogNumber,
+          type: input.type ?? 'PRODUCT',
+          sku: input.sku,
+          name: input.name,
+          description: input.description,
+          price,
+          currency: input.currency,
+          ...availability,
+          metadata: this.toMetadataInput(input.metadata),
+        },
+      });
     });
   }
 
@@ -181,7 +199,6 @@ export class ProductService {
   async updateProduct(input: UpdateProductInput): Promise<Product> {
     const data: Prisma.ProductUpdateInput = {};
 
-    if (input.merchantId !== undefined) data.merchantId = input.merchantId;
     if (input.type !== undefined) data.type = input.type;
     if (input.sku !== undefined) data.sku = input.sku;
     if (input.name !== undefined) data.name = input.name;
@@ -194,6 +211,25 @@ export class ProductService {
       data.availabilityStatus = availability.availabilityStatus;
     }
     if (input.metadata !== undefined) data.metadata = this.toMetadataInput(input.metadata);
+
+    if (input.merchantId !== undefined) {
+      return this.prisma.$transaction(async tx => {
+        const current = await tx.product.findUnique({
+          where: { id: input.id },
+          select: { merchantId: true },
+        });
+
+        data.merchantId = input.merchantId;
+        if (current && current.merchantId !== input.merchantId) {
+          data.catalogNumber = await this.allocateCatalogNumber(tx, input.merchantId);
+        }
+
+        return tx.product.update({
+          where: { id: input.id },
+          data,
+        });
+      });
+    }
 
     return this.prisma.product.update({
       where: { id: input.id },

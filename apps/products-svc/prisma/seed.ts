@@ -6,6 +6,7 @@ const seedProducts = [
   {
     id: 1111,
     merchantId: 1,
+    catalogNumber: 1,
     sku: 'SKU-100',
     name: 'Demo Burger',
     description: 'Hamburguesa clásica con queso',
@@ -17,6 +18,7 @@ const seedProducts = [
   {
     id: 3333,
     merchantId: 1,
+    catalogNumber: 2,
     sku: 'SKU-200',
     name: 'Papas fritas',
     description: 'Porción mediana',
@@ -28,6 +30,7 @@ const seedProducts = [
   {
     id: 4444,
     merchantId: 1,
+    catalogNumber: 3,
     type: 'SERVICE',
     sku: 'SRV-100',
     name: 'Entrega express',
@@ -44,6 +47,33 @@ const seed = async (): Promise<void> => {
     data: seedProducts,
     skipDuplicates: true
   });
+
+  const counters = await prisma.product.groupBy({
+    by: ['merchantId'],
+    _max: { catalogNumber: true }
+  });
+
+  for (const counter of counters) {
+    const existingCounter = await prisma.merchantCatalogCounter.findUnique({
+      where: { merchantId: counter.merchantId },
+      select: { lastNumber: true }
+    });
+    const lastNumber = Math.max(
+      existingCounter?.lastNumber ?? 0,
+      counter._max.catalogNumber ?? 0
+    );
+
+    await prisma.merchantCatalogCounter.upsert({
+      where: { merchantId: counter.merchantId },
+      create: {
+        merchantId: counter.merchantId,
+        lastNumber
+      },
+      update: {
+        lastNumber
+      }
+    });
+  }
 };
 
 seed()

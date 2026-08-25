@@ -48,6 +48,11 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
           properties: {
             id: { type: 'integer', format: 'int64' },
             merchantId: { type: 'string', pattern: '^\\d+$' },
+            catalogNumber: {
+              type: 'integer',
+              minimum: 1,
+              description: 'Stable sequential number, unique within the merchant catalog.',
+            },
             merchant: { $ref: '#/components/schemas/MerchantSummary' },
             type: { type: 'string', enum: ['PRODUCT', 'SERVICE'], default: 'PRODUCT' },
             sku: { type: 'string' },
