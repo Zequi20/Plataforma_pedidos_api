@@ -76,11 +76,14 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
         },
         CreateProductInput: {
           type: 'object',
-          required: ['merchantId', 'sku', 'name', 'price', 'currency'],
+          required: ['merchantId', 'name', 'price', 'currency'],
           properties: {
             merchantId: { type: 'string', pattern: '^\\d+$' },
             type: { type: 'string', enum: ['PRODUCT', 'SERVICE'], default: 'PRODUCT' },
-            sku: { type: 'string' },
+            sku: {
+              type: 'string',
+              description: 'Optional unique code. A SKU-{UUID} value is generated when omitted.',
+            },
             name: { type: 'string' },
             description: { type: 'string' },
             price: { type: 'number', format: 'float' },
@@ -192,7 +195,7 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
         post: {
           summary: 'Import products from Excel',
           description:
-            'Imports products from a .xlsx template. merchantId is resolved from the current session by default; an administrator may provide a target merchantId. Duplicated SKUs are rejected per row.',
+            'Imports products from a .xlsx template. merchantId is resolved from the current session by default; an administrator may provide a target merchantId. Blank SKUs are generated automatically and provided duplicate SKUs are rejected per row.',
           requestBody: {
             required: true,
             content: {

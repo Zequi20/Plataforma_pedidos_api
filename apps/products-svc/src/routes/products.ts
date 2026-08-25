@@ -55,11 +55,15 @@ const productAvailabilityStatusSchema = z
   .trim()
   .toUpperCase()
   .pipe(z.nativeEnum(ProductAvailabilityStatus));
+const optionalSkuSchema = z.preprocess(
+  value => (typeof value === 'string' && value.trim().length === 0 ? undefined : value),
+  z.string().trim().min(1).max(120).optional(),
+);
 
 const createProductSchema = z.object({
   merchantId: numericIdSchema,
   type: catalogItemTypeSchema.optional(),
-  sku: z.string().min(1).max(120),
+  sku: optionalSkuSchema,
   name: z.string().min(1).max(255),
   description: z.string().max(2000).optional(),
   price: z.number().positive(),

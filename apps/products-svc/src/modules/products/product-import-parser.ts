@@ -78,7 +78,7 @@ const parseMetadata = (value: unknown): unknown => {
 };
 
 const importProductRowSchema = z.object({
-  sku: z.preprocess(parseOptionalString, z.string().min(1).max(120)),
+  sku: z.preprocess(parseOptionalString, z.string().min(1).max(120).optional()),
   name: z.preprocess(parseOptionalString, z.string().min(1).max(255)),
   description: z.preprocess(parseOptionalString, z.string().max(2000).optional()),
   price: z.preprocess(parsePrice, z.number().positive()),

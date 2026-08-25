@@ -5,11 +5,12 @@ import {
   type Product,
   type ProductAvailabilityStatus,
 } from '#prisma/client';
+import { randomUUID } from 'node:crypto';
 
 export interface CreateProductInput {
   merchantId: number;
   type?: CatalogItemType;
-  sku: string;
+  sku?: string;
   name: string;
   description?: string;
   price: number;
@@ -47,7 +48,7 @@ export interface ListProductsFilters {
 export interface ImportProductRowInput {
   rowNumber: number;
   type?: CatalogItemType;
-  sku: string;
+  sku?: string;
   name: string;
   description?: string;
   price: number;
@@ -79,6 +80,11 @@ export interface ImportProductsResult {
 
 export class ProductService {
   constructor(private readonly prisma: PrismaClient) {}
+
+  private resolveSku(sku: string | undefined): string {
+    const providedSku = sku?.trim();
+    return providedSku || `SKU-${randomUUID()}`;
+  }
 
   private async allocateCatalogNumber(
     client: Prisma.TransactionClient,
@@ -124,6 +130,7 @@ export class ProductService {
 
   async createProduct(input: CreateProductInput): Promise<Product> {
     const price = new Prisma.Decimal(input.price);
+    const sku = this.resolveSku(input.sku);
     const availability = this.resolveAvailability(input.availabilityStatus, input.available) ?? {
       available: true,
       availabilityStatus: 'AVAILABLE' as const,
@@ -137,7 +144,7 @@ export class ProductService {
           merchantId: input.merchantId,
           catalogNumber,
           type: input.type ?? 'PRODUCT',
-          sku: input.sku,
+          sku,
           name: input.name,
           description: input.description,
           price,
@@ -249,7 +256,12 @@ export class ProductService {
     const seenSkus = new Map<string, number>();
 
     for (const row of input.rows) {
-      const sku = row.sku.trim();
+      const sku = row.sku?.trim();
+      if (!sku) {
+        candidates.push({ ...row, sku: undefined });
+        continue;
+      }
+
       const normalizedSku = sku.toLowerCase();
       const firstRow = seenSkus.get(normalizedSku);
 
@@ -276,22 +288,28 @@ export class ProductService {
       };
     }
 
-    const existingProducts = await this.prisma.product.findMany({
-      where: {
-        OR: candidates.map(row => ({
-          sku: {
-            equals: row.sku,
-            mode: 'insensitive',
-          },
-        })),
-      },
-      select: {
-        sku: true,
-      },
-    });
+    const candidatesWithSku = candidates.filter(
+      (row): row is ImportProductRowInput & { sku: string } => Boolean(row.sku),
+    );
+    const existingProducts =
+      candidatesWithSku.length > 0
+        ? await this.prisma.product.findMany({
+            where: {
+              OR: candidatesWithSku.map(row => ({
+                sku: {
+                  equals: row.sku,
+                  mode: 'insensitive',
+                },
+              })),
+            },
+            select: {
+              sku: true,
+            },
+          })
+        : [];
     const existingSkus = new Set(existingProducts.map(product => product.sku.toLowerCase()));
     const rowsToCreate = candidates.filter(row => {
-      if (!existingSkus.has(row.sku.toLowerCase())) {
+      if (!row.sku || !existingSkus.has(row.sku.toLowerCase())) {
         return true;
       }
 

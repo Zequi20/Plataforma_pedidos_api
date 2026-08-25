@@ -34,7 +34,7 @@ Swagger: `http://localhost:3004/docs`
 
 ## Modelo de datos
 
-- `Product`: `id (int)`, `merchantId`, `type (PRODUCT|SERVICE)`, `sku (único)`, `name`, `description?`, `price Decimal(12,2)`, `currency (3)`, `available`, `availabilityStatus (AVAILABLE|PAUSED|OUT_OF_STOCK|INACTIVE)`, `metadata?`, timestamps.
+- `Product`: `id (int)`, `merchantId`, `type (PRODUCT|SERVICE)`, `sku (único, autogenerado como SKU-{UUID} si se omite)`, `name`, `description?`, `price Decimal(12,2)`, `currency (3)`, `available`, `availabilityStatus (AVAILABLE|PAUSED|OUT_OF_STOCK|INACTIVE)`, `metadata?`, timestamps.
 - Sólo `availabilityStatus=AVAILABLE` mantiene `available=true`; los demás estados no son comprables.
 - Socket.IO publica `catalog.updated` en `SOCKET_PATH` cuando cambia el catálogo.
 - `IdempotencyKey`: almacena respuestas idempotentes para repeticiones de POST.

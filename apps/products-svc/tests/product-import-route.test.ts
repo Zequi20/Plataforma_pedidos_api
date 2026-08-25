@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AuthClient } from '../src/modules/auth/auth-client';
 import { registerProductRoutes } from '../src/routes/products';
 
-const buildWorkbookBuffer = async (): Promise<Buffer> => {
+const buildWorkbookBuffer = async (sku = 'SKU-1'): Promise<Buffer> => {
   const workbook = new ExcelJS.Workbook();
   const worksheet = workbook.addWorksheet('Products');
   worksheet.addRow([
@@ -24,7 +24,7 @@ const buildWorkbookBuffer = async (): Promise<Buffer> => {
     'type',
     'metadata',
   ]);
-  worksheet.addRow(['SKU-1', 'Product 1', '', 1000, 'PYG', true, 'PRODUCT', '']);
+  worksheet.addRow([sku, 'Product 1', '', 1000, 'PYG', true, 'PRODUCT', '']);
 
   return Buffer.from(await workbook.xlsx.writeBuffer());
 };
@@ -142,6 +142,33 @@ describe('POST /products/import merchant resolution', () => {
         data: expect.objectContaining({ merchantId: 7 }),
       }),
     );
+  });
+
+  it('generates a unique SKU when an imported row leaves it blank', async () => {
+    const { app, create } = buildApp({
+      id: 2,
+      role: 'MERCHANT',
+      roles: ['MERCHANT'],
+      permissions: [],
+      merchantId: 7,
+    });
+    const file = await buildWorkbookBuffer('');
+
+    const response = await request(app)
+      .post('/api/v1/products/import')
+      .attach('file', file, {
+        filename: 'products.xlsx',
+        contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ processed: 1, created: 1, failed: 0, errors: [] });
+    expect(create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        merchantId: 7,
+        sku: expect.stringMatching(/^SKU-[0-9a-f-]{36}$/),
+      }),
+    });
   });
 
   it('prevents merchants from overriding their session scope', async () => {

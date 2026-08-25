@@ -47,7 +47,7 @@ describe('parseProductImportWorkbook', () => {
     });
   });
 
-  it('keeps invalid rows out of the parsed row list and reports row errors', async () => {
+  it('accepts blank SKUs and keeps other invalid rows out of the parsed row list', async () => {
     const buffer = await buildWorkbookBuffer([
       ['', 'No SKU', '', 10, 'PYG', true, 'PRODUCT', ''],
       ['SKU-2', 'Product 2', '', -1, 'PYG', true, 'PRODUCT', '']
@@ -56,10 +56,21 @@ describe('parseProductImportWorkbook', () => {
     const result = await parseProductImportWorkbook(buffer);
 
     expect(result.totalRows).toBe(2);
-    expect(result.rows).toEqual([]);
+    expect(result.rows).toEqual([
+      {
+        rowNumber: 2,
+        sku: undefined,
+        name: 'No SKU',
+        description: undefined,
+        price: 10,
+        currency: 'PYG',
+        available: true,
+        type: 'PRODUCT',
+        metadata: undefined
+      }
+    ]);
     expect(result.errors).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ row: 2, field: 'sku' }),
         expect.objectContaining({ row: 3, field: 'price' })
       ])
     );

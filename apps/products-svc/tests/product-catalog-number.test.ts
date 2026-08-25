@@ -58,6 +58,36 @@ describe('merchant catalog numbering', () => {
     expect(created.catalogNumber).toBe(4);
   });
 
+  it('generates a unique SKU when the provided value is blank', async () => {
+    const createProduct = vi.fn().mockResolvedValue(product());
+    const transactionClient = {
+      merchantCatalogCounter: {
+        upsert: vi.fn().mockResolvedValue({ merchantId: 10, lastNumber: 4 }),
+      },
+      product: { create: createProduct },
+    };
+    const prisma = {
+      $transaction: vi.fn(async callback => callback(transactionClient)),
+    } as unknown as PrismaClient;
+    const service = new ProductService(prisma);
+
+    await service.createProduct({
+      merchantId: 10,
+      sku: '   ',
+      name: 'Producto sin SKU',
+      price: 1000,
+      currency: 'PYG',
+    });
+
+    expect(createProduct).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        sku: expect.stringMatching(
+          /^SKU-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+        ),
+      }),
+    });
+  });
+
   it('allocates from the destination merchant counter when moving a product', async () => {
     const upsertCounter = vi.fn().mockResolvedValue({ merchantId: 20, lastNumber: 7 });
     const updateProduct = vi
