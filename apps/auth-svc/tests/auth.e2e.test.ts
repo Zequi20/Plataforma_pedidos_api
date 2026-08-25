@@ -146,6 +146,53 @@ describe('Auth service flows', () => {
       .expect(200);
   });
 
+  it('allows an administrator to change a user password and revokes refresh tokens', async () => {
+    const originalPassword = 'Sup3rS3cret!';
+    const newPassword = 'N3wAdm1nPassword!';
+    const admin = await registerUser({ role: 'ADMIN' });
+    const target = await registerUser({ password: originalPassword });
+    const targetUserId = Number(target.user.id);
+
+    await requestFn()
+      .patch(`/api/v1/users/${target.user.id}/password`)
+      .set('authorization', `Bearer ${target.tokens.accessToken}`)
+      .set('content-type', 'application/json')
+      .send({ newPassword })
+      .expect(403);
+
+    await requestFn()
+      .patch(`/api/v1/users/${target.user.id}/password`)
+      .set('authorization', `Bearer ${admin.tokens.accessToken}`)
+      .set('content-type', 'application/json')
+      .send({ newPassword: 'short' })
+      .expect(400);
+
+    await requestFn()
+      .patch(`/api/v1/users/${target.user.id}/password`)
+      .set('authorization', `Bearer ${admin.tokens.accessToken}`)
+      .set('content-type', 'application/json')
+      .send({ newPassword })
+      .expect(204);
+
+    const refreshTokens = await prisma.refreshToken.findMany({
+      where: { userId: targetUserId },
+    });
+    expect(refreshTokens).toHaveLength(1);
+    expect(refreshTokens.every(token => token.isRevoked)).toBe(true);
+
+    await requestFn()
+      .post('/api/v1/auth/login')
+      .set('content-type', 'application/json')
+      .send({ email: target.user.email, password: originalPassword })
+      .expect(401);
+
+    await requestFn()
+      .post('/api/v1/auth/login')
+      .set('content-type', 'application/json')
+      .send({ email: target.user.email, password: newPassword })
+      .expect(200);
+  });
+
   it('rotates refresh tokens and detects reuse', async () => {
     const { tokens } = await registerUser();
 

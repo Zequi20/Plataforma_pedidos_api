@@ -24,6 +24,10 @@ const updateSchema = z
     message: 'At least one field must be provided',
   });
 
+const updatePasswordSchema = z.object({
+  newPassword: z.string().min(8),
+});
+
 export class UserController {
   constructor(
     private readonly prisma: PrismaClient,
@@ -57,6 +61,27 @@ export class UserController {
     });
 
     res.status(200).json(presentUser(updated, expand));
+  };
+
+  updatePassword = async (req: Request, res: Response): Promise<void> => {
+    const userId = userIdSchema.parse(req.params.userId);
+    const { newPassword } = updatePasswordSchema.parse(req.body);
+
+    await this.prisma.$transaction(
+      async tx => {
+        await this.userService.updatePassword(userId, newPassword, tx);
+        await this.tokenService.revokeAllForUser(userId, tx);
+        await tx.passwordResetToken.updateMany({
+          where: { userId, usedAt: null },
+          data: { usedAt: new Date() },
+        });
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      },
+    );
+
+    res.status(204).send();
   };
 
   remove = async (req: Request, res: Response): Promise<void> => {

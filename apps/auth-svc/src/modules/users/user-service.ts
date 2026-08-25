@@ -351,6 +351,15 @@ export class UserService {
     client?: TransactionClient,
   ): Promise<void> {
     const db = this.getClient(client);
+    const existing = await this.userRepository.findById(userId, db);
+
+    if (!existing) {
+      throw new HttpError(404, {
+        title: 'User not found',
+        detail: 'User does not exist',
+      });
+    }
+
     const passwordHash = await bcrypt.hash(newPassword, 12);
     await this.userRepository.updatePassword(userId, passwordHash, db);
   }

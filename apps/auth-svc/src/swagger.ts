@@ -152,6 +152,13 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
           },
           minProperties: 1,
         },
+        UpdateUserPasswordRequest: {
+          type: 'object',
+          properties: {
+            newPassword: { type: 'string', minLength: 8 },
+          },
+          required: ['newPassword'],
+        },
         LoginRequest: {
           type: 'object',
           properties: {
@@ -712,6 +719,40 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             '204': {
               description: 'User deactivated',
             },
+            default: {
+              description: 'Error response',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/users/{userId}/password': {
+        patch: {
+          summary: 'Update a user password',
+          tags: ['Users'],
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            {
+              name: 'userId',
+              in: 'path',
+              required: true,
+              schema: { type: 'integer', format: 'int32' },
+            },
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/UpdateUserPasswordRequest' },
+              },
+            },
+          },
+          responses: {
+            '204': { description: 'Password updated and refresh tokens revoked' },
             default: {
               description: 'Error response',
               content: {
