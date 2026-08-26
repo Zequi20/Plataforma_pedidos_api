@@ -7,11 +7,18 @@ describe('RBAC role permissions', () => {
     expect(listPermissionsForRole('MERCHANT')).toContain('auth.merchants:manage');
   });
 
-  it('allows only administrators and merchants to manage couriers', () => {
+  it('reserves global courier management for administrators', () => {
     expect(listPermissionsForRole('ADMIN')).toContain('auth.couriers:manage');
-    expect(listPermissionsForRole('MERCHANT')).toContain('auth.couriers:manage');
+    expect(listPermissionsForRole('MERCHANT')).not.toContain('auth.couriers:manage');
     expect(listPermissionsForRole('COURIER')).not.toContain('auth.couriers:manage');
     expect(listPermissionsForRole('CUSTOMER')).not.toContain('auth.couriers:manage');
+  });
+
+  it('allows administrators and merchants to read the universal courier pool', () => {
+    expect(listPermissionsForRole('ADMIN')).toContain('auth.couriers:read');
+    expect(listPermissionsForRole('MERCHANT')).toContain('auth.couriers:read');
+    expect(listPermissionsForRole('COURIER')).not.toContain('auth.couriers:read');
+    expect(listPermissionsForRole('CUSTOMER')).not.toContain('auth.couriers:read');
   });
 
   it('allows merchants to assign orders', () => {

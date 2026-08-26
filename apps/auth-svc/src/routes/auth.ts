@@ -7,7 +7,11 @@ import type { Logger } from 'pino';
 import { env } from '../env';
 import { authenticate } from '../middleware/authenticate';
 import { authenticateService } from '../middleware/authenticate-service';
-import { authorize, authorizeMerchantManagement } from '../middleware/authorize';
+import {
+  authorize,
+  authorizeCourierManagement,
+  authorizeMerchantManagement,
+} from '../middleware/authorize';
 import { createRateLimiter } from '../middleware/rate-limit';
 import { AuthController } from '../modules/auth/auth-controller';
 import { PasswordResetService } from '../modules/auth/password-reset-service';
@@ -20,6 +24,8 @@ import { MerchantController } from '../modules/merchants/merchant-controller';
 import { MerchantService } from '../modules/merchants/merchant-service';
 import { CourierController } from '../modules/couriers/courier-controller';
 import { CourierService } from '../modules/couriers/courier-service';
+import { FavoriteCourierController } from '../modules/couriers/favorite-courier-controller';
+import { FavoriteCourierService } from '../modules/couriers/favorite-courier-service';
 import { LookupController } from '../modules/internal/lookup-controller';
 import { LookupService } from '../modules/internal/lookup-service';
 
@@ -63,6 +69,8 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
   const merchantController = new MerchantController(merchantService);
   const courierService = new CourierService(deps.prisma, deps.logger);
   const courierController = new CourierController(courierService);
+  const favoriteCourierService = new FavoriteCourierService(deps.prisma);
+  const favoriteCourierController = new FavoriteCourierController(favoriteCourierService);
   const lookupService = new LookupService(deps.prisma);
   const lookupController = new LookupController(lookupService);
 
@@ -190,17 +198,38 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
     asRequestHandler(merchantController.remove),
   );
 
+  router.get(
+    '/merchants/:merchantId/favorite-couriers',
+    authenticate,
+    authorizeMerchantManagement,
+    asRequestHandler(favoriteCourierController.list),
+  );
+
+  router.put(
+    '/merchants/:merchantId/favorite-couriers/:courierId',
+    authenticate,
+    authorizeMerchantManagement,
+    asRequestHandler(favoriteCourierController.add),
+  );
+
+  router.delete(
+    '/merchants/:merchantId/favorite-couriers/:courierId',
+    authenticate,
+    authorizeMerchantManagement,
+    asRequestHandler(favoriteCourierController.remove),
+  );
+
   router.post(
     '/couriers',
     authenticate,
-    authorize('auth.couriers:manage'),
+    authorizeCourierManagement,
     asRequestHandler(courierController.create),
   );
 
   router.get(
     '/couriers',
     authenticate,
-    authorize('auth.couriers:manage'),
+    authorize('auth.couriers:read'),
     asRequestHandler(courierController.list),
   );
 
@@ -209,14 +238,14 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
   router.patch(
     '/couriers/:courierId',
     authenticate,
-    authorize('auth.couriers:manage'),
+    authorizeCourierManagement,
     asRequestHandler(courierController.update),
   );
 
   router.delete(
     '/couriers/:courierId',
     authenticate,
-    authorize('auth.couriers:manage'),
+    authorizeCourierManagement,
     asRequestHandler(courierController.remove),
   );
 

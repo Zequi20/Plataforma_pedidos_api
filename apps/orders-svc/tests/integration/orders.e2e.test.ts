@@ -225,6 +225,7 @@ describe('Orders API', () => {
       merchantId: 101,
       fulfillmentType: OrderFulfillmentType.DELIVERY,
       automatic: true,
+      merchantFavorite: true,
     });
   });
 
@@ -279,6 +280,7 @@ describe('Orders API', () => {
       courierUserId: assignedCourierId === 501 ? 401 : 402,
       fulfillmentType: OrderFulfillmentType.DELIVERY,
       automatic: true,
+      merchantFavorite: false,
     });
 
     await request()

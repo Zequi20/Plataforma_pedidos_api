@@ -805,8 +805,21 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
 
       const courierCandidates =
         requiresAutomaticCourierAssignment(body.fulfillmentType)
-          ? (await deps.authClient.lookupReferences({ allCouriers: true })).couriers.flatMap(courier =>
-              courier.user?.id ? [{ id: courier.id, userId: courier.user.id }] : [],
+          ? (
+              await deps.authClient.lookupReferences({
+                allCouriers: true,
+                favoriteForMerchantId: body.merchantId,
+              })
+            ).couriers.flatMap(courier =>
+              courier.user?.id
+                ? [
+                    {
+                      id: courier.id,
+                      userId: courier.user.id,
+                      isFavorite: courier.isFavorite === true,
+                    },
+                  ]
+                : [],
             )
           : [];
 

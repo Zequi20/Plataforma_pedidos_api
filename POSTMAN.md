@@ -14,7 +14,8 @@ La colección se mantiene en el repositorio independiente `pedidos_api_test`, ju
 - `Login with registered user` o `Login seed admin`
 - `Get profile`
 - Opcionales de administración: `List users`, `Update user (admin)`, `Deactivate user (admin)`, `Reactivate user (admin)`
-- Opcionales de roles/perfiles: `Assign MERCHANT role to current user`, `Remove MERCHANT role from current user`, `Create merchant`, `Create courier profile`
+- Opcionales de roles/perfiles: `Assign MERCHANT role to current user`, `Remove MERCHANT role from current user`, `Create merchant`, `Create courier profile` (este último requiere administrador)
+- Favoritos de comercio: agregar, listar y retirar asociaciones mediante `/merchants/:merchantId/favorite-couriers`
 
 ### 2) Products Service
 
@@ -68,7 +69,7 @@ Verificación:
 - Usuarios: `users_limit`, `update_user_id`, `update_user_email`, `update_user_nickname`, `update_user_phone`, `delete_user_id`, `reactivate_user_id`
 - Catálogo: `merchant_id`, `merchant_name`, `merchant_contact_email`, `merchant_delivery_cost`, `merchant_is_open`, `product_id`, `product_sku`, `product_name`, `product_price`, `product_currency`, `product_type`, `service_id`, `service_sku`, `service_name`, `service_price`, `service_currency`
 - Importación de catálogo: `products_import_processed`, `products_import_created`, `products_import_failed`
-- Couriers: `courier_user_id`, `courier_id`, `courier_name`, `courier_expand`
+- Couriers: `courier_user_id`, `courier_id`, `courier_name`, `courier_expand` (los perfiles son universales)
 - Orders delivery: `order_id`, `order_version`, `order_expand`
 - Orders pickup: `pickup_order_id`, `pickup_order_version`
 - Notify: `fcm_token`, `device_platform`
@@ -80,7 +81,7 @@ Verificación:
   - Auth: `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/password/reset/request`, `/auth/password/reset/confirm`, `/auth/me`, `/introspect`
   - Usuarios: `/users`, `/users/:userId`, `/users/:userId/reactivate`
   - Roles: `/roles/assign` (POST/DELETE)
-  - Merchants: `/merchants`, `/merchants/:merchantId`
+  - Merchants: `/merchants`, `/merchants/:merchantId`, `/merchants/:merchantId/favorite-couriers`, `/merchants/:merchantId/favorite-couriers/:courierId`
   - Couriers: `/couriers`, `/couriers/:courierId`
   - Salud: `/health` (fuera de `/api/v1`)
 

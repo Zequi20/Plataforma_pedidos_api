@@ -5,6 +5,7 @@ export type RoleName = 'ADMIN' | 'MERCHANT' | 'COURIER' | 'CUSTOMER';
 export type Permission =
   | 'auth.users:read'
   | 'auth.users:manage'
+  | 'auth.couriers:read'
   | 'auth.couriers:manage'
   | 'auth.merchants:manage'
   | 'auth.sessions:revoke'
@@ -34,6 +35,7 @@ const ROLE_PERMISSIONS: Record<RoleName, Permission[]> = {
   ADMIN: [
     'auth.users:read',
     'auth.users:manage',
+    'auth.couriers:read',
     'auth.couriers:manage',
     'auth.merchants:manage',
     'auth.sessions:revoke',
@@ -51,7 +53,7 @@ const ROLE_PERMISSIONS: Record<RoleName, Permission[]> = {
   ],
   MERCHANT: [
     'auth.users:read',
-    'auth.couriers:manage',
+    'auth.couriers:read',
     'auth.merchants:manage',
     'orders:create',
     'orders:read',

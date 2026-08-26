@@ -50,6 +50,13 @@ export class RoleService {
       const alreadyHasRole = userRecord.roles.some(entry => entry.roleId === role.id);
       const needsCourierProfile = roleName === 'COURIER' && !userRecord.courierProfile;
 
+      if (roleName === 'COURIER' && userRecord.merchantMemberships.length > 0) {
+        throw new HttpError(409, {
+          title: 'Courier must be universal',
+          detail: 'Remove the user merchant membership before assigning the courier role'
+        });
+      }
+
       if (!alreadyHasRole) {
         await this.userRepository.addRole(userId, role.id, actorId, tx);
       }

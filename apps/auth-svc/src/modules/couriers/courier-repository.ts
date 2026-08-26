@@ -1,4 +1,5 @@
-import type { Courier, Prisma, PrismaClient } from '#prisma/client';
+import { Prisma } from '#prisma/client';
+import type { Courier, PrismaClient } from '#prisma/client';
 
 export type TransactionClient = PrismaClient | Prisma.TransactionClient;
 export type CourierWithUser = Prisma.CourierGetPayload<{
@@ -13,17 +14,6 @@ export type CourierWithUser = Prisma.CourierGetPayload<{
   };
 }>;
 
-const merchantScopeWhere = (merchantId?: number): Prisma.CourierWhereInput =>
-  merchantId === undefined
-    ? {}
-    : {
-        user: {
-          merchantMemberships: {
-            some: { merchantId },
-          },
-        },
-      };
-
 export class CourierRepository {
   constructor(private readonly prisma: PrismaClient) {}
 
@@ -31,13 +21,9 @@ export class CourierRepository {
     return client ?? this.prisma;
   }
 
-  findById(
-    id: number,
-    client?: TransactionClient,
-    merchantId?: number,
-  ): Promise<CourierWithUser | null> {
-    return this.db(client).courier.findFirst({
-      where: { id, ...merchantScopeWhere(merchantId) },
+  findById(id: number, client?: TransactionClient): Promise<CourierWithUser | null> {
+    return this.db(client).courier.findUnique({
+      where: { id },
       include: {
         user: {
           select: { email: true, isActive: true, phone: true },
@@ -66,7 +52,7 @@ export class CourierRepository {
     return this.db(client).courier.create({
       data: {
         userId,
-        metadata,
+        metadata: metadata ?? Prisma.JsonNull,
         name,
       },
       include: {
@@ -85,7 +71,7 @@ export class CourierRepository {
     const update: Prisma.CourierUpdateInput = {};
 
     if (data.metadata !== undefined) {
-      update.metadata = data.metadata;
+      update.metadata = data.metadata ?? Prisma.JsonNull;
     }
 
     if (data.name !== undefined) {
@@ -104,12 +90,11 @@ export class CourierRepository {
   }
 
   list(
-    options: { take: number; cursor?: number; merchantId?: number },
+    options: { take: number; cursor?: number },
     client?: TransactionClient,
   ): Promise<CourierWithUser[]> {
     const cursor = options.cursor ? { id: options.cursor } : undefined;
     return this.db(client).courier.findMany({
-      where: merchantScopeWhere(options.merchantId),
       take: options.take,
       orderBy: { createdAt: 'desc' },
       include: {

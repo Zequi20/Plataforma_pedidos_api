@@ -7,8 +7,9 @@ Servicio responsable de la gestión completa del ciclo de vida de pedidos en Api
 - Creación idempotente de pedidos (`POST /orders`) por clientes.
 - Validación de catálogo al crear pedidos (existencia, disponibilidad, moneda y merchant).
 - Transiciones de estado con bloqueo optimista y validaciones de máquina de estados.
-- Asignación automática de pedidos `DELIVERY` —de catálogo o libres— al repartidor activo con
-  menor carga, protegida con `pg_advisory_xact_lock` para evitar carreras.
+- Asignación automática de pedidos `DELIVERY` —de catálogo o libres— desde el pool universal de
+  repartidores activos. Para pedidos de comercio se priorizan sus favoritos y se balancea por
+  menor carga dentro de ese grupo, con `pg_advisory_xact_lock` para evitar carreras.
 - Pedidos `PICKUP` sin asignación de repartidor y con flujo de retiro en el local.
 - Historial de cambios y publicación de eventos en Outbox + Redis Stream `orders.events`.
 - Consultas filtradas por rol (cliente, comercio, repartidor, administrador).
@@ -147,7 +148,10 @@ curl -X PATCH http://localhost:3002/api/v1/orders/<orderId>/price \
 
 Los pedidos de catálogo a domicilio (`DELIVERY`) siguen la misma secuencia `PLACED` → `CONFIRMED`
 → `ASSIGNED`, con esperas de 1 y 2 segundos respectivamente. Al quedar `ASSIGNED` alcanzan la
-versión `2`. Si no existe ningún repartidor activo, la creación es rechazada con `409`. Mientras
+versión `2`. La selección usa primero los repartidores favoritos del comercio; si no tiene
+favoritos, usa todos los repartidores activos. Dentro del grupo elegido se conserva el balanceo
+por menor cantidad de pedidos activos. Si no existe ningún repartidor activo, la creación es
+rechazada con `409`. Mientras
 sigan en `PLACED`, `CONFIRMED` o `ASSIGNED`, se pueden agregar ítems; después de `PICKED_UP` ya no
 se pueden modificar.
 
@@ -168,7 +172,8 @@ transición `CONFIRMED` → `DELIVERED`.
 
 El endpoint se mantiene para recuperar pedidos `DELIVERY` existentes que estén en `CONFIRMED` y
 sin repartidor. En pedidos nuevos a domicilio, este estado solo dura los 2 segundos previos a la
-asignación automática:
+asignación automática. La asignación manual puede elegir cualquier repartidor universal, sea o no
+favorito del comercio:
 
 ```
 curl -X POST http://localhost:3002/api/v1/orders/<orderId>/assign \

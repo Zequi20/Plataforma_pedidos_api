@@ -37,6 +37,7 @@ export interface CourierReference {
   id: number;
   name?: string;
   user?: EntityReference;
+  isFavorite?: boolean;
 }
 
 interface LookupResponse {
@@ -102,6 +103,7 @@ export class AuthClient {
     merchantIds?: number[];
     courierIds?: number[];
     allCouriers?: boolean;
+    favoriteForMerchantId?: number;
   }): Promise<LookupResponse> {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), env.AUTH_SVC_TIMEOUT_MS);

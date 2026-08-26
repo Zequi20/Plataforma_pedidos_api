@@ -60,4 +60,38 @@ describe('selectLeastLoadedCourier', () => {
     expect(randomIndex).toHaveBeenCalledWith(2);
     expect(selected?.id).toBe(502);
   });
+
+  it('prioritizes merchant favorites over less-loaded global couriers', () => {
+    const selected = selectLeastLoadedCourier(
+      [
+        { ...couriers[0], isFavorite: true },
+        couriers[1],
+        couriers[2],
+      ],
+      new Map([
+        [501, 3],
+        [502, 0],
+        [503, 0],
+      ]),
+    );
+
+    expect(selected?.id).toBe(501);
+  });
+
+  it('balances load among the favorite couriers', () => {
+    const selected = selectLeastLoadedCourier(
+      [
+        { ...couriers[0], isFavorite: true },
+        { ...couriers[1], isFavorite: true },
+        couriers[2],
+      ],
+      new Map([
+        [501, 2],
+        [502, 1],
+        [503, 0],
+      ]),
+    );
+
+    expect(selected?.id).toBe(502);
+  });
 });

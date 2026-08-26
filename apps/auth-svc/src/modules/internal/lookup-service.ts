@@ -22,6 +22,7 @@ export interface CourierReference {
   id: number;
   name?: string;
   user?: EntityReference;
+  isFavorite?: boolean;
 }
 
 export interface LookupInput {
@@ -29,6 +30,7 @@ export interface LookupInput {
   merchantIds?: number[];
   courierIds?: number[];
   allCouriers?: boolean;
+  favoriteForMerchantId?: number;
 }
 
 export interface LookupResult {
@@ -52,7 +54,7 @@ export class LookupService {
     const merchantIds = uniqueIds(input.merchantIds);
     const courierIds = uniqueIds(input.courierIds);
 
-    const [users, merchants, couriers] = await Promise.all([
+    const [users, merchants, couriers, favoriteCouriers] = await Promise.all([
       userIds.length > 0
         ? this.prisma.user.findMany({
             where: { id: { in: userIds } },
@@ -85,7 +87,20 @@ export class LookupService {
             },
           })
         : Promise.resolve([]),
+      input.favoriteForMerchantId && (input.allCouriers || courierIds.length > 0)
+        ? this.prisma.merchantFavoriteCourier.findMany({
+            where: {
+              merchantId: input.favoriteForMerchantId,
+              ...(input.allCouriers
+                ? { courier: { user: { isActive: true } } }
+                : { courierId: { in: courierIds } }),
+            },
+            select: { courierId: true },
+          })
+        : Promise.resolve([]),
     ]);
+
+    const favoriteCourierIds = new Set(favoriteCouriers.map(favorite => favorite.courierId));
 
     return {
       users: users.map(user => ({
@@ -112,6 +127,9 @@ export class LookupService {
           nickname: courier.user.nickname ?? undefined,
           phone: courier.user.phone ?? undefined,
         },
+        ...(input.favoriteForMerchantId
+          ? { isFavorite: favoriteCourierIds.has(courier.id) }
+          : {}),
       })),
     };
   }

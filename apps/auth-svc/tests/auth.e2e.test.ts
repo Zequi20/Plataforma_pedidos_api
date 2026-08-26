@@ -38,11 +38,14 @@ describe('Auth service flows', () => {
     await shutdown();
   });
 
-  const registerUser = async (overrides?: Partial<{ email: string; password: string; role: string }>) => {
+  const registerUser = async (
+    overrides?: Partial<{ email: string; password: string; role: string; merchantId: number }>,
+  ) => {
     const payload = {
       email: overrides?.email ?? `user-${randomUUID()}@example.com`,
       password: overrides?.password ?? 'Sup3rS3cret!',
-      role: overrides?.role ?? undefined
+      role: overrides?.role ?? undefined,
+      merchantId: overrides?.merchantId,
     };
 
     const response = await requestFn()
@@ -95,6 +98,69 @@ describe('Auth service flows', () => {
 
     expect(events).toHaveLength(1);
     expect(events[0]?.aggregateId).toBe(registerBody.user.id);
+  });
+
+  it('rejects registering a courier with a merchant association', async () => {
+    const email = `courier-${randomUUID()}@example.com`;
+
+    await requestFn()
+      .post('/api/v1/auth/register')
+      .set('content-type', 'application/json')
+      .send({
+        email,
+        password: 'Sup3rS3cret!',
+        role: 'COURIER',
+        merchantId: 1,
+      })
+      .expect(400);
+
+    const persisted = await prisma.user.findUnique({ where: { email } });
+    expect(persisted).toBeNull();
+  });
+
+  it('lets a merchant manage its own idempotent favorite courier registry', async () => {
+    const admin = await registerUser({ role: 'ADMIN' });
+    const merchantResponse = await requestFn()
+      .post('/api/v1/merchants')
+      .set('authorization', `Bearer ${admin.tokens.accessToken}`)
+      .set('content-type', 'application/json')
+      .send({ name: `Merchant ${randomUUID()}` })
+      .expect(201);
+    const merchantId = merchantResponse.body.id as number;
+    const merchant = await registerUser({ role: 'MERCHANT', merchantId });
+    const courierUser = await registerUser({ role: 'COURIER' });
+    const courier = await prisma.courier.findUnique({
+      where: { userId: Number(courierUser.user.id) },
+    });
+    expect(courier).not.toBeNull();
+
+    await requestFn()
+      .put(`/api/v1/merchants/${merchantId}/favorite-couriers/${courier!.id}`)
+      .set('authorization', `Bearer ${merchant.tokens.accessToken}`)
+      .expect(200);
+    await requestFn()
+      .put(`/api/v1/merchants/${merchantId}/favorite-couriers/${courier!.id}`)
+      .set('authorization', `Bearer ${merchant.tokens.accessToken}`)
+      .expect(200);
+
+    const list = await requestFn()
+      .get(`/api/v1/merchants/${merchantId}/favorite-couriers`)
+      .set('authorization', `Bearer ${merchant.tokens.accessToken}`)
+      .expect(200);
+    expect(list.body.data).toHaveLength(1);
+    expect(list.body.data[0]).toMatchObject({
+      merchantId,
+      courier: { id: courier!.id },
+    });
+
+    await requestFn()
+      .delete(`/api/v1/merchants/${merchantId}/favorite-couriers/${courier!.id}`)
+      .set('authorization', `Bearer ${merchant.tokens.accessToken}`)
+      .expect(204);
+    await requestFn()
+      .delete(`/api/v1/merchants/${merchantId}/favorite-couriers/${courier!.id}`)
+      .set('authorization', `Bearer ${merchant.tokens.accessToken}`)
+      .expect(204);
   });
 
   it('deactivates a user and revokes refresh tokens', async () => {

@@ -8,6 +8,7 @@ const lookupSchema = z.object({
   merchantIds: z.array(z.coerce.number().int().positive()).optional(),
   courierIds: z.array(z.coerce.number().int().positive()).optional(),
   allCouriers: z.boolean().optional(),
+  favoriteForMerchantId: z.coerce.number().int().positive().optional(),
 });
 
 export class LookupController {

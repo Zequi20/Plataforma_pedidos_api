@@ -127,8 +127,16 @@ export class UserService {
 
   async registerUser(input: CreateUserInput, client?: TransactionClient): Promise<UserProfile> {
     const db = this.getClient(client);
-    const passwordHash = await bcrypt.hash(input.password, 12);
     const defaultRole = input.role ?? RoleName.CUSTOMER;
+
+    if (defaultRole === RoleName.COURIER && input.merchantId !== undefined) {
+      throw new HttpError(400, {
+        title: 'Courier must be universal',
+        detail: 'Courier users cannot be registered with a merchant association',
+      });
+    }
+
+    const passwordHash = await bcrypt.hash(input.password, 12);
 
     try {
       const user = await this.userRepository.create(
@@ -259,7 +267,7 @@ export class UserService {
     client?: TransactionClient,
   ): Promise<UserProfile> {
     const db = this.getClient(client);
-    const existing = await this.userRepository.findById(userId, db);
+    const existing = await this.userRepository.findWithRolesById(userId, db);
 
     if (!existing) {
       throw new HttpError(404, {
@@ -281,6 +289,13 @@ export class UserService {
     }
 
     if (input.merchantId !== undefined && input.merchantId !== null) {
+      if (existing.courierProfile) {
+        throw new HttpError(409, {
+          title: 'Courier must be universal',
+          detail: 'Courier users cannot be associated with a merchant',
+        });
+      }
+
       const merchant = await this.merchantRepository.findById(input.merchantId, db);
       if (!merchant) {
         throw new HttpError(404, {

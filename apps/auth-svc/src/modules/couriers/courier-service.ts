@@ -33,8 +33,21 @@ export interface UpdateCourierInput {
 export interface ListCouriersFilters {
   limit?: number;
   cursor?: number;
-  merchantId?: number;
 }
+
+export const mapCourierProfile = (record: CourierWithUser): CourierProfile => ({
+  id: record.id,
+  name: record.name ?? null,
+  user: {
+    id: record.userId,
+    email: record.user.email,
+    phone: record.user.phone ?? undefined,
+  },
+  isActive: record.user.isActive,
+  metadata: record.metadata ?? null,
+  createdAt: record.createdAt,
+  updatedAt: record.updatedAt,
+});
 
 export class CourierService {
   private readonly courierRepository: CourierRepository;
@@ -50,26 +63,9 @@ export class CourierService {
     this.userRepository = new UserRepository(prisma);
   }
 
-  private mapCourier(record: CourierWithUser): CourierProfile {
-    return {
-      id: record.id,
-      name: record.name ?? null,
-      user: {
-        id: record.userId,
-        email: record.user.email,
-        phone: record.user.phone ?? undefined,
-      },
-      isActive: record.user.isActive,
-      metadata: record.metadata ?? null,
-      createdAt: record.createdAt,
-      updatedAt: record.updatedAt,
-    } satisfies CourierProfile;
-  }
-
   async createCourier(
     input: CreateCourierInput,
     actorId?: number,
-    merchantId?: number,
   ): Promise<{ courier: CourierProfile; created: boolean }> {
     return this.prisma.$transaction(
       async tx => {
@@ -82,13 +78,10 @@ export class CourierService {
           });
         }
 
-        if (
-          merchantId !== undefined &&
-          !userRecord.merchantMemberships.some(member => member.merchantId === merchantId)
-        ) {
-          throw new HttpError(403, {
-            title: 'Forbidden',
-            detail: 'Merchant users can only manage couriers from their own merchant',
+        if (userRecord.merchantMemberships.length > 0) {
+          throw new HttpError(409, {
+            title: 'Courier must be universal',
+            detail: 'Remove the user merchant membership before creating a courier profile',
           });
         }
 
@@ -168,7 +161,7 @@ export class CourierService {
         }
 
         return {
-          courier: this.mapCourier(courierRecord),
+          courier: mapCourierProfile(courierRecord),
           created,
         };
       },
@@ -181,9 +174,8 @@ export class CourierService {
   async updateCourier(
     id: number,
     input: UpdateCourierInput,
-    merchantId?: number,
   ): Promise<CourierProfile> {
-    const existing = await this.courierRepository.findById(id, undefined, merchantId);
+    const existing = await this.courierRepository.findById(id);
 
     if (!existing) {
       throw new HttpError(404, {
@@ -203,12 +195,12 @@ export class CourierService {
       metadata: input.metadata,
       name: input.name,
     });
-    return this.mapCourier(updated);
+    return mapCourierProfile(updated);
   }
 
-  async getCourierById(id: number, merchantId?: number): Promise<CourierProfile | null> {
-    const record = await this.courierRepository.findById(id, undefined, merchantId);
-    return record ? this.mapCourier(record) : null;
+  async getCourierById(id: number): Promise<CourierProfile | null> {
+    const record = await this.courierRepository.findById(id);
+    return record ? mapCourierProfile(record) : null;
   }
 
   async listCouriers(filters: ListCouriersFilters): Promise<CourierProfile[]> {
@@ -216,15 +208,14 @@ export class CourierService {
     const records = await this.courierRepository.list({
       take,
       cursor: filters.cursor,
-      merchantId: filters.merchantId,
     });
-    return records.map(record => this.mapCourier(record));
+    return records.map(mapCourierProfile);
   }
 
-  async deleteCourier(id: number, actorId?: number, merchantId?: number): Promise<void> {
+  async deleteCourier(id: number, actorId?: number): Promise<void> {
     await this.prisma.$transaction(
       async tx => {
-        const courier = await this.courierRepository.findById(id, tx, merchantId);
+        const courier = await this.courierRepository.findById(id, tx);
 
         if (!courier) {
           throw new HttpError(404, {

@@ -2,7 +2,7 @@ import type { Prisma } from '#prisma/client';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 
-import { hasPermission, HttpError, type AuthenticatedUser } from '@apipedidos/shared';
+import { hasPermission, HttpError } from '@apipedidos/shared';
 
 import type { CourierProfile, CourierService } from './courier-service';
 
@@ -54,25 +54,6 @@ const parseCourierExpand = (value: unknown): Set<CourierExpandField> => {
   return expanded;
 };
 
-const merchantScopeForCourierManagement = (actor?: AuthenticatedUser): number | undefined => {
-  if (actor?.roles.includes('ADMIN')) {
-    return undefined;
-  }
-
-  if (
-    actor?.roles.includes('MERCHANT') &&
-    Number.isSafeInteger(actor.merchantId) &&
-    (actor.merchantId ?? 0) > 0
-  ) {
-    return actor.merchantId;
-  }
-
-  throw new HttpError(403, {
-    title: 'Forbidden',
-    detail: 'A merchant association is required to manage couriers',
-  });
-};
-
 const presentCourier = (
   courier: CourierProfile,
   expand: Set<CourierExpandField>,
@@ -94,7 +75,6 @@ export class CourierController {
         metadata: body.metadata as Prisma.InputJsonValue | null | undefined,
       },
       actorId,
-      merchantScopeForCourierManagement(req.user),
     );
 
     res
@@ -105,14 +85,10 @@ export class CourierController {
   update = async (req: Request, res: Response): Promise<void> => {
     const courierId = courierIdSchema.parse(req.params.courierId);
     const body = updateSchema.parse(req.body);
-    const courier = await this.courierService.updateCourier(
-      courierId,
-      {
-        name: body.name,
-        metadata: body.metadata as Prisma.InputJsonValue | null | undefined,
-      },
-      merchantScopeForCourierManagement(req.user),
-    );
+    const courier = await this.courierService.updateCourier(courierId, {
+      name: body.name,
+      metadata: body.metadata as Prisma.InputJsonValue | null | undefined,
+    });
 
     res.status(200).json(presentCourier(courier, new Set<CourierExpandField>()));
   };
@@ -123,7 +99,6 @@ export class CourierController {
     const couriers = await this.courierService.listCouriers({
       limit: query.limit,
       cursor: query.cursor,
-      merchantId: merchantScopeForCourierManagement(req.user),
     });
 
     res.status(200).json({
@@ -136,11 +111,8 @@ export class CourierController {
     const courierId = courierIdSchema.parse(req.params.courierId);
     const expand = parseCourierExpand(req.query.expand);
     const actor = req.user;
-    const canManage = hasPermission(actor, 'auth.couriers:manage');
-    const courier = await this.courierService.getCourierById(
-      courierId,
-      canManage ? merchantScopeForCourierManagement(actor) : undefined,
-    );
+    const canRead = hasPermission(actor, 'auth.couriers:read');
+    const courier = await this.courierService.getCourierById(courierId);
 
     if (!courier) {
       throw new HttpError(404, {
@@ -149,10 +121,9 @@ export class CourierController {
       });
     }
 
-    const canRead =
-      !!actor && (canManage || actor.courierId === courierId || actor.id === courier.user.id);
+    const isOwnProfile = actor?.courierId === courierId || actor?.id === courier.user.id;
 
-    if (!canRead) {
+    if (!canRead && !isOwnProfile) {
       throw new HttpError(403, {
         title: 'Forbidden',
         detail: 'Not authorized to access courier profile',
@@ -166,11 +137,7 @@ export class CourierController {
     const courierId = courierIdSchema.parse(req.params.courierId);
     const actorId = req.user?.id;
 
-    await this.courierService.deleteCourier(
-      courierId,
-      actorId,
-      merchantScopeForCourierManagement(req.user),
-    );
+    await this.courierService.deleteCourier(courierId, actorId);
     res.status(204).send();
   };
 }

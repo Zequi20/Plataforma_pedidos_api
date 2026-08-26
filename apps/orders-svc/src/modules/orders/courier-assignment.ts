@@ -3,6 +3,7 @@ import { randomInt } from 'node:crypto';
 export interface CourierAssignmentCandidate {
   id: number;
   userId: number;
+  isFavorite?: boolean;
 }
 
 export type CourierAssignmentCounts = ReadonlyMap<number, number>;
@@ -22,10 +23,14 @@ export const selectLeastLoadedCourier = (
     return null;
   }
 
+  const favoriteCandidates = uniqueCandidates.filter(candidate => candidate.isFavorite === true);
+  const eligibleCandidates =
+    favoriteCandidates.length > 0 ? favoriteCandidates : uniqueCandidates;
+
   const minimumAssignments = Math.min(
-    ...uniqueCandidates.map(candidate => assignmentCounts.get(candidate.id) ?? 0),
+    ...eligibleCandidates.map(candidate => assignmentCounts.get(candidate.id) ?? 0),
   );
-  const leastLoaded = uniqueCandidates.filter(
+  const leastLoaded = eligibleCandidates.filter(
     candidate => (assignmentCounts.get(candidate.id) ?? 0) === minimumAssignments,
   );
 

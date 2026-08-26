@@ -346,7 +346,10 @@ export class OrderService {
             fromStatus: order.status,
             toStatus: OrderStatus.ASSIGNED,
             changedBy: assignedBy,
-            metadata: { automatic: true }
+            metadata: {
+              automatic: true,
+              merchantFavorite: courier.isFavorite === true
+            }
           }
         }
       },
@@ -368,6 +371,7 @@ export class OrderService {
         currency: order.currency,
         assignedBy,
         automatic: true,
+        merchantFavorite: courier.isFavorite === true,
         assignedAt: new Date().toISOString()
       }
     );

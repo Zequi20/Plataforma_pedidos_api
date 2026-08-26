@@ -8,6 +8,23 @@ export const authorize = (permission: Permission) =>
     next();
   };
 
+export const authorizeCourierManagement = (
+  req: Request,
+  _res: Response,
+  next: NextFunction,
+): void => {
+  assertPermission(req.user, 'auth.couriers:manage');
+
+  if (!req.user?.roles.includes('ADMIN')) {
+    throw new HttpError(403, {
+      title: 'Forbidden',
+      detail: 'Only administrators can manage universal courier profiles',
+    });
+  }
+
+  next();
+};
+
 export const authorizeMerchantManagement = (
   req: Request,
   _res: Response,
@@ -31,7 +48,7 @@ export const authorizeMerchantManagement = (
   if (!ownsMerchant) {
     throw new HttpError(403, {
       title: 'Forbidden',
-      detail: 'Merchant users can only update their own merchant',
+      detail: 'Merchant users can only manage their own merchant',
     });
   }
 

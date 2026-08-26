@@ -40,4 +40,43 @@ describe('LookupService', () => {
       },
     ]);
   });
+
+  it('marks favorites for the requested merchant without excluding universal couriers', async () => {
+    const couriers = [
+      {
+        id: 501,
+        name: 'Favorite courier',
+        userId: 401,
+        user: { email: 'one@example.com', nickname: null, phone: null },
+      },
+      {
+        id: 502,
+        name: 'Global courier',
+        userId: 402,
+        user: { email: 'two@example.com', nickname: null, phone: null },
+      },
+    ];
+    const findFavorites = vi.fn().mockResolvedValue([{ courierId: 501 }]);
+    const prisma = {
+      courier: { findMany: vi.fn().mockResolvedValue(couriers) },
+      merchantFavoriteCourier: { findMany: findFavorites },
+    } as unknown as PrismaClient;
+
+    const result = await new LookupService(prisma).lookup({
+      allCouriers: true,
+      favoriteForMerchantId: 101,
+    });
+
+    expect(findFavorites).toHaveBeenCalledWith({
+      where: {
+        merchantId: 101,
+        courier: { user: { isActive: true } },
+      },
+      select: { courierId: true },
+    });
+    expect(result.couriers.map(courier => ({ id: courier.id, isFavorite: courier.isFavorite }))).toEqual([
+      { id: 501, isFavorite: true },
+      { id: 502, isFavorite: false },
+    ]);
+  });
 });

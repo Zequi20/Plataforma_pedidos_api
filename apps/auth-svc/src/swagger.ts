@@ -92,6 +92,10 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             id: { type: 'integer', format: 'int32' },
             name: { type: 'string' },
             user: { $ref: '#/components/schemas/EntityReference' },
+            isFavorite: {
+              type: 'boolean',
+              description: 'Present when favoriteForMerchantId was supplied to the internal lookup',
+            },
           },
           required: ['id'],
         },
@@ -139,6 +143,11 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             role: {
               type: 'string',
               enum: ['ADMIN', 'MERCHANT', 'COURIER', 'CUSTOMER'],
+            },
+            merchantId: {
+              type: 'integer',
+              format: 'int32',
+              description: 'Not allowed when role is COURIER',
             },
           },
           required: ['email', 'password'],
@@ -242,6 +251,26 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
           },
           required: ['data'],
         },
+        FavoriteCourier: {
+          type: 'object',
+          properties: {
+            merchantId: { type: 'integer', format: 'int32' },
+            courier: { $ref: '#/components/schemas/Courier' },
+            favoritedAt: { type: 'string', format: 'date-time' },
+          },
+          required: ['merchantId', 'courier', 'favoritedAt'],
+        },
+        FavoriteCourierListResponse: {
+          type: 'object',
+          properties: {
+            data: {
+              type: 'array',
+              items: { $ref: '#/components/schemas/FavoriteCourier' },
+            },
+            cursor: { type: 'integer', format: 'int32', nullable: true },
+          },
+          required: ['data', 'cursor'],
+        },
         Merchant: {
           type: 'object',
           properties: {
@@ -310,7 +339,12 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             },
             allCouriers: {
               type: 'boolean',
-              description: 'Return all courier profiles associated with active users',
+              description: 'Return all universal courier profiles associated with active users',
+            },
+            favoriteForMerchantId: {
+              type: 'integer',
+              format: 'int32',
+              description: 'Annotate returned couriers with isFavorite for this merchant',
             },
           },
         },
@@ -1049,9 +1083,121 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
           },
         },
       },
+      '/merchants/{merchantId}/favorite-couriers': {
+        get: {
+          summary: 'List the merchant favorite couriers',
+          tags: ['Couriers'],
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            {
+              name: 'merchantId',
+              in: 'path',
+              required: true,
+              schema: { type: 'integer', format: 'int32' },
+            },
+            {
+              name: 'limit',
+              in: 'query',
+              schema: { type: 'integer', format: 'int32', minimum: 1, maximum: 100 },
+            },
+            {
+              name: 'cursor',
+              in: 'query',
+              schema: { type: 'integer', format: 'int32', minimum: 1 },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Favorite couriers listed',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/FavoriteCourierListResponse' },
+                },
+              },
+            },
+            default: {
+              description: 'Error response',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/merchants/{merchantId}/favorite-couriers/{courierId}': {
+        put: {
+          summary: 'Mark a universal courier as a merchant favorite',
+          tags: ['Couriers'],
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            {
+              name: 'merchantId',
+              in: 'path',
+              required: true,
+              schema: { type: 'integer', format: 'int32' },
+            },
+            {
+              name: 'courierId',
+              in: 'path',
+              required: true,
+              schema: { type: 'integer', format: 'int32' },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Favorite association created or already present',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/FavoriteCourier' },
+                },
+              },
+            },
+            default: {
+              description: 'Error response',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
+        },
+        delete: {
+          summary: 'Remove a courier from the merchant favorites',
+          tags: ['Couriers'],
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            {
+              name: 'merchantId',
+              in: 'path',
+              required: true,
+              schema: { type: 'integer', format: 'int32' },
+            },
+            {
+              name: 'courierId',
+              in: 'path',
+              required: true,
+              schema: { type: 'integer', format: 'int32' },
+            },
+          ],
+          responses: {
+            '204': { description: 'Favorite association removed or already absent' },
+            default: {
+              description: 'Error response',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
+        },
+      },
       '/couriers': {
         get: {
-          summary: 'List courier profiles',
+          summary: 'List universal courier profiles',
           tags: ['Couriers'],
           security: [{ bearerAuth: [] }],
           parameters: [

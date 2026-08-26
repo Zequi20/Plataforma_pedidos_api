@@ -138,6 +138,27 @@ curl -X DELETE http://localhost:3001/api/v1/roles/assign \
   }'
 ```
 
+### Repartidores universales y favoritos
+
+Los perfiles de repartidor son globales y no pueden tener una membresía en `MerchantMember`. Para
+convertir un usuario existente en repartidor, primero hay que retirar cualquier asociación de ese
+usuario con un comercio. Los administradores gestionan el alta, edición y baja del perfil global;
+los comercios tienen acceso de lectura al pool universal.
+
+Los comercios pueden mantener su propio registro de favoritos. Las operaciones son idempotentes y
+un comercio sólo puede administrar su propio registro (un administrador puede operar cualquiera):
+
+```
+curl -X PUT http://localhost:3001/api/v1/merchants/<merchantId>/favorite-couriers/<courierId> \
+  -H 'Authorization: Bearer <merchant-token>'
+
+curl http://localhost:3001/api/v1/merchants/<merchantId>/favorite-couriers \
+  -H 'Authorization: Bearer <merchant-token>'
+
+curl -X DELETE http://localhost:3001/api/v1/merchants/<merchantId>/favorite-couriers/<courierId> \
+  -H 'Authorization: Bearer <merchant-token>'
+```
+
 ### Introspección de tokens
 
 ```

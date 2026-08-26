@@ -1,10 +1,11 @@
 import type { PrismaClient } from '#prisma/client';
-import type { Request, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import type { Logger } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 
 import { HttpError, type AuthenticatedUser } from '@apipedidos/shared';
 
+import { authorizeCourierManagement } from '../src/middleware/authorize';
 import { CourierController } from '../src/modules/couriers/courier-controller';
 import { CourierRepository } from '../src/modules/couriers/courier-repository';
 import { CourierService } from '../src/modules/couriers/courier-service';
@@ -25,8 +26,26 @@ const response = (): Response => {
   } as unknown as Response;
 };
 
-describe('courier merchant scope', () => {
-  it('passes the authenticated merchant scope when listing couriers', async () => {
+describe('universal courier management', () => {
+  it('rejects legacy merchant tokens that still contain the old management permission', () => {
+    const req = {
+      user: {
+        ...merchantUser(42),
+        permissions: ['auth.couriers:manage'],
+      },
+    } as unknown as Request;
+
+    expect(() =>
+      authorizeCourierManagement(req, {} as Response, vi.fn() as NextFunction),
+    ).toThrowError(
+      expect.objectContaining({
+        status: 403,
+        detail: 'Only administrators can manage universal courier profiles',
+      }),
+    );
+  });
+
+  it('lists couriers without applying a merchant scope', async () => {
     const listCouriers = vi.fn().mockResolvedValue([]);
     const controller = new CourierController({ listCouriers } as unknown as CourierService);
     const req = {
@@ -39,26 +58,23 @@ describe('courier merchant scope', () => {
     expect(listCouriers).toHaveBeenCalledWith({
       limit: 100,
       cursor: undefined,
-      merchantId: 42,
     });
   });
 
-  it('rejects merchant management without an associated merchant', async () => {
-    const controller = new CourierController({
-      listCouriers: vi.fn(),
-    } as unknown as CourierService);
+  it('does not require a merchant association to list the global courier pool', async () => {
+    const listCouriers = vi.fn().mockResolvedValue([]);
+    const controller = new CourierController({ listCouriers } as unknown as CourierService);
     const req = {
       query: {},
       user: merchantUser(),
     } as unknown as Request;
 
-    await expect(controller.list(req, response())).rejects.toMatchObject<HttpError>({
-      status: 403,
-      detail: 'A merchant association is required to manage couriers',
-    });
+    await controller.list(req, response());
+
+    expect(listCouriers).toHaveBeenCalledWith({ limit: undefined, cursor: undefined });
   });
 
-  it('passes the authenticated merchant scope when updating a courier', async () => {
+  it('updates a courier without applying a merchant scope', async () => {
     const updateCourier = vi.fn().mockResolvedValue({
       id: 7,
       user: { id: 20 },
@@ -72,14 +88,13 @@ describe('courier merchant scope', () => {
 
     await controller.update(req, response());
 
-    expect(updateCourier).toHaveBeenCalledWith(
-      7,
-      { name: 'Updated courier', metadata: undefined },
-      42,
-    );
+    expect(updateCourier).toHaveBeenCalledWith(7, {
+      name: 'Updated courier',
+      metadata: undefined,
+    });
   });
 
-  it('passes the authenticated merchant scope when deleting a courier', async () => {
+  it('deletes a courier without applying a merchant scope', async () => {
     const deleteCourier = vi.fn().mockResolvedValue(undefined);
     const controller = new CourierController({ deleteCourier } as unknown as CourierService);
     const req = {
@@ -89,32 +104,23 @@ describe('courier merchant scope', () => {
 
     await controller.remove(req, response());
 
-    expect(deleteCourier).toHaveBeenCalledWith(7, 10, 42);
+    expect(deleteCourier).toHaveBeenCalledWith(7, 10);
   });
 
-  it('filters repository queries by the merchant membership', async () => {
+  it('does not filter repository queries by merchant membership', async () => {
     const findMany = vi.fn().mockResolvedValue([]);
     const prisma = {
       courier: { findMany },
     } as unknown as PrismaClient;
     const repository = new CourierRepository(prisma);
 
-    await repository.list({ take: 100, merchantId: 42 });
+    await repository.list({ take: 100 });
 
-    expect(findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          user: {
-            merchantMemberships: {
-              some: { merchantId: 42 },
-            },
-          },
-        },
-      }),
-    );
+    expect(findMany).toHaveBeenCalledOnce();
+    expect(findMany.mock.calls[0]?.[0]).not.toHaveProperty('where');
   });
 
-  it('rejects creation for a user from another merchant', async () => {
+  it('rejects creating a courier from a merchant-associated user', async () => {
     const userRecord = {
       id: 20,
       roles: [],
@@ -131,10 +137,10 @@ describe('courier merchant scope', () => {
     } as unknown as Logger);
 
     await expect(
-      service.createCourier({ userId: 20, name: 'Courier' }, 10, 42),
+      service.createCourier({ userId: 20, name: 'Courier' }, 10),
     ).rejects.toMatchObject<HttpError>({
-      status: 403,
-      detail: 'Merchant users can only manage couriers from their own merchant',
+      status: 409,
+      detail: 'Remove the user merchant membership before creating a courier profile',
     });
   });
 
@@ -145,7 +151,7 @@ describe('courier merchant scope', () => {
       .mockResolvedValueOnce({
         id: 20,
         roles: [{ roleId: 1, role: { id: 1, name: 'COURIER' } }],
-        merchantMemberships: [{ merchantId: 42, merchant: { id: 42 } }],
+        merchantMemberships: [],
       })
       .mockResolvedValueOnce({
         id: 20,
@@ -154,19 +160,19 @@ describe('courier merchant scope', () => {
         phone: null,
         isActive: true,
         roles: [{ roleId: 2, role: { id: 2, name: 'CUSTOMER' } }],
-        merchantMemberships: [{ merchantId: 42, merchant: { id: 42, name: 'Store' } }],
+        merchantMemberships: [],
         courierProfile: null,
         createdAt: now,
         updatedAt: now,
       });
-    const findFirst = vi.fn().mockResolvedValue({ id: 7, userId: 20 });
+    const findUniqueCourier = vi.fn().mockResolvedValue({ id: 7, userId: 20 });
     const addRole = vi.fn().mockResolvedValue({});
     const removeRole = vi.fn().mockResolvedValue({});
     const deleteCourier = vi.fn().mockResolvedValue({});
     const prisma = {
       $transaction: vi.fn(async callback => callback(prisma)),
       courier: {
-        findFirst,
+        findUnique: findUniqueCourier,
         delete: deleteCourier,
       },
       user: { findUnique },
@@ -184,18 +190,11 @@ describe('courier merchant scope', () => {
       error: vi.fn(),
     } as unknown as Logger);
 
-    await service.deleteCourier(7, 10, 42);
+    await service.deleteCourier(7, 10);
 
-    expect(findFirst).toHaveBeenCalledWith(
+    expect(findUniqueCourier).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({
-          id: 7,
-          user: {
-            merchantMemberships: {
-              some: { merchantId: 42 },
-            },
-          },
-        }),
+        where: { id: 7 },
       }),
     );
     expect(addRole).toHaveBeenCalled();

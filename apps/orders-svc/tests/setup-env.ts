@@ -229,6 +229,7 @@ vi.stubGlobal('fetch', async (input: FetchInput, init?: RequestInit) => {
           merchantIds?: number[];
           courierIds?: number[];
           allCouriers?: boolean;
+          favoriteForMerchantId?: number;
         };
       } catch (error) {
         return {};
@@ -248,7 +249,17 @@ vi.stubGlobal('fetch', async (input: FetchInput, init?: RequestInit) => {
           : (body.courierIds ?? [])
         ).flatMap(id => {
           const userId = courierUserIds.get(id);
-          return userId ? [{ id, user: { id: userId } }] : [];
+          return userId
+            ? [
+                {
+                  id,
+                  user: { id: userId },
+                  ...(body.favoriteForMerchantId
+                    ? { isFavorite: body.favoriteForMerchantId === 101 }
+                    : {}),
+                },
+              ]
+            : [];
         }),
       }),
       {

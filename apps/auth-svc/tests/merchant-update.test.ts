@@ -49,7 +49,7 @@ describe('merchant update authorization', () => {
     ).toThrowError(
       expect.objectContaining<HttpError>({
         status: 403,
-        detail: 'Merchant users can only update their own merchant',
+        detail: 'Merchant users can only manage their own merchant',
       }),
     );
   });

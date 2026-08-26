@@ -245,7 +245,9 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
        -d '{ "merchantId": 101, "fulfillmentType": "PICKUP", "currency": "PYG", "items": [{ "productId": 1001, "quantity": 1 }] }'
      ```
    - Los pedidos `DELIVERY` se crean en `PLACED` (versión `0`), pasan a `CONFIRMED` después de
-     1 segundo y se asignan al repartidor activo de menor carga 2 segundos después (versión `2`).
+     1 segundo y se asignan 2 segundos después (versión `2`). Para pedidos de comercio se prioriza
+     su grupo de repartidores favoritos y se balancea por carga dentro de él; sin favoritos se usa
+     el pool universal de repartidores activos.
      Los pedidos `PICKUP` permanecen en `PLACED` hasta que el comercio los confirme.
    - Cambiar estado con control de versión:
      ```bash
@@ -295,6 +297,7 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
 - Almacenamiento de refresh tokens con hash y cadenas de revocación
 - Flujo de restablecimiento de contraseña que emite eventos outbox `PasswordResetRequested`
 - Base de RBAC alineada con roles: `ADMIN`, `MERCHANT`, `COURIER`, `CUSTOMER`
+- Repartidores globales administrados por `ADMIN` y registros de favoritos independientes por comercio
 
 ### Servicio de Productos (`apps/products-svc`)
 - Catálogo por comercio con SKU único y filtros por disponibilidad/merchant.
@@ -304,7 +307,8 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
 
 ### Servicio de Pedidos (`apps/orders-svc`)
 - Creación de pedidos con payloads de ítems ricos y totales consistentes
-- Asignación de repartidor protegida con bloqueos advisory de PostgreSQL (`pg_advisory_xact_lock`)
+- Asignación preferente de favoritos con fallback universal, protegida con bloqueos advisory de
+  PostgreSQL (`pg_advisory_xact_lock`)
 - Bloqueo optimista vía la columna `version` e índices únicos compuestos de Prisma
 - Transiciones de estado del pedido emiten eventos de dominio (`OrderCreated`, `OrderAssigned`, `OrderStatusChanged`)
 

@@ -76,4 +76,25 @@ describe('user merchant association updates', () => {
     expect(deleteMany).toHaveBeenCalledWith({ where: { userId: 20 } });
     expect(updated.merchantId).toBeNull();
   });
+
+  it('rejects associating a courier user with a merchant', async () => {
+    const courierUser = {
+      ...userRecord(null),
+      courierProfile: { id: 7, userId: 20 },
+    };
+    const findUser = vi.fn().mockResolvedValue(courierUser);
+    const findMerchant = vi.fn();
+    const prisma = {
+      user: { findUnique: findUser, update: vi.fn() },
+      merchant: { findUnique: findMerchant },
+      merchantMember: { upsert: vi.fn(), deleteMany: vi.fn() },
+    } as unknown as PrismaClient;
+    const service = new UserService(prisma, logger);
+
+    await expect(service.updateUser(20, { merchantId: 42 })).rejects.toMatchObject({
+      status: 409,
+      detail: 'Courier users cannot be associated with a merchant',
+    });
+    expect(findMerchant).not.toHaveBeenCalled();
+  });
 });
