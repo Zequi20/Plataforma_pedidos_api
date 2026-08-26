@@ -223,6 +223,7 @@ describe('Orders API', () => {
       courierId: assignedCourierId,
       courierUserId: assignedCourierId === 501 ? 401 : 402,
       merchantId: 101,
+      fulfillmentType: OrderFulfillmentType.DELIVERY,
       automatic: true,
     });
   });
@@ -276,6 +277,7 @@ describe('Orders API', () => {
     expect(assignmentEvent?.payload).toMatchObject({
       courierId: assignedCourierId,
       courierUserId: assignedCourierId === 501 ? 401 : 402,
+      fulfillmentType: OrderFulfillmentType.DELIVERY,
       automatic: true,
     });
 

@@ -269,6 +269,7 @@ interface OrderForAutomaticAssignment {
   version: number;
   customerId: number;
   merchantId: number | null;
+  fulfillmentType: OrderFulfillmentType;
   status: OrderStatus;
   items: Prisma.JsonValue;
   total: Prisma.Decimal | null;
@@ -361,6 +362,7 @@ export class OrderService {
         courierUserId: courier.userId,
         customerId: order.customerId,
         merchantId: order.merchantId,
+        fulfillmentType: order.fulfillmentType,
         items: order.items as Prisma.InputJsonValue,
         total: formatOrderTotal(order.total),
         currency: order.currency,
@@ -424,6 +426,7 @@ export class OrderService {
               customerId: order.customerId,
               merchantId: order.merchantId,
               courierId: null,
+              fulfillmentType: order.fulfillmentType,
               items: order.items as Prisma.InputJsonValue,
               total: formatOrderTotal(order.total),
               currency: order.currency,
@@ -736,6 +739,7 @@ export class OrderService {
             courierUserId: input.courierUserId,
             customerId: order.customerId,
             merchantId: order.merchantId,
+            fulfillmentType: order.fulfillmentType,
             items: order.items as Prisma.InputJsonValue,
             total: formatOrderTotal(order.total),
             currency: order.currency,
@@ -835,6 +839,7 @@ export class OrderService {
             customerId: order.customerId,
             merchantId: order.merchantId,
             courierId: order.courierId,
+            fulfillmentType: order.fulfillmentType,
             items: order.items as Prisma.InputJsonValue,
             total: formatOrderTotal(order.total),
             currency: order.currency

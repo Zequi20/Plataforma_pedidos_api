@@ -36,6 +36,7 @@ describe('StreamConsumer', () => {
       courierUserId: 401,
       customerId: 201,
       merchantId: 101,
+      fulfillmentType: 'DELIVERY',
       assignedBy: 101,
       assignedAt: new Date().toISOString()
     };
@@ -73,6 +74,8 @@ describe('StreamConsumer', () => {
           data: expect.objectContaining({
             template: 'order.assigned.courier',
             source: 'orders.order.assigned',
+            status: 'ASSIGNED',
+            fulfillmentType: 'DELIVERY',
           }),
         }),
       }),

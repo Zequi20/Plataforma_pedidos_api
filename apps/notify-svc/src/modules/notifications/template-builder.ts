@@ -1,4 +1,8 @@
 import { NOTIFICATION_CHANNEL, type NotificationChannel } from './notification-service';
+import {
+  getOrderStatusNotificationCopy,
+  type OrderNotificationAudience,
+} from './order-status-copy';
 
 export interface StreamEvent<TPayload = unknown> {
   id: string;
@@ -21,6 +25,7 @@ interface OrderCreatedPayload {
   customerId: number | string;
   merchantId?: number | string | null;
   orderType?: 'CATALOG' | 'CUSTOM';
+  fulfillmentType?: string;
   status: string;
   total: string | null;
   currency: string;
@@ -33,6 +38,7 @@ interface OrderAssignedPayload {
   courierUserId?: number | string;
   customerId?: number | string;
   merchantId?: number | string | null;
+  fulfillmentType?: string;
   assignedBy: number | string;
   assignedAt: string;
 }
@@ -42,6 +48,7 @@ interface OrderStatusChangedPayload {
   customerId?: number | string;
   merchantId?: number | string | null;
   courierId?: number | string | null;
+  fulfillmentType?: string;
   fromStatus: string;
   toStatus: string;
   changedBy: number | string;
@@ -115,12 +122,20 @@ const buildAuthNotifications = (event: StreamEvent): NotificationJob[] => {
 };
 
 const buildOrderCreated = ({ payload }: StreamEvent<OrderCreatedPayload>): NotificationJob[] => {
-  const title = 'Nuevo pedido recibido';
-  const bodyMerchant = 'Tienes un nuevo pedido pendiente de confirmar.';
+  const merchantCopy = getOrderStatusNotificationCopy(
+    payload.status,
+    'merchant',
+    payload.fulfillmentType,
+  );
+  const customerCopy = getOrderStatusNotificationCopy(
+    payload.status,
+    'customer',
+    payload.fulfillmentType,
+  );
   const bodyCustomer =
     payload.orderType === 'CUSTOM'
       ? 'Tu pedido libre fue registrado. El precio final está pendiente de confirmación.'
-      : 'Tu pedido fue registrado. Te avisaremos cuando sea confirmado.';
+      : customerCopy.body;
   const merchantId =
     payload.merchantId === null || payload.merchantId === undefined
       ? null
@@ -133,12 +148,13 @@ const buildOrderCreated = ({ payload }: StreamEvent<OrderCreatedPayload>): Notif
           userId: merchantId,
           template: 'order.created.merchant',
           channel: NOTIFICATION_CHANNEL.push,
-          title,
-          body: bodyMerchant,
+          title: merchantCopy.title,
+          body: merchantCopy.body,
           data: {
             orderId: payload.orderId,
-            status: payload.status
-          }
+            status: payload.status,
+            ...(payload.fulfillmentType ? { fulfillmentType: payload.fulfillmentType } : {}),
+          },
         }
       : null,
     Number.isFinite(customerId)
@@ -146,14 +162,15 @@ const buildOrderCreated = ({ payload }: StreamEvent<OrderCreatedPayload>): Notif
           userId: customerId,
           template: 'order.created.customer',
           channel: NOTIFICATION_CHANNEL.push,
-          title: 'Pedido recibido',
+          title: customerCopy.title,
           body: bodyCustomer,
           data: {
             orderId: payload.orderId,
-            status: payload.status
-          }
+            status: payload.status,
+            ...(payload.fulfillmentType ? { fulfillmentType: payload.fulfillmentType } : {}),
+          },
         }
-      : null
+      : null,
   ].filter(Boolean) as NotificationJob[];
 };
 
@@ -184,17 +201,35 @@ const buildOrderPriceConfirmed = ({
 const buildOrderAssigned = ({ payload }: StreamEvent<OrderAssignedPayload>): NotificationJob[] => {
   const jobs: NotificationJob[] = [];
   const courierUserId = Number(payload.courierUserId);
+  const courierCopy = getOrderStatusNotificationCopy(
+    'ASSIGNED',
+    'courier',
+    payload.fulfillmentType,
+  );
+  const customerCopy = getOrderStatusNotificationCopy(
+    'ASSIGNED',
+    'customer',
+    payload.fulfillmentType,
+  );
+  const merchantCopy = getOrderStatusNotificationCopy(
+    'ASSIGNED',
+    'merchant',
+    payload.fulfillmentType,
+  );
+  const assignmentData = {
+    orderId: payload.orderId,
+    status: 'ASSIGNED',
+    ...(payload.fulfillmentType ? { fulfillmentType: payload.fulfillmentType } : {}),
+  };
 
   if (Number.isFinite(courierUserId)) {
     jobs.push({
       userId: courierUserId,
       template: 'order.assigned.courier',
       channel: NOTIFICATION_CHANNEL.push,
-      title: 'Nuevo pedido asignado',
-      body: 'Se te asignó un pedido. Confirma la recogida cuando estés listo.',
-      data: {
-        orderId: payload.orderId
-      }
+      title: courierCopy.title,
+      body: courierCopy.body,
+      data: assignmentData,
     });
   }
 
@@ -205,12 +240,12 @@ const buildOrderAssigned = ({ payload }: StreamEvent<OrderAssignedPayload>): Not
         userId: customerId,
         template: 'order.assigned.customer',
         channel: NOTIFICATION_CHANNEL.push,
-        title: 'Pedido en camino',
-        body: 'Tu pedido fue asignado a un repartidor. Te avisaremos cuando se recoja.',
+        title: customerCopy.title,
+        body: customerCopy.body,
         data: {
-          orderId: payload.orderId,
-          courierId: String(payload.courierId)
-        }
+          ...assignmentData,
+          courierId: String(payload.courierId),
+        },
       });
     }
   }
@@ -222,12 +257,12 @@ const buildOrderAssigned = ({ payload }: StreamEvent<OrderAssignedPayload>): Not
         userId: merchantId,
         template: 'order.assigned.merchant',
         channel: NOTIFICATION_CHANNEL.push,
-        title: 'Pedido asignado',
-        body: 'El pedido fue asignado a un repartidor.',
+        title: merchantCopy.title,
+        body: merchantCopy.body,
         data: {
-          orderId: payload.orderId,
-          courierId: String(payload.courierId)
-        }
+          ...assignmentData,
+          courierId: String(payload.courierId),
+        },
       });
     }
   }
@@ -235,23 +270,43 @@ const buildOrderAssigned = ({ payload }: StreamEvent<OrderAssignedPayload>): Not
   return jobs;
 };
 
-const buildOrderStatusChanged = ({ payload }: StreamEvent<OrderStatusChangedPayload>): NotificationJob[] => {
-  const title = `Pedido ${payload.toStatus.toLowerCase()}`;
-  const body = `El pedido cambió de estado: ${payload.fromStatus} → ${payload.toStatus}`;
+const buildOrderStatusChanged = ({
+  payload,
+}: StreamEvent<OrderStatusChangedPayload>): NotificationJob[] => {
+  const jobs: NotificationJob[] = [];
+  const targets: Array<{
+    audience: OrderNotificationAudience;
+    value: number | string | null | undefined;
+  }> = [
+    { audience: 'customer', value: payload.customerId },
+    { audience: 'merchant', value: payload.merchantId },
+    { audience: 'courier', value: payload.courierId },
+  ];
 
-  const targets = [payload.customerId, payload.merchantId, payload.courierId]
-    .map(value => (value === null || value === undefined ? null : Number(value)))
-    .filter((value): value is number => Number.isFinite(value));
-
-  return targets.map(userId => ({
-    userId,
-    template: 'order.status_changed',
-    channel: NOTIFICATION_CHANNEL.push,
-    title,
-    body,
-    data: {
-      orderId: payload.orderId,
-      status: payload.toStatus
+  for (const target of targets) {
+    const userId = Number(target.value);
+    if (target.value === null || target.value === undefined || !Number.isFinite(userId)) {
+      continue;
     }
-  }));
+
+    const copy = getOrderStatusNotificationCopy(
+      payload.toStatus,
+      target.audience,
+      payload.fulfillmentType,
+    );
+    jobs.push({
+      userId,
+      template: 'order.status_changed',
+      channel: NOTIFICATION_CHANNEL.push,
+      title: copy.title,
+      body: copy.body,
+      data: {
+        orderId: payload.orderId,
+        status: payload.toStatus,
+        ...(payload.fulfillmentType ? { fulfillmentType: payload.fulfillmentType } : {}),
+      },
+    });
+  }
+
+  return jobs;
 };

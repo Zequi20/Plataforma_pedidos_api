@@ -50,6 +50,7 @@ describe('order notification templates', () => {
         courierUserId: 401,
         customerId: 201,
         merchantId: 101,
+        fulfillmentType: 'DELIVERY',
         assignedBy: 301,
         assignedAt: new Date().toISOString(),
       },
@@ -59,12 +60,126 @@ describe('order notification templates', () => {
       expect.objectContaining({
         userId: 401,
         template: 'order.assigned.courier',
+        title: 'Nueva entrega asignada',
+        body: 'Tienes una nueva entrega. Revisa los detalles para comenzar.',
+        data: expect.objectContaining({
+          status: 'ASSIGNED',
+          fulfillmentType: 'DELIVERY',
+        }),
       }),
     );
-    expect(
-      jobs.some(
-        job => job.userId === 501 && job.template === 'order.assigned.courier',
-      ),
-    ).toBe(false);
+    expect(jobs.some(job => job.userId === 501 && job.template === 'order.assigned.courier')).toBe(
+      false,
+    );
+  });
+
+  it('uses audience-specific natural copy for delivery status changes', () => {
+    const jobs = buildNotificationsForEvent({
+      id: 'event-4',
+      type: 'orders.order.status_changed',
+      payload: {
+        orderId: '101',
+        customerId: 201,
+        merchantId: 101,
+        courierId: 401,
+        fulfillmentType: 'DELIVERY',
+        fromStatus: 'ASSIGNED',
+        toStatus: 'PICKED_UP',
+        changedBy: 401,
+        changedAt: new Date().toISOString(),
+      },
+    });
+
+    expect(jobs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          userId: 201,
+          title: '¡Tu pedido está en camino!',
+          body: 'El repartidor ya lo retiró y va hacia la dirección de entrega.',
+        }),
+        expect.objectContaining({
+          userId: 101,
+          title: 'Pedido retirado por el repartidor',
+          body: 'El repartidor ya retiró el pedido y va hacia el cliente.',
+        }),
+        expect.objectContaining({
+          userId: 401,
+          title: 'Entrega en curso',
+          body: 'El pedido ya fue retirado. Continúa hacia la dirección de entrega.',
+        }),
+      ]),
+    );
+    expect(jobs.every(job => job.data?.status === 'PICKED_UP')).toBe(true);
+    expect(jobs.every(job => job.data?.fulfillmentType === 'DELIVERY')).toBe(true);
+    expect(jobs.map(job => `${job.title} ${job.body}`).join(' ')).not.toContain('PICKED_UP');
+  });
+
+  it('uses pickup wording when a local order is completed', () => {
+    const jobs = buildNotificationsForEvent({
+      id: 'event-5',
+      type: 'orders.order.status_changed',
+      payload: {
+        orderId: '102',
+        customerId: 202,
+        merchantId: 102,
+        courierId: null,
+        fulfillmentType: 'PICKUP',
+        fromStatus: 'CONFIRMED',
+        toStatus: 'DELIVERED',
+        changedBy: 102,
+        changedAt: new Date().toISOString(),
+      },
+    });
+
+    expect(jobs).toContainEqual(
+      expect.objectContaining({
+        userId: 202,
+        title: '¡Pedido retirado!',
+        body: 'Tu pedido fue retirado correctamente en el local.',
+      }),
+    );
+    expect(jobs).toContainEqual(
+      expect.objectContaining({
+        userId: 102,
+        title: 'Pedido retirado',
+        body: 'El cliente retiró el pedido correctamente.',
+      }),
+    );
+    expect(jobs.map(job => `${job.title} ${job.body}`).join(' ')).not.toContain('repartidor');
+  });
+
+  it('never exposes an unknown order status', () => {
+    const jobs = buildNotificationsForEvent({
+      id: 'event-6',
+      type: 'orders.order.status_changed',
+      payload: {
+        orderId: '103',
+        customerId: 203,
+        merchantId: 103,
+        courierId: 403,
+        fulfillmentType: 'DELIVERY',
+        fromStatus: 'PLACED',
+        toStatus: 'WAITING_FOR_DRONE',
+        changedBy: 103,
+        changedAt: new Date().toISOString(),
+      },
+    });
+
+    expect(jobs).toHaveLength(3);
+    expect(jobs.map(job => `${job.title} ${job.body}`).join(' ')).not.toContain(
+      'WAITING_FOR_DRONE',
+    );
+    expect(jobs[0]).toMatchObject({
+      title: 'Hay novedades sobre tu pedido',
+      body: 'Tu pedido recibió una actualización. Revisa el detalle para obtener más información.',
+    });
+    expect(jobs[1]).toMatchObject({
+      title: 'Hay novedades sobre un pedido',
+      body: 'Un pedido recibió una actualización. Revisa el detalle para obtener más información.',
+    });
+    expect(jobs[2]).toMatchObject({
+      title: 'Hay novedades sobre una entrega',
+      body: 'Una entrega recibió una actualización. Revisa los detalles para obtener más información.',
+    });
   });
 });
