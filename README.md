@@ -236,7 +236,7 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
        -H 'Idempotency-Key: ORD-001' \
        -d '{ "merchantId": 101, "fulfillmentType": "DELIVERY", "address": "742 Evergreen Terrace", "currency": "PYG", "items": [{ "productId": 1001, "quantity": 2 }] }'
      ```
-   - Crear pedido para retiro en tienda (también se autoasigna):
+   - Crear pedido para retiro en tienda (sin asignación de repartidor):
      ```bash
      curl -X POST http://localhost:3002/api/v1/orders \
        -H 'Authorization: Bearer <customer-token>' \
@@ -244,13 +244,15 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
        -H 'Idempotency-Key: ORD-002' \
        -d '{ "merchantId": 101, "fulfillmentType": "PICKUP", "currency": "PYG", "items": [{ "productId": 1001, "quantity": 1 }] }'
      ```
-   - Todos los pedidos se crean en `ASSIGNED` (versión `1`) con el repartidor activo de menor carga.
+   - Los pedidos `DELIVERY` se crean en `PLACED` (versión `0`), pasan a `CONFIRMED` después de
+     1 segundo y se asignan al repartidor activo de menor carga 2 segundos después (versión `2`).
+     Los pedidos `PICKUP` permanecen en `PLACED` hasta que el comercio los confirme.
    - Cambiar estado con control de versión:
      ```bash
      curl -X PATCH http://localhost:3002/api/v1/orders/<orderId>/status \
        -H 'Authorization: Bearer <courier-token>' \
        -H 'Content-Type: application/json' \
-       -d '{ "toStatus": "PICKED_UP", "expectedVersion": 1 }'
+       -d '{ "toStatus": "PICKED_UP", "expectedVersion": 2 }'
      ```
    - La asignación manual (`POST /orders/{id}/assign`) queda disponible para recuperar pedidos
      anteriores que todavía no tengan repartidor.

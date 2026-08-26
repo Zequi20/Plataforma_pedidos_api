@@ -50,6 +50,18 @@ const ITEMS_UPDATE_ALLOWED_STATUSES: OrderStatus[] = [
   OrderStatus.ASSIGNED
 ];
 const AUTO_ASSIGNMENT_LOCK_KEY = 'order-auto-assignment';
+const DEFAULT_AUTO_CONFIRMATION_DELAY_MS = 1_000;
+const DEFAULT_AUTO_ASSIGNMENT_DELAY_MS = 2_000;
+
+export interface AutomaticAssignmentTiming {
+  confirmationDelayMs: number;
+  assignmentDelayMs: number;
+}
+
+const wait = (delayMs: number): Promise<void> =>
+  new Promise(resolve => {
+    setTimeout(resolve, delayMs);
+  });
 
 const advisoryKey = (orderId: number | string): bigint => {
   const hash = createHash('sha256').update(orderId.toString()).digest('hex');
@@ -267,7 +279,11 @@ export class OrderService {
   constructor(
     private readonly prisma: PrismaClient,
     private readonly logger: Logger,
-    private readonly gateway: OrdersGateway
+    private readonly gateway: OrdersGateway,
+    private readonly automaticAssignmentTiming: AutomaticAssignmentTiming = {
+      confirmationDelayMs: DEFAULT_AUTO_CONFIRMATION_DELAY_MS,
+      assignmentDelayMs: DEFAULT_AUTO_ASSIGNMENT_DELAY_MS
+    }
   ) {
     this.repository = new OrderRepository(prisma);
   }
@@ -358,16 +374,155 @@ export class OrderService {
     this.logger.info({ orderId: order.id, courierId: courier.id }, 'Order automatically assigned');
   }
 
+  private async confirmOrderForAutomaticAssignment(
+    orderId: number,
+    changedBy: number
+  ): Promise<'confirmed' | 'ready' | 'stopped'> {
+    try {
+      return await this.prisma.$transaction(
+        async tx => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(${advisoryKey(orderId)})`;
+
+          const order = await this.repository.findById(orderId, tx);
+          if (!order || order.courierId !== null) {
+            return 'stopped';
+          }
+          if (order.status === OrderStatus.CONFIRMED) {
+            return 'ready';
+          }
+          if (order.status !== OrderStatus.PLACED) {
+            return 'stopped';
+          }
+
+          await this.repository.updateByIdAndVersion(
+            order.id,
+            order.version,
+            {
+              status: OrderStatus.CONFIRMED,
+              version: { increment: 1 },
+              statusHistory: {
+                create: {
+                  fromStatus: OrderStatus.PLACED,
+                  toStatus: OrderStatus.CONFIRMED,
+                  changedBy,
+                  metadata: { automatic: true }
+                }
+              }
+            },
+            tx
+          );
+
+          const confirmedOutbox = createOutboxEvent<Prisma.InputJsonValue>(
+            ORDER_EVENT_TYPES.ORDER_STATUS_CHANGED,
+            formatOrderId(order.id),
+            {
+              orderId: formatOrderId(order.id),
+              fromStatus: OrderStatus.PLACED,
+              toStatus: OrderStatus.CONFIRMED,
+              changedBy,
+              changedAt: new Date().toISOString(),
+              customerId: order.customerId,
+              merchantId: order.merchantId,
+              courierId: null,
+              items: order.items as Prisma.InputJsonValue,
+              total: formatOrderTotal(order.total),
+              currency: order.currency,
+              automatic: true
+            }
+          );
+
+          await this.persistOutboxEvent(tx, confirmedOutbox);
+          return 'confirmed';
+        },
+        {
+          isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead
+        }
+      );
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        const currentOrder = await this.repository.findById(orderId);
+        return currentOrder?.status === OrderStatus.CONFIRMED && currentOrder.courierId === null
+          ? 'ready'
+          : 'stopped';
+      }
+      throw error;
+    }
+  }
+
+  private async assignOrderAutomatically(
+    orderId: number,
+    candidates: CourierAssignmentCandidate[],
+    assignedBy: number
+  ): Promise<boolean> {
+    try {
+      return await this.prisma.$transaction(
+        async tx => {
+          const courier = await this.selectCourierForAutomaticAssignment(tx, candidates);
+          const order = await this.repository.findById(orderId, tx);
+          if (!order || order.status !== OrderStatus.CONFIRMED || order.courierId !== null) {
+            return false;
+          }
+
+          await this.automaticallyAssignOrder(tx, order, courier, assignedBy);
+          return true;
+        },
+        {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable
+        }
+      );
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        return false;
+      }
+      throw error;
+    }
+  }
+
+  private scheduleAutomaticAssignment(
+    orderId: number,
+    candidates: CourierAssignmentCandidate[],
+    changedBy: number
+  ): void {
+    void (async () => {
+      try {
+        await wait(this.automaticAssignmentTiming.confirmationDelayMs);
+        const confirmation = await this.confirmOrderForAutomaticAssignment(orderId, changedBy);
+        if (confirmation === 'stopped') {
+          this.logger.info({ orderId }, 'Automatic assignment stopped before confirmation');
+          return;
+        }
+
+        if (confirmation === 'confirmed') {
+          const confirmedOrder = await this.getOrderByIdOrThrow(orderId);
+          this.publishRealtimeSnapshot(confirmedOrder, 'order.updated');
+          this.logger.info({ orderId }, 'Order automatically confirmed');
+        }
+
+        await wait(this.automaticAssignmentTiming.assignmentDelayMs);
+        const assigned = await this.assignOrderAutomatically(orderId, candidates, changedBy);
+        if (!assigned) {
+          this.logger.info({ orderId }, 'Automatic assignment stopped before courier assignment');
+          return;
+        }
+
+        const assignedOrder = await this.getOrderByIdOrThrow(orderId);
+        this.publishRealtimeSnapshot(assignedOrder, 'order.assigned');
+      } catch (error) {
+        this.logger.error({ error, orderId }, 'Delayed automatic assignment failed');
+      }
+    })();
+  }
+
   async createOrder(input: CreateOrderInput): Promise<OrderWithHistory> {
     const total = calculateOrderTotal(input.items);
     const serializedItems = serializeOrderItems(input.items);
+    const automaticAssignmentRequired = requiresAutomaticCourierAssignment(input.fulfillmentType);
 
     const orderId = await this.prisma.$transaction(
       async tx => {
-        const courier =
-          requiresAutomaticCourierAssignment(input.fulfillmentType)
-            ? await this.selectCourierForAutomaticAssignment(tx, input.courierCandidates)
-            : null;
+        if (automaticAssignmentRequired) {
+          await this.selectCourierForAutomaticAssignment(tx, input.courierCandidates);
+        }
         const order = await this.repository.create(
           {
             customerId: input.customerId,
@@ -409,13 +564,12 @@ export class OrderService {
         );
 
         await this.persistOutboxEvent(tx, outbox);
-        if (courier) {
-          await this.automaticallyAssignOrder(tx, order, courier, input.createdBy);
-        }
 
         this.logger.info(
           { orderId: order.id, fulfillmentType: order.fulfillmentType },
-          courier ? 'Order created and automatically assigned' : 'Order created without courier assignment'
+          automaticAssignmentRequired
+            ? 'Order created with delayed automatic assignment'
+            : 'Order created without courier assignment'
         );
         return order.id;
       },
@@ -426,6 +580,9 @@ export class OrderService {
 
     const order = await this.getOrderByIdOrThrow(orderId);
     this.publishRealtimeSnapshot(order, 'order.created');
+    if (automaticAssignmentRequired) {
+      this.scheduleAutomaticAssignment(orderId, input.courierCandidates, input.createdBy);
+    }
     return order;
   }
 
@@ -435,7 +592,7 @@ export class OrderService {
 
     const orderId = await this.prisma.$transaction(
       async tx => {
-        const courier = await this.selectCourierForAutomaticAssignment(tx, input.courierCandidates);
+        await this.selectCourierForAutomaticAssignment(tx, input.courierCandidates);
 
         const order = await this.repository.create(
           {
@@ -486,8 +643,7 @@ export class OrderService {
         );
 
         await this.persistOutboxEvent(tx, createdOutbox);
-        await this.automaticallyAssignOrder(tx, order, courier, input.createdBy);
-        this.logger.info({ orderId: order.id }, 'Custom delivery order created and automatically assigned');
+        this.logger.info({ orderId: order.id }, 'Custom delivery order created with delayed automatic assignment');
         return order.id;
       },
       {
@@ -497,6 +653,7 @@ export class OrderService {
 
     const order = await this.getOrderByIdOrThrow(orderId);
     this.publishRealtimeSnapshot(order, 'order.created');
+    this.scheduleAutomaticAssignment(orderId, input.courierCandidates, input.createdBy);
     return order;
   }
 

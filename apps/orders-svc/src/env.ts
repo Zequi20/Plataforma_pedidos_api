@@ -29,6 +29,8 @@ const envSchema = z.object({
   PRODUCTS_SVC_BASE_URL: z.string().url(),
   PRODUCTS_SVC_TIMEOUT_MS: z.coerce.number().int().positive().default(2000),
   OUTBOX_DISPATCH_INTERVAL_MS: z.coerce.number().int().positive().default(5000),
+  AUTO_ASSIGNMENT_CONFIRMATION_DELAY_MS: z.coerce.number().int().positive().default(1000),
+  AUTO_ASSIGNMENT_DELAY_MS: z.coerce.number().int().positive().default(2000),
   COURIER_LOCATION_TTL_SECONDS: z.coerce.number().int().positive().default(120),
   CUSTOM_DELIVERY_BASE_COST: z.coerce.number().nonnegative().default(5000),
   CUSTOM_DELIVERY_COST_PER_KM: z.coerce.number().nonnegative().default(2500),

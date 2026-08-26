@@ -23,19 +23,21 @@ Copiar `.env.example` a `.env` y ajustar:
 cp .env.example .env
 ```
 
-| Variable                             | Descripción                                                          |
-| ------------------------------------ | -------------------------------------------------------------------- |
-| `DATABASE_URL`                       | Cadena de conexión PostgreSQL (requerido).                           |
-| `REDIS_URL`                          | Instancia Redis para rate limiting, idempotencia y tracking efímero. |
-| `AUTH_SVC_INTROSPECT_URL`            | Endpoint del auth-svc `/api/v1/introspect`.                          |
-| `AUTH_SVC_API_KEY`                   | (Opcional) API key para introspección entre servicios.               |
-| `PRODUCTS_SVC_BASE_URL`              | Base URL del products-svc (ej: `http://localhost:3004/api/v1`).      |
-| `PRODUCTS_SVC_TIMEOUT_MS`            | Timeout para consultas al catálogo.                                  |
-| `OUTBOX_DISPATCH_INTERVAL_MS`        | Intervalo del dispatcher de outbox.                                  |
-| `COURIER_LOCATION_TTL_SECONDS`       | Vigencia de la última ubicación en Redis (default: 120 segundos).    |
-| `CUSTOM_DELIVERY_BASE_COST`          | Tarifa base para pedidos libres (default: 5000).                     |
-| `CUSTOM_DELIVERY_COST_PER_KM`        | Tarifa por km en línea recta para pedidos libres (default: 2500).    |
-| `SOCKET_PATH` / `SOCKET_CORS_ORIGIN` | Configuración de Socket.IO.                                          |
+| Variable                                | Descripción                                                          |
+| --------------------------------------- | -------------------------------------------------------------------- |
+| `DATABASE_URL`                          | Cadena de conexión PostgreSQL (requerido).                           |
+| `REDIS_URL`                             | Instancia Redis para rate limiting, idempotencia y tracking efímero. |
+| `AUTH_SVC_INTROSPECT_URL`               | Endpoint del auth-svc `/api/v1/introspect`.                          |
+| `AUTH_SVC_API_KEY`                      | (Opcional) API key para introspección entre servicios.               |
+| `PRODUCTS_SVC_BASE_URL`                 | Base URL del products-svc (ej: `http://localhost:3004/api/v1`).      |
+| `PRODUCTS_SVC_TIMEOUT_MS`               | Timeout para consultas al catálogo.                                  |
+| `OUTBOX_DISPATCH_INTERVAL_MS`           | Intervalo del dispatcher de outbox.                                  |
+| `AUTO_ASSIGNMENT_CONFIRMATION_DELAY_MS` | Espera entre `PLACED` y `CONFIRMED` (default: 1000 ms).              |
+| `AUTO_ASSIGNMENT_DELAY_MS`              | Espera entre `CONFIRMED` y `ASSIGNED` (default: 2000 ms).            |
+| `COURIER_LOCATION_TTL_SECONDS`          | Vigencia de la última ubicación en Redis (default: 120 segundos).    |
+| `CUSTOM_DELIVERY_BASE_COST`             | Tarifa base para pedidos libres (default: 5000).                     |
+| `CUSTOM_DELIVERY_COST_PER_KM`           | Tarifa por km en línea recta para pedidos libres (default: 2500).    |
+| `SOCKET_PATH` / `SOCKET_CORS_ORIGIN`    | Configuración de Socket.IO.                                          |
 
 ## Migraciones y seed
 
@@ -128,9 +130,11 @@ curl -X POST http://localhost:3002/api/v1/orders/custom \
   }'
 ```
 
-Al crear un pedido libre, el backend lo asigna automáticamente al repartidor activo con menos
-pedidos en curso (`ASSIGNED` o `PICKED_UP`). Si hay empate entre los repartidores con menor carga,
-elige uno aleatoriamente. La creación es rechazada con `409` si no existe ningún repartidor activo.
+Al crear un pedido libre, el backend responde primero con el pedido en `PLACED`, lo mueve a
+`CONFIRMED` después de 1 segundo y, 2 segundos más tarde, lo asigna automáticamente al repartidor
+activo con menos pedidos en curso (`ASSIGNED` o `PICKED_UP`). Si hay empate entre los repartidores
+con menor carga, elige uno aleatoriamente. La creación es rechazada con `409` si no existe ningún
+repartidor activo.
 El repartidor asignado o un administrador confirma además el precio final antes de retirar el
 producto:
 
@@ -138,13 +142,14 @@ producto:
 curl -X PATCH http://localhost:3002/api/v1/orders/<orderId>/price \
   -H 'Authorization: Bearer <courier-token>' \
   -H 'Content-Type: application/json' \
-  -d '{ "total": 350000, "expectedVersion": 1 }'
+  -d '{ "total": 350000, "expectedVersion": 2 }'
 ```
 
-Los pedidos de catálogo a domicilio (`DELIVERY`) se asignan automáticamente al repartidor activo
-con menor carga y quedan en `ASSIGNED` con versión `1`. Si no existe ningún repartidor activo, la
-creación es rechazada con `409`. Mientras sigan en `ASSIGNED`, se pueden agregar ítems; después de
-`PICKED_UP` ya no se pueden modificar.
+Los pedidos de catálogo a domicilio (`DELIVERY`) siguen la misma secuencia `PLACED` → `CONFIRMED`
+→ `ASSIGNED`, con esperas de 1 y 2 segundos respectivamente. Al quedar `ASSIGNED` alcanzan la
+versión `2`. Si no existe ningún repartidor activo, la creación es rechazada con `409`. Mientras
+sigan en `PLACED`, `CONFIRMED` o `ASSIGNED`, se pueden agregar ítems; después de `PICKED_UP` ya no
+se pueden modificar.
 
 Los pedidos para retirar en el local (`PICKUP`) se crean en `PLACED`, sin repartidor, y deben ser
 confirmados por el comercio:
@@ -162,7 +167,8 @@ transición `CONFIRMED` → `DELIVERED`.
 ### Asignar repartidor manualmente (recuperación)
 
 El endpoint se mantiene para recuperar pedidos `DELIVERY` existentes que estén en `CONFIRMED` y
-sin repartidor. Los pedidos nuevos a domicilio ya quedan asignados durante su creación:
+sin repartidor. En pedidos nuevos a domicilio, este estado solo dura los 2 segundos previos a la
+asignación automática:
 
 ```
 curl -X POST http://localhost:3002/api/v1/orders/<orderId>/assign \

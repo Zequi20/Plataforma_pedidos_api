@@ -747,7 +747,10 @@ const resolveListFilters = (
 
 export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): void => {
   const router = Router();
-  const orderService = new OrderService(deps.prisma, deps.logger, deps.gateway);
+  const orderService = new OrderService(deps.prisma, deps.logger, deps.gateway, {
+    confirmationDelayMs: env.AUTO_ASSIGNMENT_CONFIRMATION_DELAY_MS,
+    assignmentDelayMs: env.AUTO_ASSIGNMENT_DELAY_MS,
+  });
   const courierLocationService = new CourierLocationService(deps.prisma, deps.redis, deps.gateway);
 
   const createOrderLimiter = wrapAsync(

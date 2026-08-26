@@ -32,15 +32,15 @@ Flujo DELIVERY:
 - `Create order`
 - `Create order (service item)` (opcional para probar servicios)
 - `Add items to order`
-- El pedido ya queda en `ASSIGNED` con un repartidor activo al crearse
+- El pedido se crea en `PLACED`, pasa a `CONFIRMED` después de 1 segundo y a `ASSIGNED` 2 segundos más tarde
 - `Update status to PICKED_UP`
 - `Update status to DELIVERED`
 
 Flujo PICKUP:
 
 - `Create pickup order`
-- El pedido pickup también queda en `ASSIGNED` automáticamente
-- `Pickup status to PICKED_UP`
+- El pedido pickup queda en `PLACED` y no recibe repartidor
+- `Pickup status to CONFIRMED`
 - `Pickup status to DELIVERED`
 
 Verificación:

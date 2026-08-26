@@ -323,7 +323,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
             responses: {
               '201': {
                 description:
-                  'Catalog order created; DELIVERY is automatically assigned and PICKUP remains unassigned',
+                  'Catalog order created in PLACED; DELIVERY transitions to CONFIRMED after 1 second and ASSIGNED 2 seconds later, while PICKUP remains unassigned',
                 content: {
                   'application/json': {
                     schema: { $ref: '#/components/schemas/Order' },

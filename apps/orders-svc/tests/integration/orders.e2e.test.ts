@@ -101,6 +101,29 @@ interface AssignedOrderReference {
   otherCourierToken: string;
 }
 
+const waitForOrderStatus = async (
+  orderId: number,
+  status: OrderStatus,
+  headers = customerHeaders(),
+) => {
+  const deadline = Date.now() + 2_000;
+
+  while (Date.now() < deadline) {
+    const response = await request()
+      .get(`/api/v1/orders/${String(orderId)}`)
+      .set(headers)
+      .expect(200);
+
+    if (response.body.status === status) {
+      return response;
+    }
+
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+
+  throw new Error(`Timed out waiting for order ${String(orderId)} to reach ${status}`);
+};
+
 const createAssignedOrder = async (): Promise<AssignedOrderReference> => {
   const created = await request()
     .post('/api/v1/orders')
@@ -109,10 +132,11 @@ const createAssignedOrder = async (): Promise<AssignedOrderReference> => {
     .send(createOrderPayload())
     .expect(201);
 
-  const courierId = created.body.courier.id as number;
+  const assigned = await waitForOrderStatus(created.body.id as number, OrderStatus.ASSIGNED);
+  const courierId = assigned.body.courier.id as number;
   return {
-    id: created.body.id as number,
-    version: created.body.version as number,
+    id: assigned.body.id as number,
+    version: assigned.body.version as number,
     courierId,
     courierToken: courierId === 501 ? makeCourierToken() : makeOtherCourierToken(),
     otherCourierToken: courierId === 501 ? makeOtherCourierToken() : makeCourierToken(),
@@ -162,15 +186,30 @@ describe('Orders API', () => {
       .send(createOrderPayload())
       .expect(201);
 
-    const assignedCourierId = created.body.courier.id as number;
-    expect([501, 502]).toContain(assignedCourierId);
+    expect(created.body.courier).toBeNull();
     expect(created.body.fulfillmentType).toBe(OrderFulfillmentType.DELIVERY);
-    expect(created.body.status).toBe(OrderStatus.ASSIGNED);
-    expect(created.body.version).toBe(1);
+    expect(created.body.status).toBe(OrderStatus.PLACED);
+    expect(created.body.version).toBe(0);
     expect(created.body.history).toMatchObject([
+      { fromStatus: null, toStatus: OrderStatus.PLACED },
+    ]);
+
+    const confirmed = await waitForOrderStatus(created.body.id as number, OrderStatus.CONFIRMED);
+    expect(confirmed.body.courier).toBeNull();
+    expect(confirmed.body.version).toBe(1);
+
+    const assigned = await waitForOrderStatus(created.body.id as number, OrderStatus.ASSIGNED);
+    const assignedCourierId = assigned.body.courier.id as number;
+    expect([501, 502]).toContain(assignedCourierId);
+    expect(assigned.body.version).toBe(2);
+    expect(assigned.body.history).toMatchObject([
       { fromStatus: null, toStatus: OrderStatus.PLACED },
       {
         fromStatus: OrderStatus.PLACED,
+        toStatus: OrderStatus.CONFIRMED,
+      },
+      {
+        fromStatus: OrderStatus.CONFIRMED,
         toStatus: OrderStatus.ASSIGNED,
       },
     ]);
@@ -199,8 +238,8 @@ describe('Orders API', () => {
     expect(created.body.orderType).toBe(OrderType.CUSTOM);
     expect(created.body.fulfillmentType).toBe(OrderFulfillmentType.DELIVERY);
     expect(created.body.merchant).toBeNull();
-    expect([501, 502]).toContain(created.body.courier.id);
-    expect(created.body.status).toBe(OrderStatus.ASSIGNED);
+    expect(created.body.courier).toBeNull();
+    expect(created.body.status).toBe(OrderStatus.PLACED);
     expect(created.body.items).toEqual([]);
     expect(created.body.total).toBeNull();
     expect(created.body.priceStatus).toBe(PriceStatus.PENDING);
@@ -208,6 +247,9 @@ describe('Orders API', () => {
     expect(created.body.customRequest.productDescription).toBe(
       createCustomOrderPayload().productDescription,
     );
+
+    const assigned = await waitForOrderStatus(created.body.id as number, OrderStatus.ASSIGNED);
+    expect([501, 502]).toContain(assigned.body.courier.id);
   });
 
   it('automatically assigns, confirms the price and picks up a custom delivery', async () => {
@@ -218,13 +260,14 @@ describe('Orders API', () => {
       .send(createCustomOrderPayload())
       .expect(201);
 
-    const assignedCourierId = created.body.courier.id as number;
+    const assigned = await waitForOrderStatus(created.body.id as number, OrderStatus.ASSIGNED);
+    const assignedCourierId = assigned.body.courier.id as number;
     const assignedCourierToken =
       assignedCourierId === 501 ? makeCourierToken() : makeOtherCourierToken();
     const otherCourierToken =
       assignedCourierId === 501 ? makeOtherCourierToken() : makeCourierToken();
 
-    expect(created.body.status).toBe(OrderStatus.ASSIGNED);
+    expect(assigned.body.status).toBe(OrderStatus.ASSIGNED);
     const assignmentEvent = await (
       await getPrisma()
     ).outboxEvent.findFirst({
@@ -239,19 +282,19 @@ describe('Orders API', () => {
     await request()
       .patch(`/api/v1/orders/${String(created.body.id)}/status`)
       .set(courierHeaders(assignedCourierToken))
-      .send({ toStatus: OrderStatus.PICKED_UP, expectedVersion: created.body.version })
+      .send({ toStatus: OrderStatus.PICKED_UP, expectedVersion: assigned.body.version })
       .expect(409);
 
     await request()
       .patch(`/api/v1/orders/${String(created.body.id)}/price`)
       .set(courierHeaders(otherCourierToken))
-      .send({ total: 350000, expectedVersion: created.body.version })
+      .send({ total: 350000, expectedVersion: assigned.body.version })
       .expect(403);
 
     const priced = await request()
       .patch(`/api/v1/orders/${String(created.body.id)}/price`)
       .set(courierHeaders(assignedCourierToken))
-      .send({ total: 350000, expectedVersion: created.body.version })
+      .send({ total: 350000, expectedVersion: assigned.body.version })
       .expect(200);
 
     expect(priced.body.total).toBe('350000');
@@ -276,8 +319,9 @@ describe('Orders API', () => {
       .send(createCustomOrderPayload())
       .expect(201);
 
-    expect(created.body.courier.id).not.toBe(existingOrder.courierId);
-    expect(created.body.status).toBe(OrderStatus.ASSIGNED);
+    const assigned = await waitForOrderStatus(created.body.id as number, OrderStatus.ASSIGNED);
+    expect(assigned.body.courier.id).not.toBe(existingOrder.courierId);
+    expect(assigned.body.status).toBe(OrderStatus.ASSIGNED);
   });
 
   it('creates pickup orders without address', async () => {
@@ -531,7 +575,8 @@ describe('Orders API', () => {
 
     const orderId = created.body.id as number;
 
-    const assignedCourierId = created.body.courier.id as number;
+    const assigned = await waitForOrderStatus(orderId, OrderStatus.ASSIGNED);
+    const assignedCourierId = assigned.body.courier.id as number;
     const assignedCourierToken =
       assignedCourierId === 501 ? makeCourierToken() : makeOtherCourierToken();
     const pickedUp = await request()
@@ -539,7 +584,7 @@ describe('Orders API', () => {
       .set(courierHeaders(assignedCourierToken))
       .send({
         toStatus: OrderStatus.PICKED_UP,
-        expectedVersion: created.body.version,
+        expectedVersion: assigned.body.version,
       })
       .expect(200);
 
@@ -565,7 +610,8 @@ describe('Orders API', () => {
 
     const orderId = created.body.id as number;
 
-    const assignedCourierId = created.body.courier.id as number;
+    const assigned = await waitForOrderStatus(orderId, OrderStatus.ASSIGNED);
+    const assignedCourierId = assigned.body.courier.id as number;
     const assignedCourierToken =
       assignedCourierId === 501 ? makeCourierToken() : makeOtherCourierToken();
     const pickedUp = await request()
@@ -573,7 +619,7 @@ describe('Orders API', () => {
       .set(courierHeaders(assignedCourierToken))
       .send({
         toStatus: OrderStatus.PICKED_UP,
-        expectedVersion: created.body.version,
+        expectedVersion: assigned.body.version,
       })
       .expect(200);
 
@@ -584,7 +630,7 @@ describe('Orders API', () => {
       .set(courierHeaders(assignedCourierToken))
       .send({
         toStatus: OrderStatus.DELIVERED,
-        expectedVersion: created.body.version,
+        expectedVersion: assigned.body.version,
       })
       .expect(409);
   });
@@ -604,7 +650,14 @@ describe('Orders API', () => {
       .send(createOrderPayload())
       .expect(201);
 
-    expect(new Set([first.body.courier.id, second.body.courier.id])).toEqual(
+    const firstAssigned = await waitForOrderStatus(first.body.id as number, OrderStatus.ASSIGNED);
+    const secondAssigned = await waitForOrderStatus(
+      second.body.id as number,
+      OrderStatus.ASSIGNED,
+      otherCustomerHeaders(),
+    );
+
+    expect(new Set([firstAssigned.body.courier.id, secondAssigned.body.courier.id])).toEqual(
       new Set([501, 502]),
     );
   });
