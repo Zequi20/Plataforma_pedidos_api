@@ -339,7 +339,13 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             },
             allCouriers: {
               type: 'boolean',
-              description: 'Return all universal courier profiles associated with active users',
+              description:
+                'Return all operational universal couriers: active users with the COURIER role',
+            },
+            operationalCouriersOnly: {
+              type: 'boolean',
+              description:
+                'When resolving courierIds, exclude inactive users and users without the COURIER role',
             },
             favoriteForMerchantId: {
               type: 'integer',

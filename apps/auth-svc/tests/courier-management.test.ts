@@ -107,7 +107,7 @@ describe('universal courier management', () => {
     expect(deleteCourier).toHaveBeenCalledWith(7, 10);
   });
 
-  it('does not filter repository queries by merchant membership', async () => {
+  it('lists only profiles whose users still have the courier role', async () => {
     const findMany = vi.fn().mockResolvedValue([]);
     const prisma = {
       courier: { findMany },
@@ -117,7 +117,17 @@ describe('universal courier management', () => {
     await repository.list({ take: 100 });
 
     expect(findMany).toHaveBeenCalledOnce();
-    expect(findMany.mock.calls[0]?.[0]).not.toHaveProperty('where');
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          user: {
+            roles: {
+              some: { role: { name: 'COURIER' } },
+            },
+          },
+        },
+      }),
+    );
   });
 
   it('rejects creating a courier from a merchant-associated user', async () => {

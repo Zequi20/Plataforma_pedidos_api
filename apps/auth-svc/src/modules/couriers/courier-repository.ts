@@ -1,4 +1,4 @@
-import { Prisma } from '#prisma/client';
+import { Prisma, RoleName } from '#prisma/client';
 import type { Courier, PrismaClient } from '#prisma/client';
 
 export type TransactionClient = PrismaClient | Prisma.TransactionClient;
@@ -24,6 +24,25 @@ export class CourierRepository {
   findById(id: number, client?: TransactionClient): Promise<CourierWithUser | null> {
     return this.db(client).courier.findUnique({
       where: { id },
+      include: {
+        user: {
+          select: { email: true, isActive: true, phone: true },
+        },
+      },
+    });
+  }
+
+  findOperationalById(id: number, client?: TransactionClient): Promise<CourierWithUser | null> {
+    return this.db(client).courier.findFirst({
+      where: {
+        id,
+        user: {
+          isActive: true,
+          roles: {
+            some: { role: { name: RoleName.COURIER } },
+          },
+        },
+      },
       include: {
         user: {
           select: { email: true, isActive: true, phone: true },
@@ -95,6 +114,13 @@ export class CourierRepository {
   ): Promise<CourierWithUser[]> {
     const cursor = options.cursor ? { id: options.cursor } : undefined;
     return this.db(client).courier.findMany({
+      where: {
+        user: {
+          roles: {
+            some: { role: { name: RoleName.COURIER } },
+          },
+        },
+      },
       take: options.take,
       orderBy: { createdAt: 'desc' },
       include: {

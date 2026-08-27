@@ -40,9 +40,10 @@ export class FavoriteCourierService {
 
   async addFavorite(merchantId: number, courierId: number): Promise<FavoriteCourierProfile> {
     return this.prisma.$transaction(async tx => {
-      const [merchant, courier] = await Promise.all([
+      const [merchant, courier, operationalCourier] = await Promise.all([
         this.merchantRepository.findById(merchantId, tx),
         this.courierRepository.findById(courierId, tx),
+        this.courierRepository.findOperationalById(courierId, tx),
       ]);
 
       if (!merchant) {
@@ -56,6 +57,13 @@ export class FavoriteCourierService {
         throw new HttpError(404, {
           title: 'Courier not found',
           detail: 'Courier does not exist',
+        });
+      }
+
+      if (!operationalCourier) {
+        throw new HttpError(409, {
+          title: 'Courier unavailable',
+          detail: 'Courier must have an active account and the COURIER role to be favorited',
         });
       }
 

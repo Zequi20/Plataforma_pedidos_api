@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LookupService } from '../src/modules/internal/lookup-service';
 
 describe('LookupService', () => {
-  it('returns all couriers whose users are active when requested', async () => {
+  it('returns all couriers whose users are active and retain the courier role', async () => {
     const findCouriers = vi.fn().mockResolvedValue([
       {
         id: 501,
@@ -25,7 +25,14 @@ describe('LookupService', () => {
 
     expect(findCouriers).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { user: { isActive: true } },
+        where: {
+          user: {
+            isActive: true,
+            roles: {
+              some: { role: { name: 'COURIER' } },
+            },
+          },
+        },
       }),
     );
     expect(result.couriers).toEqual([
@@ -70,13 +77,50 @@ describe('LookupService', () => {
     expect(findFavorites).toHaveBeenCalledWith({
       where: {
         merchantId: 101,
-        courier: { user: { isActive: true } },
+        courier: {
+          user: {
+            isActive: true,
+            roles: {
+              some: { role: { name: 'COURIER' } },
+            },
+          },
+        },
       },
       select: { courierId: true },
     });
-    expect(result.couriers.map(courier => ({ id: courier.id, isFavorite: courier.isFavorite }))).toEqual([
+    expect(
+      result.couriers.map(courier => ({ id: courier.id, isFavorite: courier.isFavorite })),
+    ).toEqual([
       { id: 501, isFavorite: true },
       { id: 502, isFavorite: false },
     ]);
+  });
+
+  it('keeps historical courier lookups permissive but validates assignment lookups', async () => {
+    const findCouriers = vi.fn().mockResolvedValue([]);
+    const prisma = {
+      courier: { findMany: findCouriers },
+    } as unknown as PrismaClient;
+    const service = new LookupService(prisma);
+
+    await service.lookup({ courierIds: [501] });
+    expect(findCouriers).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: { id: { in: [501] } } }),
+    );
+
+    await service.lookup({ courierIds: [501], operationalCouriersOnly: true });
+    expect(findCouriers).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: {
+          id: { in: [501] },
+          user: {
+            isActive: true,
+            roles: {
+              some: { role: { name: 'COURIER' } },
+            },
+          },
+        },
+      }),
+    );
   });
 });

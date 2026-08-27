@@ -272,7 +272,7 @@ export class TokenService {
     });
   }
 
-  verifyAccessToken(token: string): { active: boolean; payload?: AccessPayload } {
+  async verifyAccessToken(token: string): Promise<{ active: boolean; payload?: AccessPayload }> {
     try {
       const payload = jwt.verify(token, env.JWT_ACCESS_SECRET) as AccessPayload;
       if (typeof payload.sub === 'string') {
@@ -282,7 +282,40 @@ export class TokenService {
         }
         payload.sub = parsed;
       }
-      return { active: true, payload };
+
+      const userRecord = await this.prisma.user.findUnique({
+        where: { id: payload.sub },
+        include: {
+          roles: {
+            include: { role: true },
+            orderBy: { assignedAt: 'asc' },
+          },
+          merchantMemberships: true,
+          courierProfile: true,
+        },
+      });
+
+      if (!userRecord?.isActive) {
+        return { active: false };
+      }
+
+      const roles = userRecord.roles.map(entry => entry.role.name);
+      const merchantId = userRecord.merchantMemberships[0]?.merchantId ?? null;
+      const courierId = roles.includes('COURIER') ? (userRecord.courierProfile?.id ?? null) : null;
+
+      return {
+        active: true,
+        payload: {
+          ...payload,
+          sub: userRecord.id,
+          roles,
+          perms: listPermissionsForRoles(roles),
+          email: userRecord.email,
+          merchantId,
+          courierId,
+          role: roles[0],
+        },
+      };
     } catch (error) {
       this.logger.debug({ error }, 'Failed to verify access token');
       return { active: false };

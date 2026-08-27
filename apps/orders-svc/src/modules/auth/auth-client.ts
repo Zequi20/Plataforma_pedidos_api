@@ -103,6 +103,7 @@ export class AuthClient {
     merchantIds?: number[];
     courierIds?: number[];
     allCouriers?: boolean;
+    operationalCouriersOnly?: boolean;
     favoriteForMerchantId?: number;
   }): Promise<LookupResponse> {
     const controller = new AbortController();

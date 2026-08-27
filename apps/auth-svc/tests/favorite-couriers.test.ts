@@ -33,7 +33,10 @@ describe('FavoriteCourierService', () => {
     const prisma = {
       $transaction: vi.fn(async callback => callback(prisma)),
       merchant: { findUnique: vi.fn().mockResolvedValue({ id: 42 }) },
-      courier: { findUnique: vi.fn().mockResolvedValue(courier) },
+      courier: {
+        findUnique: vi.fn().mockResolvedValue(courier),
+        findFirst: vi.fn().mockResolvedValue(courier),
+      },
       merchantFavoriteCourier: { upsert },
     } as unknown as PrismaClient;
     const service = new FavoriteCourierService(prisma);
@@ -54,6 +57,26 @@ describe('FavoriteCourierService', () => {
     });
   });
 
+  it('rejects favoriting a courier profile that is no longer operational', async () => {
+    const upsert = vi.fn();
+    const prisma = {
+      $transaction: vi.fn(async callback => callback(prisma)),
+      merchant: { findUnique: vi.fn().mockResolvedValue({ id: 42 }) },
+      courier: {
+        findUnique: vi.fn().mockResolvedValue(courier),
+        findFirst: vi.fn().mockResolvedValue(null),
+      },
+      merchantFavoriteCourier: { upsert },
+    } as unknown as PrismaClient;
+    const service = new FavoriteCourierService(prisma);
+
+    await expect(service.addFavorite(42, 7)).rejects.toMatchObject({
+      status: 409,
+      detail: 'Courier must have an active account and the COURIER role to be favorited',
+    });
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
   it('keeps each merchant favorite list independently scoped', async () => {
     const findMany = vi.fn().mockResolvedValue([favorite]);
     const prisma = {
@@ -66,7 +89,18 @@ describe('FavoriteCourierService', () => {
 
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { merchantId: 42, courierId: { lt: 9 } },
+        where: {
+          merchantId: 42,
+          courier: {
+            user: {
+              isActive: true,
+              roles: {
+                some: { role: { name: 'COURIER' } },
+              },
+            },
+          },
+          courierId: { lt: 9 },
+        },
         take: 10,
         orderBy: { courierId: 'desc' },
       }),

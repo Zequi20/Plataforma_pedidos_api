@@ -1,4 +1,4 @@
-import type { Prisma, PrismaClient } from '#prisma/client';
+import { RoleName, type Prisma, type PrismaClient } from '#prisma/client';
 
 import type { TransactionClient } from './courier-repository';
 
@@ -72,6 +72,14 @@ export class FavoriteCourierRepository {
     return this.db(client).merchantFavoriteCourier.findMany({
       where: {
         merchantId,
+        courier: {
+          user: {
+            isActive: true,
+            roles: {
+              some: { role: { name: RoleName.COURIER } },
+            },
+          },
+        },
         ...(options.cursor ? { courierId: { lt: options.cursor } } : {}),
       },
       take: options.take,

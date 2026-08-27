@@ -286,9 +286,9 @@ export class AuthController {
     res.status(200).json(toResponseUser(user, expand));
   };
 
-  introspect = (req: IntrospectionRequest, res: IntrospectionResponseType): void => {
+  introspect = async (req: IntrospectionRequest, res: IntrospectionResponseType): Promise<void> => {
     const { token } = introspectSchema.parse(req.body);
-    const result = this.tokenService.verifyAccessToken(token);
+    const result = await this.tokenService.verifyAccessToken(token);
 
     if (!result.active || !result.payload) {
       res.status(200).json({ active: false });

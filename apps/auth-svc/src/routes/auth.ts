@@ -5,7 +5,7 @@ import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 
 import { env } from '../env';
-import { authenticate } from '../middleware/authenticate';
+import { createAuthenticate } from '../middleware/authenticate';
 import { authenticateService } from '../middleware/authenticate-service';
 import {
   authorize,
@@ -54,6 +54,7 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
   const router = Router();
   const userService = new UserService(deps.prisma, deps.logger);
   const tokenService = new TokenService(deps.prisma, deps.logger);
+  const authenticate = createAuthenticate(tokenService);
   const passwordResetService = new PasswordResetService(deps.prisma, deps.logger, tokenService);
   const authController = new AuthController(
     deps.prisma,

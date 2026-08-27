@@ -52,4 +52,55 @@ describe('universal courier invariants', () => {
     expect(addRole).not.toHaveBeenCalled();
     expect(createCourier).not.toHaveBeenCalled();
   });
+
+  it('removes courier eligibility while retaining the profile for historical references', async () => {
+    const now = new Date('2026-08-27T00:00:00.000Z');
+    const courierProfile = { id: 7, userId: 20 };
+    const findUser = vi
+      .fn()
+      .mockResolvedValueOnce({
+        id: 20,
+        email: 'courier@example.com',
+        nickname: null,
+        phone: null,
+        isActive: true,
+        roles: [
+          { roleId: 3, role: { id: 3, name: RoleName.COURIER } },
+          { roleId: 4, role: { id: 4, name: RoleName.CUSTOMER } },
+        ],
+        merchantMemberships: [],
+        courierProfile,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .mockResolvedValueOnce({
+        id: 20,
+        email: 'courier@example.com',
+        nickname: null,
+        phone: null,
+        isActive: true,
+        roles: [{ roleId: 4, role: { id: 4, name: RoleName.CUSTOMER } }],
+        merchantMemberships: [],
+        courierProfile,
+        createdAt: now,
+        updatedAt: now,
+      });
+    const removeRole = vi.fn().mockResolvedValue({});
+    const prisma = {
+      $transaction: vi.fn(async callback => callback(prisma)),
+      user: { findUnique: findUser },
+      role: { findUnique: vi.fn().mockResolvedValue({ id: 3, name: RoleName.COURIER }) },
+      userRole: { delete: removeRole },
+      courier: { delete: vi.fn() },
+      outboxEvent: { create: vi.fn().mockResolvedValue({}) },
+    } as unknown as PrismaClient;
+    const service = new RoleService(prisma, logger);
+
+    const result = await service.removeRole(20, RoleName.COURIER, 1);
+
+    expect(result.user.roles).toEqual([RoleName.CUSTOMER]);
+    expect(result.user.courierId).toBeNull();
+    expect(removeRole).toHaveBeenCalled();
+    expect(prisma.courier.delete).not.toHaveBeenCalled();
+  });
 });

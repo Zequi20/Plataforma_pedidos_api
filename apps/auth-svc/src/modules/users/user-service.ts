@@ -289,7 +289,8 @@ export class UserService {
     }
 
     if (input.merchantId !== undefined && input.merchantId !== null) {
-      if (existing.courierProfile) {
+      const hasCourierRole = existing.roles.some(entry => entry.role.name === RoleName.COURIER);
+      if (hasCourierRole) {
         throw new HttpError(409, {
           title: 'Courier must be universal',
           detail: 'Courier users cannot be associated with a merchant',
@@ -306,11 +307,7 @@ export class UserService {
     }
 
     try {
-      if (
-        input.email !== undefined ||
-        input.nickname !== undefined ||
-        input.phone !== undefined
-      ) {
+      if (input.email !== undefined || input.nickname !== undefined || input.phone !== undefined) {
         await this.userRepository.updateUser(
           userId,
           {

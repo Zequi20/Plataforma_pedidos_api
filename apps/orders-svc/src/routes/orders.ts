@@ -30,6 +30,7 @@ import {
   type OrderWithHistory,
   type UpdateStatusInput,
 } from '../modules/orders/order-service';
+import type { CourierAssignmentCandidate } from '../modules/orders/courier-assignment';
 import type { AuthClient } from '../modules/auth/auth-client';
 import { estimateCustomDeliveryCost } from '../modules/orders/custom-delivery-pricing';
 import { unavailableCatalogItemsError } from '../modules/orders/order-errors';
@@ -629,6 +630,28 @@ const toAssignCourierInput = (
   actorId: actor.id,
 });
 
+const loadOperationalCourierCandidates = async (
+  authClient: AuthClient,
+  merchantId: number | null,
+): Promise<CourierAssignmentCandidate[]> => {
+  const references = await authClient.lookupReferences({
+    allCouriers: true,
+    ...(merchantId ? { favoriteForMerchantId: merchantId } : {}),
+  });
+
+  return references.couriers.flatMap(courier =>
+    courier.user?.id
+      ? [
+          {
+            id: courier.id,
+            userId: courier.user.id,
+            isFavorite: courier.isFavorite === true,
+          },
+        ]
+      : [],
+  );
+};
+
 const toUpdateStatusInput = (
   orderId: number,
   body: z.infer<typeof updateStatusSchema>,
@@ -747,10 +770,16 @@ const resolveListFilters = (
 
 export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): void => {
   const router = Router();
-  const orderService = new OrderService(deps.prisma, deps.logger, deps.gateway, {
-    confirmationDelayMs: env.AUTO_ASSIGNMENT_CONFIRMATION_DELAY_MS,
-    assignmentDelayMs: env.AUTO_ASSIGNMENT_DELAY_MS,
-  });
+  const orderService = new OrderService(
+    deps.prisma,
+    deps.logger,
+    deps.gateway,
+    {
+      confirmationDelayMs: env.AUTO_ASSIGNMENT_CONFIRMATION_DELAY_MS,
+      assignmentDelayMs: env.AUTO_ASSIGNMENT_DELAY_MS,
+    },
+    merchantId => loadOperationalCourierCandidates(deps.authClient, merchantId),
+  );
   const courierLocationService = new CourierLocationService(deps.prisma, deps.redis, deps.gateway);
 
   const createOrderLimiter = wrapAsync(
@@ -803,34 +832,12 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
       );
       assertOrderFulfillmentCompatibility(validated.products, body.fulfillmentType);
 
-      const courierCandidates =
-        requiresAutomaticCourierAssignment(body.fulfillmentType)
-          ? (
-              await deps.authClient.lookupReferences({
-                allCouriers: true,
-                favoriteForMerchantId: body.merchantId,
-              })
-            ).couriers.flatMap(courier =>
-              courier.user?.id
-                ? [
-                    {
-                      id: courier.id,
-                      userId: courier.user.id,
-                      isFavorite: courier.isFavorite === true,
-                    },
-                  ]
-                : [],
-            )
-          : [];
+      const courierCandidates = requiresAutomaticCourierAssignment(body.fulfillmentType)
+        ? await loadOperationalCourierCandidates(deps.authClient, body.merchantId)
+        : [];
 
       const order = await orderService.createOrder(
-        toCreateOrderInput(
-          body,
-          actor,
-          validated.items,
-          validated.currency,
-          courierCandidates,
-        ),
+        toCreateOrderInput(body, actor, validated.items, validated.currency, courierCandidates),
       );
       const response = presentOrder(order);
 
@@ -854,10 +861,7 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
     wrapAsync(async (req, res) => {
       const actor = requireActor(req);
       const body = createCustomOrderSchema.parse(req.body);
-      const references = await deps.authClient.lookupReferences({ allCouriers: true });
-      const courierCandidates = references.couriers.flatMap(courier =>
-        courier.user?.id ? [{ id: courier.id, userId: courier.user.id }] : [],
-      );
+      const courierCandidates = await loadOperationalCourierCandidates(deps.authClient, null);
       const order = await orderService.createCustomOrder(
         toCreateCustomOrderInput(body, actor, courierCandidates),
       );
@@ -886,6 +890,7 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
       const body = assignCourierSchema.parse(req.body);
       const references = await deps.authClient.lookupReferences({
         courierIds: [body.courierId],
+        operationalCouriersOnly: true,
       });
       const courier = references.couriers.find(candidate => candidate.id === body.courierId);
       const courierUserId = courier?.user?.id;

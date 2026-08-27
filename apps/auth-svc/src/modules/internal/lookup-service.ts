@@ -1,4 +1,4 @@
-import type { Prisma, PrismaClient } from '#prisma/client';
+import { RoleName, type Prisma, type PrismaClient } from '#prisma/client';
 
 export interface EntityReference {
   id: number;
@@ -30,6 +30,7 @@ export interface LookupInput {
   merchantIds?: number[];
   courierIds?: number[];
   allCouriers?: boolean;
+  operationalCouriersOnly?: boolean;
   favoriteForMerchantId?: number;
 }
 
@@ -53,6 +54,13 @@ export class LookupService {
     const userIds = uniqueIds(input.userIds);
     const merchantIds = uniqueIds(input.merchantIds);
     const courierIds = uniqueIds(input.courierIds);
+    const operationalCouriersOnly = input.allCouriers || input.operationalCouriersOnly;
+    const operationalUserWhere = {
+      isActive: true,
+      roles: {
+        some: { role: { name: RoleName.COURIER } },
+      },
+    } as const;
 
     const [users, merchants, couriers, favoriteCouriers] = await Promise.all([
       userIds.length > 0
@@ -76,7 +84,12 @@ export class LookupService {
         : Promise.resolve([]),
       input.allCouriers || courierIds.length > 0
         ? this.prisma.courier.findMany({
-            where: input.allCouriers ? { user: { isActive: true } } : { id: { in: courierIds } },
+            where: input.allCouriers
+              ? { user: operationalUserWhere }
+              : {
+                  id: { in: courierIds },
+                  ...(operationalCouriersOnly ? { user: operationalUserWhere } : {}),
+                },
             select: {
               id: true,
               name: true,
@@ -91,8 +104,8 @@ export class LookupService {
         ? this.prisma.merchantFavoriteCourier.findMany({
             where: {
               merchantId: input.favoriteForMerchantId,
-              ...(input.allCouriers
-                ? { courier: { user: { isActive: true } } }
+              ...(operationalCouriersOnly
+                ? { courier: { user: operationalUserWhere } }
                 : { courierId: { in: courierIds } }),
             },
             select: { courierId: true },
@@ -127,9 +140,7 @@ export class LookupService {
           nickname: courier.user.nickname ?? undefined,
           phone: courier.user.phone ?? undefined,
         },
-        ...(input.favoriteForMerchantId
-          ? { isFavorite: favoriteCourierIds.has(courier.id) }
-          : {}),
+        ...(input.favoriteForMerchantId ? { isFavorite: favoriteCourierIds.has(courier.id) } : {}),
       })),
     };
   }

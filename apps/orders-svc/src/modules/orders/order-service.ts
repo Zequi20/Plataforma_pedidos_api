@@ -58,6 +58,10 @@ export interface AutomaticAssignmentTiming {
   assignmentDelayMs: number;
 }
 
+export type CourierCandidatesProvider = (
+  merchantId: number | null
+) => Promise<CourierAssignmentCandidate[]>;
+
 const wait = (delayMs: number): Promise<void> =>
   new Promise(resolve => {
     setTimeout(resolve, delayMs);
@@ -284,7 +288,8 @@ export class OrderService {
     private readonly automaticAssignmentTiming: AutomaticAssignmentTiming = {
       confirmationDelayMs: DEFAULT_AUTO_CONFIRMATION_DELAY_MS,
       assignmentDelayMs: DEFAULT_AUTO_ASSIGNMENT_DELAY_MS
-    }
+    },
+    private readonly loadOperationalCourierCandidates?: CourierCandidatesProvider
   ) {
     this.repository = new OrderRepository(prisma);
   }
@@ -488,7 +493,8 @@ export class OrderService {
   private scheduleAutomaticAssignment(
     orderId: number,
     candidates: CourierAssignmentCandidate[],
-    changedBy: number
+    changedBy: number,
+    merchantId: number | null
   ): void {
     void (async () => {
       try {
@@ -506,7 +512,14 @@ export class OrderService {
         }
 
         await wait(this.automaticAssignmentTiming.assignmentDelayMs);
-        const assigned = await this.assignOrderAutomatically(orderId, candidates, changedBy);
+        const operationalCandidates = this.loadOperationalCourierCandidates
+          ? await this.loadOperationalCourierCandidates(merchantId)
+          : candidates;
+        const assigned = await this.assignOrderAutomatically(
+          orderId,
+          operationalCandidates,
+          changedBy
+        );
         if (!assigned) {
           this.logger.info({ orderId }, 'Automatic assignment stopped before courier assignment');
           return;
@@ -588,7 +601,12 @@ export class OrderService {
     const order = await this.getOrderByIdOrThrow(orderId);
     this.publishRealtimeSnapshot(order, 'order.created');
     if (automaticAssignmentRequired) {
-      this.scheduleAutomaticAssignment(orderId, input.courierCandidates, input.createdBy);
+      this.scheduleAutomaticAssignment(
+        orderId,
+        input.courierCandidates,
+        input.createdBy,
+        input.merchantId
+      );
     }
     return order;
   }
@@ -660,7 +678,7 @@ export class OrderService {
 
     const order = await this.getOrderByIdOrThrow(orderId);
     this.publishRealtimeSnapshot(order, 'order.created');
-    this.scheduleAutomaticAssignment(orderId, input.courierCandidates, input.createdBy);
+    this.scheduleAutomaticAssignment(orderId, input.courierCandidates, input.createdBy, null);
     return order;
   }
 
