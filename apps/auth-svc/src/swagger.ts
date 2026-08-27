@@ -81,6 +81,11 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             contactEmail: { type: 'string', format: 'email', nullable: true },
             deliveryCost: { type: 'number', minimum: 0 },
             isOpen: { type: 'boolean' },
+            autoConfirmOrders: {
+              type: 'boolean',
+              description:
+                'Automatically confirms catalog delivery orders before delayed courier assignment.',
+            },
             metadata: { type: 'object', additionalProperties: true, nullable: true },
             email: { type: 'string', format: 'email' },
           },
@@ -283,7 +288,15 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             createdAt: { type: 'string', format: 'date-time' },
             updatedAt: { type: 'string', format: 'date-time' },
           },
-          required: ['id', 'name', 'deliveryCost', 'isOpen', 'createdAt', 'updatedAt'],
+          required: [
+            'id',
+            'name',
+            'deliveryCost',
+            'isOpen',
+            'autoConfirmOrders',
+            'createdAt',
+            'updatedAt',
+          ],
         },
         MerchantCreateRequest: {
           type: 'object',
@@ -292,6 +305,7 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             contactEmail: { type: 'string', format: 'email', nullable: true },
             deliveryCost: { type: 'number', minimum: 0 },
             isOpen: { type: 'boolean' },
+            autoConfirmOrders: { type: 'boolean', default: false },
             metadata: { type: 'object', additionalProperties: true, nullable: true },
           },
           required: ['name'],
@@ -306,6 +320,11 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
               type: 'boolean',
               description:
                 'Canonical open/closed status. metadata.isOpen is also accepted for backwards compatibility.',
+            },
+            autoConfirmOrders: {
+              type: 'boolean',
+              description:
+                'When enabled, catalog delivery orders use delayed automatic confirmation and assignment.',
             },
             metadata: { type: 'object', additionalProperties: true, nullable: true },
           },

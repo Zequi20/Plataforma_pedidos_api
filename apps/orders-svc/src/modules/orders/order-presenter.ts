@@ -11,6 +11,7 @@ export interface EntityReference {
   contactEmail?: string | null;
   deliveryCost?: number;
   isOpen?: boolean;
+  autoConfirmOrders?: boolean;
   metadata?: Record<string, unknown> | null;
 }
 

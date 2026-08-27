@@ -4,6 +4,34 @@ import { describe, expect, it, vi } from 'vitest';
 import { LookupService } from '../src/modules/internal/lookup-service';
 
 describe('LookupService', () => {
+  it('exposes the merchant automatic confirmation preference to internal consumers', async () => {
+    const findMerchants = vi.fn().mockResolvedValue([
+      {
+        id: 101,
+        name: 'Slow kitchen',
+        contactEmail: null,
+        deliveryCost: 0,
+        isOpen: true,
+        autoConfirmOrders: false,
+        metadata: null,
+      },
+    ]);
+    const prisma = {
+      merchant: { findMany: findMerchants },
+    } as unknown as PrismaClient;
+
+    const result = await new LookupService(prisma).lookup({ merchantIds: [101] });
+
+    expect(findMerchants).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({ autoConfirmOrders: true }),
+      }),
+    );
+    expect(result.merchants).toEqual([
+      expect.objectContaining({ id: 101, autoConfirmOrders: false }),
+    ]);
+  });
+
   it('returns all couriers whose users are active and retain the courier role', async () => {
     const findCouriers = vi.fn().mockResolvedValue([
       {

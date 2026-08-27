@@ -180,6 +180,20 @@ const catalogProducts = new Map<number, unknown>([
       metadata: { serviceMode: 'PICKUP' },
     },
   ],
+  [
+    1007,
+    {
+      id: 1007,
+      merchantId: 102,
+      type: 'PRODUCT',
+      sku: 'SKU-MANUAL-1007',
+      name: 'Slow preparation item',
+      price: 42,
+      currency: 'PYG',
+      available: true,
+      availabilityStatus: 'AVAILABLE',
+    },
+  ],
 ]);
 
 type FetchInput = string | URL | Request;
@@ -243,7 +257,10 @@ vi.stubGlobal('fetch', async (input: FetchInput, init?: RequestInit) => {
     return new Response(
       JSON.stringify({
         users: (body.userIds ?? []).map(id => ({ id })),
-        merchants: (body.merchantIds ?? []).map(id => ({ id })),
+        merchants: (body.merchantIds ?? []).map(id => ({
+          id,
+          autoConfirmOrders: id === 101,
+        })),
         couriers: (body.allCouriers
           ? Array.from(courierUserIds.keys())
           : (body.courierIds ?? [])

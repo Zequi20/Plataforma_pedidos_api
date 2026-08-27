@@ -6,6 +6,7 @@ import type { Redis } from 'ioredis';
 
 import {
   makeCourierToken,
+  makeAdminToken,
   makeCustomerToken,
   makeOtherCustomerToken,
   makeIdempotencyKey,
@@ -67,6 +68,11 @@ const otherCustomerHeaders = () => ({
 
 const merchantHeaders = () => ({
   authorization: `Bearer ${makeMerchantToken()}`,
+  'content-type': 'application/json',
+});
+
+const adminHeaders = () => ({
+  authorization: `Bearer ${makeAdminToken()}`,
   'content-type': 'application/json',
 });
 
@@ -227,6 +233,46 @@ describe('Orders API', () => {
       automatic: true,
       merchantFavorite: true,
     });
+  });
+
+  it('waits for preparation before assigning orders for merchants using the manual flow', async () => {
+    const created = await request()
+      .post('/api/v1/orders')
+      .set(customerHeaders())
+      .set('idempotency-key', makeIdempotencyKey())
+      .send({
+        merchantId: 102,
+        address: 'Slow kitchen, Asunción',
+        currency: 'PYG',
+        items: [{ productId: 1007, quantity: 1 }],
+      })
+      .expect(201);
+
+    await new Promise(resolve => setTimeout(resolve, 300));
+
+    const stillPlaced = await request()
+      .get(`/api/v1/orders/${String(created.body.id)}`)
+      .set(customerHeaders())
+      .expect(200);
+    expect(stillPlaced.body.status).toBe(OrderStatus.PLACED);
+    expect(stillPlaced.body.courier).toBeNull();
+
+    const prepared = await request()
+      .patch(`/api/v1/orders/${String(created.body.id)}/status`)
+      .set(adminHeaders())
+      .send({
+        toStatus: OrderStatus.CONFIRMED,
+        expectedVersion: created.body.version,
+      })
+      .expect(200);
+
+    expect(prepared.body.status).toBe(OrderStatus.ASSIGNED);
+    expect([501, 502]).toContain(prepared.body.courier.id);
+    expect(prepared.body.history).toMatchObject([
+      { fromStatus: null, toStatus: OrderStatus.PLACED },
+      { fromStatus: OrderStatus.PLACED, toStatus: OrderStatus.CONFIRMED },
+      { fromStatus: OrderStatus.CONFIRMED, toStatus: OrderStatus.ASSIGNED },
+    ]);
   });
 
   it('creates a custom delivery without catalog or merchant data', async () => {

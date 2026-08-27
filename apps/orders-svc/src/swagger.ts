@@ -40,6 +40,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               contactEmail: { type: 'string', format: 'email', nullable: true },
               deliveryCost: { type: 'number', minimum: 0 },
               isOpen: { type: 'boolean' },
+              autoConfirmOrders: { type: 'boolean' },
               metadata: { type: 'object', additionalProperties: true, nullable: true },
             },
             required: ['id'],
@@ -323,7 +324,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
             responses: {
               '201': {
                 description:
-                  'Catalog order created in PLACED; DELIVERY transitions to CONFIRMED after 1 second and ASSIGNED 2 seconds later, while PICKUP remains unassigned',
+                  'Catalog order created in PLACED. DELIVERY waits for merchant confirmation and is then assigned automatically, unless the merchant enabled delayed automatic confirmation. PICKUP remains unassigned.',
                 content: {
                   'application/json': {
                     schema: { $ref: '#/components/schemas/Order' },

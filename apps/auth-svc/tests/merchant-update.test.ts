@@ -80,6 +80,7 @@ describe('merchant status update compatibility', () => {
       contactEmail: null,
       deliveryCost: 0,
       isOpen: false,
+      autoConfirmOrders: false,
       metadata: { isOpen: false },
       createdAt: new Date('2026-01-01T00:00:00.000Z'),
       updatedAt: new Date('2026-01-01T00:00:00.000Z'),
@@ -104,5 +105,36 @@ describe('merchant status update compatibility', () => {
       }),
     );
     expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it('accepts the delayed automatic order flow preference', async () => {
+    const updateMerchant = vi.fn().mockResolvedValue({
+      id: 42,
+      name: 'Merchant',
+      contactEmail: null,
+      deliveryCost: 0,
+      isOpen: true,
+      autoConfirmOrders: true,
+      metadata: null,
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+    });
+    const controller = new MerchantController({ updateMerchant } as unknown as MerchantService);
+    const json = vi.fn();
+    const res = {
+      status: vi.fn().mockReturnValue({ json }),
+    } as unknown as Response;
+    const req = {
+      params: { merchantId: '42' },
+      body: { autoConfirmOrders: true },
+    } as Request;
+
+    await controller.update(req, res);
+
+    expect(updateMerchant).toHaveBeenCalledWith(
+      42,
+      expect.objectContaining({ autoConfirmOrders: true }),
+    );
+    expect(json).toHaveBeenCalledWith(expect.objectContaining({ autoConfirmOrders: true }));
   });
 });

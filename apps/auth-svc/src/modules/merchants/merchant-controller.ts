@@ -15,6 +15,7 @@ const createSchema = z.object({
   contactEmail: z.string().email().optional().nullable(),
   deliveryCost: z.coerce.number().nonnegative().optional(),
   isOpen: z.boolean().optional(),
+  autoConfirmOrders: z.boolean().optional(),
   metadata: metadataSchema.optional(),
 });
 
@@ -24,6 +25,7 @@ const updateSchema = z
     contactEmail: z.string().email().optional().nullable(),
     deliveryCost: z.coerce.number().nonnegative().optional(),
     isOpen: z.boolean().optional(),
+    autoConfirmOrders: z.boolean().optional(),
     metadata: metadataSchema.optional(),
   })
   .refine(data => Object.keys(data).length > 0, {
@@ -41,6 +43,7 @@ export interface MerchantResponse {
   contactEmail: string | null;
   deliveryCost: number;
   isOpen: boolean;
+  autoConfirmOrders: boolean;
   metadata: Prisma.JsonValue | null;
   createdAt: string;
   updatedAt: string;
@@ -52,6 +55,7 @@ const presentMerchant = (merchant: MerchantProfile): MerchantResponse => ({
   contactEmail: merchant.contactEmail ?? null,
   deliveryCost: merchant.deliveryCost,
   isOpen: merchant.isOpen,
+  autoConfirmOrders: merchant.autoConfirmOrders,
   metadata: merchant.metadata ?? null,
   createdAt: merchant.createdAt.toISOString(),
   updatedAt: merchant.updatedAt.toISOString(),
@@ -67,6 +71,7 @@ export class MerchantController {
       contactEmail: body.contactEmail,
       deliveryCost: body.deliveryCost,
       isOpen: body.isOpen,
+      autoConfirmOrders: body.autoConfirmOrders,
       metadata: body.metadata as Prisma.InputJsonValue | null | undefined,
     });
 
@@ -85,6 +90,7 @@ export class MerchantController {
       contactEmail: body.contactEmail,
       deliveryCost: body.deliveryCost,
       isOpen: body.isOpen ?? metadataIsOpen,
+      autoConfirmOrders: body.autoConfirmOrders,
       metadata: body.metadata as Prisma.InputJsonValue | null | undefined,
     });
 

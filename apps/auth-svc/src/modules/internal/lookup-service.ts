@@ -14,6 +14,7 @@ export interface MerchantReference {
   contactEmail: string | null;
   deliveryCost: number;
   isOpen: boolean;
+  autoConfirmOrders: boolean;
   metadata: Prisma.JsonValue | null;
   email?: string;
 }
@@ -78,6 +79,7 @@ export class LookupService {
               contactEmail: true,
               deliveryCost: true,
               isOpen: true,
+              autoConfirmOrders: true,
               metadata: true,
             },
           })
@@ -128,6 +130,7 @@ export class LookupService {
         contactEmail: merchant.contactEmail ?? null,
         deliveryCost: Number(merchant.deliveryCost),
         isOpen: merchant.isOpen,
+        autoConfirmOrders: merchant.autoConfirmOrders,
         metadata: merchant.metadata ?? null,
         email: merchant.contactEmail ?? undefined,
       })),

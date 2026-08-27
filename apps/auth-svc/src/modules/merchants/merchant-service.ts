@@ -11,6 +11,7 @@ export interface MerchantProfile {
   contactEmail: string | null;
   deliveryCost: number;
   isOpen: boolean;
+  autoConfirmOrders: boolean;
   metadata: Prisma.JsonValue | null;
   createdAt: Date;
   updatedAt: Date;
@@ -21,6 +22,7 @@ export interface CreateMerchantInput {
   contactEmail?: string | null;
   deliveryCost?: number;
   isOpen?: boolean;
+  autoConfirmOrders?: boolean;
   metadata?: Prisma.InputJsonValue | null;
 }
 
@@ -29,6 +31,7 @@ export interface UpdateMerchantInput {
   contactEmail?: string | null;
   deliveryCost?: number;
   isOpen?: boolean;
+  autoConfirmOrders?: boolean;
   metadata?: Prisma.InputJsonValue | null;
 }
 
@@ -54,6 +57,7 @@ export class MerchantService {
       contactEmail: record.contactEmail ?? null,
       deliveryCost: Number(record.deliveryCost),
       isOpen: record.isOpen,
+      autoConfirmOrders: record.autoConfirmOrders,
       metadata: record.metadata ?? null,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
@@ -67,6 +71,7 @@ export class MerchantService {
         contactEmail: input.contactEmail,
         deliveryCost: input.deliveryCost,
         isOpen: input.isOpen,
+        autoConfirmOrders: input.autoConfirmOrders,
         metadata: input.metadata ?? null,
       });
 
@@ -83,6 +88,7 @@ export class MerchantService {
       input.contactEmail === undefined &&
       input.deliveryCost === undefined &&
       input.isOpen === undefined &&
+      input.autoConfirmOrders === undefined &&
       input.metadata === undefined
     ) {
       throw new HttpError(400, {
@@ -104,6 +110,7 @@ export class MerchantService {
       contactEmail: input.contactEmail,
       deliveryCost: input.deliveryCost,
       isOpen: input.isOpen,
+      autoConfirmOrders: input.autoConfirmOrders,
       metadata: input.metadata,
     });
 

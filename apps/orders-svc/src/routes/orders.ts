@@ -583,10 +583,12 @@ const toCreateOrderInput = (
   items: OrderItemInput[],
   currency: string,
   courierCandidates: CreateOrderInput['courierCandidates'],
+  autoConfirmOrders: boolean,
 ): CreateOrderInput => ({
   merchantId: body.merchantId,
   customerId: actor.id,
   courierCandidates,
+  autoConfirmOrders,
   fulfillmentType: body.fulfillmentType,
   address: normalizeAddress(body.address),
   items,
@@ -650,6 +652,33 @@ const loadOperationalCourierCandidates = async (
         ]
       : [],
   );
+};
+
+const loadCatalogAutomaticAssignmentContext = async (
+  authClient: AuthClient,
+  merchantId: number,
+): Promise<Pick<CreateOrderInput, 'courierCandidates' | 'autoConfirmOrders'>> => {
+  const references = await authClient.lookupReferences({
+    merchantIds: [merchantId],
+    allCouriers: true,
+    favoriteForMerchantId: merchantId,
+  });
+  const merchant = references.merchants.find(candidate => candidate.id === merchantId);
+
+  return {
+    autoConfirmOrders: merchant?.autoConfirmOrders === true,
+    courierCandidates: references.couriers.flatMap(courier =>
+      courier.user?.id
+        ? [
+            {
+              id: courier.id,
+              userId: courier.user.id,
+              isFavorite: courier.isFavorite === true,
+            },
+          ]
+        : [],
+    ),
+  };
 };
 
 const toUpdateStatusInput = (
@@ -832,12 +861,19 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
       );
       assertOrderFulfillmentCompatibility(validated.products, body.fulfillmentType);
 
-      const courierCandidates = requiresAutomaticCourierAssignment(body.fulfillmentType)
-        ? await loadOperationalCourierCandidates(deps.authClient, body.merchantId)
-        : [];
+      const automaticAssignmentContext = requiresAutomaticCourierAssignment(body.fulfillmentType)
+        ? await loadCatalogAutomaticAssignmentContext(deps.authClient, body.merchantId)
+        : { courierCandidates: [], autoConfirmOrders: false };
 
       const order = await orderService.createOrder(
-        toCreateOrderInput(body, actor, validated.items, validated.currency, courierCandidates),
+        toCreateOrderInput(
+          body,
+          actor,
+          validated.items,
+          validated.currency,
+          automaticAssignmentContext.courierCandidates,
+          automaticAssignmentContext.autoConfirmOrders,
+        ),
       );
       const response = presentOrder(order);
 

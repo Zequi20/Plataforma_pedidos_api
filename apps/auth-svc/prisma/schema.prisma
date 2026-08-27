@@ -103,14 +103,15 @@ model PasswordResetToken {
 }
 
 model Merchant {
-  id           Int      @id @default(autoincrement())
-  name         String
-  contactEmail String?
-  deliveryCost Decimal  @default(0) @db.Decimal(12, 2)
-  isOpen       Boolean  @default(true)
-  metadata     Json?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id                Int      @id @default(autoincrement())
+  name              String
+  contactEmail      String?
+  deliveryCost      Decimal  @default(0) @db.Decimal(12, 2)
+  isOpen            Boolean  @default(true)
+  autoConfirmOrders Boolean  @default(false)
+  metadata          Json?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   members          MerchantMember[]
   favoriteCouriers MerchantFavoriteCourier[]

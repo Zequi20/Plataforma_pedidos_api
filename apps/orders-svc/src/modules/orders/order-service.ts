@@ -188,6 +188,7 @@ export interface CreateOrderInput {
   merchantId: number;
   customerId: number;
   courierCandidates: CourierAssignmentCandidate[];
+  autoConfirmOrders: boolean;
   fulfillmentType: OrderFulfillmentType;
   address?: string | null;
   items: OrderItemInput[];
@@ -540,7 +541,7 @@ export class OrderService {
 
     const orderId = await this.prisma.$transaction(
       async tx => {
-        if (automaticAssignmentRequired) {
+        if (automaticAssignmentRequired && input.autoConfirmOrders) {
           await this.selectCourierForAutomaticAssignment(tx, input.courierCandidates);
         }
         const order = await this.repository.create(
@@ -588,7 +589,9 @@ export class OrderService {
         this.logger.info(
           { orderId: order.id, fulfillmentType: order.fulfillmentType },
           automaticAssignmentRequired
-            ? 'Order created with delayed automatic assignment'
+            ? input.autoConfirmOrders
+              ? 'Order created with delayed automatic confirmation and assignment'
+              : 'Order created awaiting merchant preparation confirmation'
             : 'Order created without courier assignment'
         );
         return order.id;
@@ -600,7 +603,7 @@ export class OrderService {
 
     const order = await this.getOrderByIdOrThrow(orderId);
     this.publishRealtimeSnapshot(order, 'order.created');
-    if (automaticAssignmentRequired) {
+    if (automaticAssignmentRequired && input.autoConfirmOrders) {
       this.scheduleAutomaticAssignment(
         orderId,
         input.courierCandidates,
@@ -879,7 +882,42 @@ export class OrderService {
 
     const order = await this.getOrderByIdOrThrow(orderId);
     this.publishRealtimeSnapshot(order, 'order.updated');
-    return order;
+
+    const shouldAutomaticallyAssign =
+      input.toStatus === OrderStatus.CONFIRMED &&
+      order.orderType === OrderType.CATALOG &&
+      order.fulfillmentType === OrderFulfillmentType.DELIVERY &&
+      order.courierId === null;
+
+    if (!shouldAutomaticallyAssign || !this.loadOperationalCourierCandidates) {
+      return order;
+    }
+
+    try {
+      const candidates = await this.loadOperationalCourierCandidates(order.merchantId);
+      if (candidates.length === 0) {
+        this.logger.warn(
+          { orderId },
+          'Confirmed order remains unassigned because no operational courier is available'
+        );
+        return order;
+      }
+
+      const assigned = await this.assignOrderAutomatically(orderId, candidates, input.actorId);
+      if (!assigned) {
+        return this.getOrderByIdOrThrow(orderId);
+      }
+
+      const assignedOrder = await this.getOrderByIdOrThrow(orderId);
+      this.publishRealtimeSnapshot(assignedOrder, 'order.assigned');
+      return assignedOrder;
+    } catch (error) {
+      this.logger.error(
+        { error, orderId },
+        'Automatic assignment after merchant confirmation failed'
+      );
+      return this.getOrderByIdOrThrow(orderId);
+    }
   }
 
   async confirmCustomPrice(input: ConfirmCustomPriceInput): Promise<OrderWithHistory> {

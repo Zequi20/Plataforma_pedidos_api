@@ -20,6 +20,7 @@ export class MerchantRepository {
       contactEmail?: string | null;
       deliveryCost?: Prisma.Decimal | number | string;
       isOpen?: boolean;
+      autoConfirmOrders?: boolean;
       metadata?: Prisma.InputJsonValue | null;
     },
     client?: TransactionClient,
@@ -30,6 +31,7 @@ export class MerchantRepository {
         contactEmail: data.contactEmail ?? null,
         deliveryCost: data.deliveryCost ?? 0,
         isOpen: data.isOpen ?? true,
+        autoConfirmOrders: data.autoConfirmOrders ?? false,
         metadata: data.metadata ?? Prisma.JsonNull,
       },
     });
@@ -42,6 +44,7 @@ export class MerchantRepository {
       contactEmail?: string | null;
       deliveryCost?: Prisma.Decimal | number | string;
       isOpen?: boolean;
+      autoConfirmOrders?: boolean;
       metadata?: Prisma.InputJsonValue | null;
     },
     client?: TransactionClient,
@@ -62,6 +65,10 @@ export class MerchantRepository {
 
     if (data.isOpen !== undefined) {
       update.isOpen = data.isOpen;
+    }
+
+    if (data.autoConfirmOrders !== undefined) {
+      update.autoConfirmOrders = data.autoConfirmOrders;
     }
 
     if (data.metadata !== undefined) {
