@@ -35,7 +35,13 @@ const bootstrap = async (): Promise<void> => {
   const prisma = getPrismaClient();
   const redis = getRedisClient();
   const authClient = new AuthClient(logger);
-  const gateway = new OrdersGateway(logger, prisma, authClient);
+  const gateway = new OrdersGateway(
+    logger,
+    prisma,
+    authClient,
+    redis,
+    env.COURIER_PRESENCE_TTL_SECONDS,
+  );
   const app = createApp({ logger, prisma, redis, gateway, authClient });
 
   const httpServer = createServer(app);
@@ -45,7 +51,7 @@ const bootstrap = async (): Promise<void> => {
     prisma,
     logger,
     redis,
-    intervalMs: env.OUTBOX_DISPATCH_INTERVAL_MS
+    intervalMs: env.OUTBOX_DISPATCH_INTERVAL_MS,
   });
 
   const server = httpServer.listen(env.PORT, '0.0.0.0');

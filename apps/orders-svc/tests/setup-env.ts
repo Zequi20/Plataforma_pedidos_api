@@ -17,6 +17,7 @@ process.env.OUTBOX_DISPATCH_INTERVAL_MS ??= '1000';
 process.env.AUTO_ASSIGNMENT_CONFIRMATION_DELAY_MS ??= '100';
 process.env.AUTO_ASSIGNMENT_DELAY_MS ??= '100';
 process.env.COURIER_LOCATION_TTL_SECONDS ??= '120';
+process.env.COURIER_PRESENCE_TTL_SECONDS ??= '90';
 process.env.CUSTOM_DELIVERY_BASE_COST ??= '5000';
 process.env.CUSTOM_DELIVERY_COST_PER_KM ??= '2500';
 process.env.SOCKET_PATH ??= '/ws-tests';
@@ -270,6 +271,8 @@ vi.stubGlobal('fetch', async (input: FetchInput, init?: RequestInit) => {
             ? [
                 {
                   id,
+                  available: true,
+                  isOnline: true,
                   user: { id: userId },
                   ...(body.favoriteForMerchantId
                     ? { isFavorite: body.favoriteForMerchantId === 101 }

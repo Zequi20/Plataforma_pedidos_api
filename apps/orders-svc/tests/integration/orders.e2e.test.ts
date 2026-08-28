@@ -150,6 +150,15 @@ const createAssignedOrder = async (): Promise<AssignedOrderReference> => {
 };
 
 describe('Orders API', () => {
+  it('includes the backend courier availability in the existing dashboard response', async () => {
+    const response = await request()
+      .get('/api/v1/orders?roleScope=courier')
+      .set(courierHeaders())
+      .expect(200);
+
+    expect(response.body.summary).toEqual({ available: true, isOnline: true });
+  });
+
   it('lists only orders associated with the authenticated customer', async () => {
     const ownOrder = await request()
       .post('/api/v1/orders')

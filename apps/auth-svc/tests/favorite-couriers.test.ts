@@ -9,6 +9,7 @@ const courier = {
   id: 7,
   userId: 20,
   name: 'Universal courier',
+  available: true,
   metadata: null,
   createdAt: now,
   updatedAt: now,

@@ -51,6 +51,8 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               id: { type: 'integer', format: 'int32' },
               name: { type: 'string' },
               user: { $ref: '#/components/schemas/EntityReference' },
+              available: { type: 'boolean' },
+              isOnline: { type: 'boolean' },
             },
             required: ['id'],
           },
@@ -302,6 +304,15 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
                 items: { $ref: '#/components/schemas/Order' },
               },
               cursor: { type: 'integer', format: 'int32', nullable: true },
+              summary: {
+                type: 'object',
+                description: 'Present for courier-scoped requests',
+                properties: {
+                  available: { type: 'boolean' },
+                  isOnline: { type: 'boolean' },
+                },
+                required: ['available', 'isOnline'],
+              },
             },
             required: ['data', 'cursor'],
           },
@@ -333,7 +344,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               },
               '409': {
                 description:
-                  'Incompatible fulfillment or no active courier available for a DELIVERY order',
+                  'Incompatible fulfillment or no available online courier for a DELIVERY order',
               },
             },
           },
@@ -453,7 +464,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
             responses: {
               '201': {
                 description:
-                  'Custom delivery order created and assigned to an active courier with the lowest workload',
+                  'Custom delivery order created and assigned to an available online courier with the lowest workload',
                 content: {
                   'application/json': {
                     schema: { $ref: '#/components/schemas/Order' },
@@ -461,7 +472,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
                 },
               },
               '409': {
-                description: 'No active couriers are available for automatic assignment',
+                description: 'No available online couriers exist for automatic assignment',
               },
             },
           },

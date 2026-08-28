@@ -84,10 +84,18 @@ export class CourierRepository {
 
   updateProfile(
     id: number,
-    data: { metadata?: Prisma.InputJsonValue | null; name?: string | null },
+    data: {
+      available?: boolean;
+      metadata?: Prisma.InputJsonValue | null;
+      name?: string | null;
+    },
     client?: TransactionClient,
   ): Promise<CourierWithUser> {
     const update: Prisma.CourierUpdateInput = {};
+
+    if (data.available !== undefined) {
+      update.available = data.available;
+    }
 
     if (data.metadata !== undefined) {
       update.metadata = data.metadata ?? Prisma.JsonNull;

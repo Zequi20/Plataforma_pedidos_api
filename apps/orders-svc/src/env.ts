@@ -32,6 +32,7 @@ const envSchema = z.object({
   AUTO_ASSIGNMENT_CONFIRMATION_DELAY_MS: z.coerce.number().int().positive().default(1000),
   AUTO_ASSIGNMENT_DELAY_MS: z.coerce.number().int().positive().default(2000),
   COURIER_LOCATION_TTL_SECONDS: z.coerce.number().int().positive().default(120),
+  COURIER_PRESENCE_TTL_SECONDS: z.coerce.number().int().positive().default(90),
   CUSTOM_DELIVERY_BASE_COST: z.coerce.number().nonnegative().default(5000),
   CUSTOM_DELIVERY_COST_PER_KM: z.coerce.number().nonnegative().default(2500),
   SOCKET_PATH: z.string().min(1).default('/ws'),

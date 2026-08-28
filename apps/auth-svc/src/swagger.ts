@@ -97,6 +97,14 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             id: { type: 'integer', format: 'int32' },
             name: { type: 'string' },
             user: { $ref: '#/components/schemas/EntityReference' },
+            available: {
+              type: 'boolean',
+              description: 'Courier preference for accepting new assignments',
+            },
+            isOnline: {
+              type: 'boolean',
+              description: 'True only when available and backed by a live WebSocket presence',
+            },
             isFavorite: {
               type: 'boolean',
               description: 'Present when favoriteForMerchantId was supplied to the internal lookup',
@@ -222,11 +230,15 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             name: { type: 'string', nullable: true },
             user: { $ref: '#/components/schemas/EntityReference' },
             isActive: { type: 'boolean' },
+            available: {
+              type: 'boolean',
+              description: 'Whether the courier accepts new assignments while online',
+            },
             metadata: { type: 'object', additionalProperties: true, nullable: true },
             createdAt: { type: 'string', format: 'date-time' },
             updatedAt: { type: 'string', format: 'date-time' },
           },
-          required: ['id', 'user', 'isActive', 'createdAt', 'updatedAt'],
+          required: ['id', 'user', 'isActive', 'available', 'createdAt', 'updatedAt'],
         },
         CourierCreateRequest: {
           type: 'object',
@@ -242,6 +254,15 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
           properties: {
             name: { type: 'string', nullable: true, minLength: 1, maxLength: 255 },
             metadata: { type: 'object', additionalProperties: true, nullable: true },
+            available: {
+              type: 'boolean',
+              description: 'A courier may update this field on their own profile',
+            },
+            isOnline: {
+              type: 'boolean',
+              deprecated: true,
+              description: 'Compatibility alias for available',
+            },
           },
           minProperties: 1,
         },
@@ -359,12 +380,12 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
             allCouriers: {
               type: 'boolean',
               description:
-                'Return all operational universal couriers: active users with the COURIER role',
+                'Return operational couriers only: active COURIER users who are available and online',
             },
             operationalCouriersOnly: {
               type: 'boolean',
               description:
-                'When resolving courierIds, exclude inactive users and users without the COURIER role',
+                'When resolving courierIds, require an active COURIER user, availability and live presence',
             },
             favoriteForMerchantId: {
               type: 'integer',
@@ -1343,7 +1364,9 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
           },
         },
         patch: {
-          summary: 'Update courier metadata',
+          summary: 'Update a courier profile or own availability',
+          description:
+            'Administrators may edit the full profile. Couriers may only update available/isOnline on their own profile.',
           tags: ['Couriers'],
           security: [{ bearerAuth: [] }],
           parameters: [

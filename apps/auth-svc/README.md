@@ -20,7 +20,8 @@ cp .env.example .env
 Claves relevantes:
 
 - `DATABASE_URL`: cadena de conexión PostgreSQL.
-- `REDIS_URL`: instancia redis usada para rate limiting e idempotencia.
+- `REDIS_URL`: instancia Redis compartida con `orders-svc`, usada para presencia de repartidores,
+  rate limiting e idempotencia.
 - `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET`: secretos de firma (32 caracteres mínimo).
 
 ## Migraciones y seed
@@ -144,6 +145,17 @@ Los perfiles de repartidor son globales y no pueden tener una membresía en `Mer
 convertir un usuario existente en repartidor, primero hay que retirar cualquier asociación de ese
 usuario con un comercio. Los administradores gestionan el alta, edición y baja del perfil global;
 los comercios tienen acceso de lectura al pool universal.
+
+Un repartidor puede pausar o habilitar únicamente su propia disponibilidad. `isOnline` se acepta
+como alias de compatibilidad de `available`; la asignación exige además una presencia WebSocket
+vigente, registrada por `orders-svc` en el Redis compartido:
+
+```
+curl -X PATCH http://localhost:3001/api/v1/couriers/<courierId> \
+  -H 'Authorization: Bearer <courier-token>' \
+  -H 'Content-Type: application/json' \
+  -d '{ "available": false, "isOnline": false }'
+```
 
 Los comercios pueden mantener su propio registro de favoritos. Las operaciones son idempotentes y
 un comercio sólo puede administrar su propio registro (un administrador puede operar cualquiera):

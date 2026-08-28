@@ -2,7 +2,12 @@ import { Prisma, RoleName } from '#prisma/client';
 import type { PrismaClient } from '#prisma/client';
 import type { Logger } from 'pino';
 
-import { AUTH_EVENT_TYPES, createOutboxEvent, HttpError } from '@apipedidos/shared';
+import {
+  AUTH_EVENT_TYPES,
+  createOutboxEvent,
+  HttpError,
+  type AuthenticatedUser,
+} from '@apipedidos/shared';
 
 import { RoleRepository } from '../roles/role-repository';
 import { UserRepository } from '../users/user-repository';
@@ -14,6 +19,7 @@ export interface CourierProfile {
   name: string | null;
   user: EntityReference;
   isActive: boolean;
+  available: boolean;
   metadata: Prisma.JsonValue | null;
   createdAt: Date;
   updatedAt: Date;
@@ -28,6 +34,7 @@ export interface CreateCourierInput {
 export interface UpdateCourierInput {
   name?: string | null;
   metadata?: Prisma.InputJsonValue | null;
+  available?: boolean;
 }
 
 export interface ListCouriersFilters {
@@ -44,6 +51,7 @@ export const mapCourierProfile = (record: CourierWithUser): CourierProfile => ({
     phone: record.user.phone ?? undefined,
   },
   isActive: record.user.isActive,
+  available: record.available,
   metadata: record.metadata ?? null,
   createdAt: record.createdAt,
   updatedAt: record.updatedAt,
@@ -174,6 +182,7 @@ export class CourierService {
   async updateCourier(
     id: number,
     input: UpdateCourierInput,
+    actor?: AuthenticatedUser,
   ): Promise<CourierProfile> {
     const existing = await this.courierRepository.findById(id);
 
@@ -184,14 +193,27 @@ export class CourierService {
       });
     }
 
-    if (input.metadata === undefined && input.name === undefined) {
+    if (input.metadata === undefined && input.name === undefined && input.available === undefined) {
       throw new HttpError(400, {
         title: 'Invalid request',
         detail: 'At least one field must be provided',
       });
     }
 
+    const isAdmin = actor?.roles.includes('ADMIN') === true;
+    const isOwnProfile = actor?.courierId === id || actor?.id === existing.userId;
+    const changesAvailabilityOnly =
+      input.available !== undefined && input.metadata === undefined && input.name === undefined;
+
+    if (!isAdmin && !(isOwnProfile && changesAvailabilityOnly)) {
+      throw new HttpError(403, {
+        title: 'Forbidden',
+        detail: 'Couriers can only update their own availability',
+      });
+    }
+
     const updated = await this.courierRepository.updateProfile(id, {
+      available: input.available,
       metadata: input.metadata,
       name: input.name,
     });

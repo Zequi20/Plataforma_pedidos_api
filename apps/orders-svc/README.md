@@ -8,7 +8,8 @@ Servicio responsable de la gestión completa del ciclo de vida de pedidos en Api
 - Validación de catálogo al crear pedidos (existencia, disponibilidad, moneda y merchant).
 - Transiciones de estado con bloqueo optimista y validaciones de máquina de estados.
 - Asignación automática de pedidos `DELIVERY` —de catálogo o libres— desde el pool universal de
-  repartidores activos. Para pedidos de comercio se priorizan sus favoritos y se balancea por
+  repartidores operativos: cuenta activa con rol `COURIER`, disponibilidad habilitada y presencia
+  WebSocket vigente. Para pedidos de comercio se priorizan sus favoritos y se balancea por
   menor carga dentro de ese grupo, con `pg_advisory_xact_lock` para evitar carreras.
 - Pedidos `PICKUP` sin asignación de repartidor y con flujo de retiro en el local.
 - Historial de cambios y publicación de eventos en Outbox + Redis Stream `orders.events`.
@@ -36,6 +37,7 @@ cp .env.example .env
 | `AUTO_ASSIGNMENT_CONFIRMATION_DELAY_MS` | Espera entre `PLACED` y `CONFIRMED` (default: 1000 ms).              |
 | `AUTO_ASSIGNMENT_DELAY_MS`              | Espera entre `CONFIRMED` y `ASSIGNED` (default: 2000 ms).            |
 | `COURIER_LOCATION_TTL_SECONDS`          | Vigencia de la última ubicación en Redis (default: 120 segundos).    |
+| `COURIER_PRESENCE_TTL_SECONDS`          | Vigencia de la presencia online del repartidor (default: 90 segundos). |
 | `CUSTOM_DELIVERY_BASE_COST`             | Tarifa base para pedidos libres (default: 5000).                     |
 | `CUSTOM_DELIVERY_COST_PER_KM`           | Tarifa por km en línea recta para pedidos libres (default: 2500).    |
 | `SOCKET_PATH` / `SOCKET_CORS_ORIGIN`    | Configuración de Socket.IO.                                          |
@@ -133,9 +135,9 @@ curl -X POST http://localhost:3002/api/v1/orders/custom \
 
 Al crear un pedido libre, el backend responde primero con el pedido en `PLACED`, lo mueve a
 `CONFIRMED` después de 1 segundo y, 2 segundos más tarde, lo asigna automáticamente al repartidor
-activo con menos pedidos en curso (`ASSIGNED` o `PICKED_UP`). Si hay empate entre los repartidores
+operativo con menos pedidos en curso (`ASSIGNED` o `PICKED_UP`). Si hay empate entre los repartidores
 con menor carga, elige uno aleatoriamente. La creación es rechazada con `409` si no existe ningún
-repartidor activo.
+repartidor operativo.
 El repartidor asignado o un administrador confirma además el precio final antes de retirar el
 producto:
 
@@ -149,8 +151,8 @@ curl -X PATCH http://localhost:3002/api/v1/orders/<orderId>/price \
 Los pedidos de catálogo a domicilio (`DELIVERY`) siguen la misma secuencia `PLACED` → `CONFIRMED`
 → `ASSIGNED`, con esperas de 1 y 2 segundos respectivamente. Al quedar `ASSIGNED` alcanzan la
 versión `2`. La selección usa primero los repartidores favoritos del comercio; si no tiene
-favoritos, usa todos los repartidores activos. Dentro del grupo elegido se conserva el balanceo
-por menor cantidad de pedidos activos. Si no existe ningún repartidor activo, la creación es
+favoritos, usa todos los repartidores operativos. Dentro del grupo elegido se conserva el balanceo
+por menor cantidad de pedidos activos. Si no existe ningún repartidor operativo, la creación es
 rechazada con `409`. Mientras
 sigan en `PLACED`, `CONFIRMED` o `ASSIGNED`, se pueden agregar ítems; después de `PICKED_UP` ya no
 se pueden modificar.

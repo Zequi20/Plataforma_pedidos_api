@@ -1,9 +1,12 @@
 import type { Server as HttpServer } from 'node:http';
 import type { PrismaClient } from '#prisma/client';
+import type { Redis } from 'ioredis';
 
 import { Server, type Socket } from 'socket.io';
 import {
   hasPermission,
+  CourierPresenceStore,
+  DEFAULT_COURIER_PRESENCE_TTL_SECONDS,
   listPermissionsForRoles,
   type AuthenticatedUser,
   type Logger,
@@ -147,12 +150,17 @@ const toSocketUser = (introspection: IntrospectResponse): AuthenticatedUser | un
 
 export class OrdersGateway {
   private io: Server<EmptyEvents, EmptyEvents, EmptyEvents, GatewaySocketData> | undefined;
+  private readonly courierPresence: CourierPresenceStore;
 
   constructor(
     private readonly logger: Logger,
     private readonly prisma: PrismaClient,
     private readonly authClient: AuthClient,
-  ) {}
+    redis: Redis,
+    private readonly courierPresenceTtlSeconds = DEFAULT_COURIER_PRESENCE_TTL_SECONDS,
+  ) {
+    this.courierPresence = new CourierPresenceStore(redis, courierPresenceTtlSeconds);
+  }
 
   initialize(httpServer: HttpServer): void {
     this.io = new Server<EmptyEvents, EmptyEvents, EmptyEvents, GatewaySocketData>(httpServer, {
@@ -190,6 +198,7 @@ export class OrdersGateway {
       }
       if (user.courierId) {
         void socket.join(this.courierRoom(user.courierId));
+        this.trackCourierPresence(socket, user.courierId);
       }
       if (user.roles.includes('ADMIN')) {
         void socket.join(this.adminRoom());
@@ -258,6 +267,30 @@ export class OrdersGateway {
       return;
     }
     this.io.to(this.orderRoom(orderId)).emit('courier.location.updated', payload);
+  }
+
+  private trackCourierPresence(socket: GatewaySocket, courierId: number): void {
+    const refreshIntervalMs = Math.max(
+      1_000,
+      Math.floor((this.courierPresenceTtlSeconds * 1_000) / 3),
+    );
+    const refreshTimer = setInterval(() => {
+      void this.courierPresence.refreshConnection(courierId, socket.id).catch((error: unknown) => {
+        this.logger.warn({ error, courierId }, 'Failed to refresh courier presence');
+      });
+    }, refreshIntervalMs);
+    refreshTimer.unref();
+
+    void this.courierPresence.registerConnection(courierId, socket.id).catch((error: unknown) => {
+      this.logger.warn({ error, courierId }, 'Failed to register courier presence');
+    });
+
+    socket.once('disconnect', () => {
+      clearInterval(refreshTimer);
+      void this.courierPresence.removeConnection(courierId, socket.id).catch((error: unknown) => {
+        this.logger.warn({ error, courierId }, 'Failed to remove courier presence');
+      });
+    });
   }
 
   private async authenticateSocket(socket: GatewaySocket): Promise<AuthenticatedUser | undefined> {

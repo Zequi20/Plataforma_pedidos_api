@@ -654,6 +654,23 @@ const loadOperationalCourierCandidates = async (
   );
 };
 
+const loadCourierDashboardSummary = async (
+  authClient: AuthClient,
+  courierId: number | undefined,
+): Promise<{ available: boolean; isOnline: boolean } | undefined> => {
+  if (!courierId) {
+    return undefined;
+  }
+
+  const references = await authClient.lookupReferences({ courierIds: [courierId] });
+  const courier = references.couriers.find(candidate => candidate.id === courierId);
+
+  return {
+    available: courier?.available === true,
+    isOnline: courier?.isOnline === true,
+  };
+};
+
 const loadCatalogAutomaticAssignmentContext = async (
   authClient: AuthClient,
   merchantId: number,
@@ -1061,11 +1078,15 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
       const query = listOrdersQuerySchema.parse(req.query);
       const expand = parseOrderExpand(req.query.expand);
       const filters = resolveListFilters(query, actor);
-      const orders = await orderService.listOrders(filters);
+      const [orders, summary] = await Promise.all([
+        orderService.listOrders(filters),
+        loadCourierDashboardSummary(deps.authClient, actor.courierId),
+      ]);
       const references = await resolveOrderReferences(orders, expand, deps.authClient);
       res.status(200).json({
         data: presentOrders(orders, references),
         cursor: orders.length > 0 ? orders[orders.length - 1]?.id : null,
+        ...(summary ? { summary } : {}),
       });
     }),
   );

@@ -38,6 +38,8 @@ export interface CourierReference {
   id: number;
   name?: string;
   user?: EntityReference;
+  available?: boolean;
+  isOnline?: boolean;
   isFavorite?: boolean;
 }
 

@@ -20,6 +20,20 @@ const updateSchema = z
   .object({
     name: z.string().min(1).max(255).optional().nullable(),
     metadata: metadataSchema.optional(),
+    available: z.boolean().optional(),
+    isOnline: z.boolean().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (
+      data.available !== undefined &&
+      data.isOnline !== undefined &&
+      data.available !== data.isOnline
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'available and isOnline must have the same value when both are provided',
+      });
+    }
   })
   .refine(data => Object.keys(data).length > 0, {
     message: 'At least one field must be provided',
@@ -85,10 +99,15 @@ export class CourierController {
   update = async (req: Request, res: Response): Promise<void> => {
     const courierId = courierIdSchema.parse(req.params.courierId);
     const body = updateSchema.parse(req.body);
-    const courier = await this.courierService.updateCourier(courierId, {
-      name: body.name,
-      metadata: body.metadata as Prisma.InputJsonValue | null | undefined,
-    });
+    const courier = await this.courierService.updateCourier(
+      courierId,
+      {
+        name: body.name,
+        metadata: body.metadata as Prisma.InputJsonValue | null | undefined,
+        available: body.available ?? body.isOnline,
+      },
+      req.user,
+    );
 
     res.status(200).json(presentCourier(courier, new Set<CourierExpandField>()));
   };

@@ -18,6 +18,21 @@ const merchantUser = (merchantId?: number): AuthenticatedUser => ({
   merchantId,
 });
 
+const courierUser = (): AuthenticatedUser => ({
+  id: 20,
+  role: 'COURIER',
+  roles: ['COURIER'],
+  permissions: [],
+  courierId: 7,
+});
+
+const adminUser = (): AuthenticatedUser => ({
+  id: 1,
+  role: 'ADMIN',
+  roles: ['ADMIN'],
+  permissions: ['auth.couriers:manage'],
+});
+
 const response = (): Response => {
   const json = vi.fn();
   const send = vi.fn();
@@ -74,24 +89,102 @@ describe('universal courier management', () => {
     expect(listCouriers).toHaveBeenCalledWith({ limit: undefined, cursor: undefined });
   });
 
-  it('updates a courier without applying a merchant scope', async () => {
+  it('lets an administrator update the global courier profile', async () => {
     const updateCourier = vi.fn().mockResolvedValue({
       id: 7,
       user: { id: 20 },
     });
     const controller = new CourierController({ updateCourier } as unknown as CourierService);
+    const actor = adminUser();
     const req = {
       params: { courierId: '7' },
       body: { name: 'Updated courier' },
-      user: merchantUser(42),
+      user: actor,
     } as unknown as Request;
 
     await controller.update(req, response());
 
-    expect(updateCourier).toHaveBeenCalledWith(7, {
-      name: 'Updated courier',
-      metadata: undefined,
+    expect(updateCourier).toHaveBeenCalledWith(
+      7,
+      {
+        name: 'Updated courier',
+        metadata: undefined,
+        available: undefined,
+      },
+      actor,
+    );
+  });
+
+  it('passes the legacy availability aliases to the service for the own courier profile', async () => {
+    const updateCourier = vi.fn().mockResolvedValue({
+      id: 7,
+      user: { id: 20 },
     });
+    const controller = new CourierController({ updateCourier } as unknown as CourierService);
+    const actor = courierUser();
+    const req = {
+      params: { courierId: '7' },
+      body: { available: false, isOnline: false },
+      user: actor,
+    } as unknown as Request;
+
+    await controller.update(req, response());
+
+    expect(updateCourier).toHaveBeenCalledWith(
+      7,
+      { name: undefined, metadata: undefined, available: false },
+      actor,
+    );
+  });
+
+  it('allows couriers to change only their own availability', async () => {
+    const now = new Date();
+    const courier = {
+      id: 7,
+      userId: 20,
+      name: 'Courier',
+      available: true,
+      metadata: null,
+      createdAt: now,
+      updatedAt: now,
+      user: {
+        email: 'courier@example.com',
+        isActive: true,
+        phone: null,
+      },
+    };
+    const findUnique = vi.fn().mockResolvedValue(courier);
+    const update = vi.fn().mockResolvedValue({ ...courier, available: false });
+    const prisma = {
+      courier: { findUnique, update },
+    } as unknown as PrismaClient;
+    const service = new CourierService(prisma, { error: vi.fn() } as unknown as Logger);
+
+    const updated = await service.updateCourier(7, { available: false }, courierUser());
+
+    expect(updated.available).toBe(false);
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 7 }, data: { available: false } }),
+    );
+
+    await expect(
+      service.updateCourier(7, { name: 'Unauthorized rename' }, courierUser()),
+    ).rejects.toMatchObject({
+      status: 403,
+      detail: 'Couriers can only update their own availability',
+    });
+
+    await expect(
+      service.updateCourier(
+        7,
+        { available: true },
+        {
+          ...courierUser(),
+          id: 21,
+          courierId: 8,
+        },
+      ),
+    ).rejects.toMatchObject({ status: 403 });
   });
 
   it('deletes a courier without applying a merchant scope', async () => {

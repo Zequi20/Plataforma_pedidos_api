@@ -1,4 +1,8 @@
 import { RoleName, type Prisma, type PrismaClient } from '#prisma/client';
+import type { Redis } from 'ioredis';
+import type { Logger } from 'pino';
+
+import { CourierPresenceStore } from '@apipedidos/shared';
 
 export interface EntityReference {
   id: number;
@@ -23,6 +27,8 @@ export interface CourierReference {
   id: number;
   name?: string;
   user?: EntityReference;
+  available: boolean;
+  isOnline: boolean;
   isFavorite?: boolean;
 }
 
@@ -49,7 +55,15 @@ const uniqueIds = (ids: number[] | undefined): number[] => {
 };
 
 export class LookupService {
-  constructor(private readonly prisma: PrismaClient) {}
+  private readonly courierPresence: CourierPresenceStore;
+
+  constructor(
+    private readonly prisma: PrismaClient,
+    redis: Redis,
+    private readonly logger: Logger,
+  ) {
+    this.courierPresence = new CourierPresenceStore(redis);
+  }
 
   async lookup(input: LookupInput): Promise<LookupResult> {
     const userIds = uniqueIds(input.userIds);
@@ -87,14 +101,17 @@ export class LookupService {
       input.allCouriers || courierIds.length > 0
         ? this.prisma.courier.findMany({
             where: input.allCouriers
-              ? { user: operationalUserWhere }
+              ? { available: true, user: operationalUserWhere }
               : {
                   id: { in: courierIds },
-                  ...(operationalCouriersOnly ? { user: operationalUserWhere } : {}),
+                  ...(operationalCouriersOnly
+                    ? { available: true, user: operationalUserWhere }
+                    : {}),
                 },
             select: {
               id: true,
               name: true,
+              available: true,
               userId: true,
               user: {
                 select: { email: true, nickname: true, phone: true },
@@ -107,13 +124,26 @@ export class LookupService {
             where: {
               merchantId: input.favoriteForMerchantId,
               ...(operationalCouriersOnly
-                ? { courier: { user: operationalUserWhere } }
+                ? { courier: { available: true, user: operationalUserWhere } }
                 : { courierId: { in: courierIds } }),
             },
             select: { courierId: true },
           })
         : Promise.resolve([]),
     ]);
+
+    let onlineCourierIds = new Set<number>();
+    try {
+      onlineCourierIds = await this.courierPresence.findOnlineCourierIds(
+        couriers.map(courier => courier.id),
+      );
+    } catch (error) {
+      this.logger.warn({ error }, 'Failed to read courier presence; treating couriers as offline');
+    }
+
+    const visibleCouriers = operationalCouriersOnly
+      ? couriers.filter(courier => onlineCourierIds.has(courier.id))
+      : couriers;
 
     const favoriteCourierIds = new Set(favoriteCouriers.map(favorite => favorite.courierId));
 
@@ -134,9 +164,11 @@ export class LookupService {
         metadata: merchant.metadata ?? null,
         email: merchant.contactEmail ?? undefined,
       })),
-      couriers: couriers.map(courier => ({
+      couriers: visibleCouriers.map(courier => ({
         id: courier.id,
         name: courier.name ?? undefined,
+        available: courier.available,
+        isOnline: courier.available && onlineCourierIds.has(courier.id),
         user: {
           id: courier.userId,
           email: courier.user.email,

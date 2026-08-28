@@ -93,7 +93,7 @@ describe('Auth service flows', () => {
     expect(loginBody.tokens.refreshToken).not.toBe(registerBody.tokens.refreshToken);
 
     const events = await prisma.outboxEvent.findMany({
-      where: { type: 'auth.user.registered' }
+      where: { type: 'auth.user.registered' },
     });
 
     expect(events).toHaveLength(1);
@@ -116,6 +116,30 @@ describe('Auth service flows', () => {
 
     const persisted = await prisma.user.findUnique({ where: { email } });
     expect(persisted).toBeNull();
+  });
+
+  it('lets a courier update only their own availability', async () => {
+    const registered = await registerUser({ role: 'COURIER' });
+    const courier = await prisma.courier.findUnique({
+      where: { userId: Number(registered.user.id) },
+    });
+    expect(courier).not.toBeNull();
+
+    const updated = await requestFn()
+      .patch(`/api/v1/couriers/${String(courier!.id)}`)
+      .set('authorization', `Bearer ${registered.tokens.accessToken}`)
+      .set('content-type', 'application/json')
+      .send({ available: false, isOnline: false })
+      .expect(200);
+
+    expect(updated.body.available).toBe(false);
+
+    await requestFn()
+      .patch(`/api/v1/couriers/${String(courier!.id)}`)
+      .set('authorization', `Bearer ${registered.tokens.accessToken}`)
+      .set('content-type', 'application/json')
+      .send({ name: 'Unauthorized rename' })
+      .expect(403);
   });
 
   it('lets a merchant manage its own idempotent favorite courier registry', async () => {
@@ -308,7 +332,7 @@ describe('Auth service flows', () => {
 
     const resetEvent = await prisma.outboxEvent.findFirst({
       where: { type: 'auth.user.password_reset_requested' },
-      orderBy: { createdAt: 'desc' }
+      orderBy: { createdAt: 'desc' },
     });
 
     expect(resetEvent).not.toBeNull();

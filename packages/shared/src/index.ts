@@ -11,3 +11,4 @@ export * from './idempotency/middleware';
 export * from './idempotency/redis-store';
 export * from './rbac/roles';
 export * from './events/outbox';
+export * from './couriers/presence';

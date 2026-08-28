@@ -247,7 +247,8 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
    - Los pedidos `DELIVERY` se crean en `PLACED` (versión `0`), pasan a `CONFIRMED` después de
      1 segundo y se asignan 2 segundos después (versión `2`). Para pedidos de comercio se prioriza
      su grupo de repartidores favoritos y se balancea por carga dentro de él; sin favoritos se usa
-     el pool universal de repartidores activos.
+     el pool universal de repartidores operativos (cuenta activa, disponibilidad habilitada y
+     conexión WebSocket vigente).
      Los pedidos `PICKUP` permanecen en `PLACED` hasta que el comercio los confirme.
    - Cambiar estado con control de versión:
      ```bash

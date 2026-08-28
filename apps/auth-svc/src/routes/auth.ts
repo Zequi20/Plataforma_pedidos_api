@@ -72,7 +72,7 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
   const courierController = new CourierController(courierService);
   const favoriteCourierService = new FavoriteCourierService(deps.prisma);
   const favoriteCourierController = new FavoriteCourierController(favoriteCourierService);
-  const lookupService = new LookupService(deps.prisma);
+  const lookupService = new LookupService(deps.prisma, deps.redis, deps.logger);
   const lookupController = new LookupController(lookupService);
 
   const namespace = env.SERVICE_NAME;
@@ -236,12 +236,7 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
 
   router.get('/couriers/:courierId', authenticate, asRequestHandler(courierController.get));
 
-  router.patch(
-    '/couriers/:courierId',
-    authenticate,
-    authorizeCourierManagement,
-    asRequestHandler(courierController.update),
-  );
+  router.patch('/couriers/:courierId', authenticate, asRequestHandler(courierController.update));
 
   router.delete(
     '/couriers/:courierId',

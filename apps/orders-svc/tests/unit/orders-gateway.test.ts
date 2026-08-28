@@ -1,7 +1,9 @@
 import { createServer, type Server as HttpServer } from 'node:http';
 
 import type { PrismaClient } from '#prisma/client';
-import type { Logger } from '@apipedidos/shared';
+import { CourierPresenceStore, type Logger } from '@apipedidos/shared';
+import Redis from 'ioredis-mock';
+import type { Redis as RedisClient } from 'ioredis';
 import { io, type Socket } from 'socket.io-client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -41,6 +43,15 @@ const waitForEvent = <T>(socket: Socket, event: string): Promise<T> =>
     });
   });
 
+const waitForCondition = async (condition: () => Promise<boolean>): Promise<void> => {
+  const deadline = Date.now() + 2_000;
+  while (Date.now() < deadline) {
+    if (await condition()) return;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  throw new Error('Timed out waiting for condition');
+};
+
 afterEach(async () => {
   connectedSockets.splice(0).forEach(socket => socket.disconnect());
 
@@ -58,6 +69,41 @@ afterEach(async () => {
 });
 
 describe('OrdersGateway', () => {
+  it('registers and removes courier presence with the realtime connection', async () => {
+    const logger = {
+      debug: vi.fn(),
+      warn: vi.fn(),
+    } as unknown as Logger;
+    const authClient = {
+      introspect: vi.fn().mockResolvedValue({
+        active: true,
+        sub: 401,
+        roles: ['COURIER'],
+        perms: ['orders:read'],
+        courierId: 501,
+      }),
+    } as unknown as AuthClient;
+    const redis = new Redis() as unknown as RedisClient;
+    const presence = new CourierPresenceStore(redis);
+    const gateway = new OrdersGateway(logger, {} as PrismaClient, authClient, redis);
+    const server = createServer();
+    httpServers.push(server);
+    gateway.initialize(server);
+    const port = await listen(server);
+    const socket = io(`http://127.0.0.1:${String(port)}`, {
+      path: process.env.SOCKET_PATH,
+      transports: ['websocket'],
+      auth: { token: 'Bearer courier-token' },
+    });
+    connectedSockets.push(socket);
+    await waitForConnection(socket);
+    await waitForCondition(async () => (await presence.findOnlineCourierIds([501])).has(501));
+
+    socket.disconnect();
+
+    await waitForCondition(async () => !(await presence.findOnlineCourierIds([501])).has(501));
+  });
+
   it('delivers new order events to sockets associated with the merchant', async () => {
     const logger = {
       debug: vi.fn(),
@@ -72,7 +118,12 @@ describe('OrdersGateway', () => {
         merchantId: 101,
       }),
     } as unknown as AuthClient;
-    const gateway = new OrdersGateway(logger, {} as PrismaClient, authClient);
+    const gateway = new OrdersGateway(
+      logger,
+      {} as PrismaClient,
+      authClient,
+      new Redis() as unknown as RedisClient,
+    );
     const server = createServer();
     httpServers.push(server);
     gateway.initialize(server);
@@ -114,7 +165,12 @@ describe('OrdersGateway', () => {
         perms: ['orders:read'],
       }),
     } as unknown as AuthClient;
-    const gateway = new OrdersGateway(logger, {} as PrismaClient, authClient);
+    const gateway = new OrdersGateway(
+      logger,
+      {} as PrismaClient,
+      authClient,
+      new Redis() as unknown as RedisClient,
+    );
     const server = createServer();
     httpServers.push(server);
     gateway.initialize(server);

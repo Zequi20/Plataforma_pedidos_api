@@ -35,9 +35,9 @@ const applyMigrations = () => {
     env: {
       ...process.env,
       DATABASE_URL: databaseUrl,
-      DIRECT_URL: process.env.DIRECT_URL ?? databaseUrl
+      DIRECT_URL: process.env.DIRECT_URL ?? databaseUrl,
     },
-    stdio: 'ignore'
+    stdio: 'ignore',
   });
 
   migrated = true;
@@ -65,13 +65,18 @@ export const createTestApp = async () => {
   const redisClient = getRedis();
   const logger = pino({ level: 'silent' });
   const authClient = new AuthClient(logger);
-  const gateway = new OrdersGateway(logger, prismaClient, authClient);
+  const gateway = new OrdersGateway(
+    logger,
+    prismaClient,
+    authClient,
+    redisClient as unknown as RedisClient,
+  );
   const app = createApp({
     logger,
     prisma: prismaClient,
     redis: redisClient as unknown as RedisClient,
     gateway,
-    authClient
+    authClient,
   });
   const server = createServer(app);
   gateway.initialize(server);
@@ -87,7 +92,7 @@ export const createTestApp = async () => {
         throw new Error('Test agent not initialized');
       }
       return agent;
-    }
+    },
   };
 };
 
