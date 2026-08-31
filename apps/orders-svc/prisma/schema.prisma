@@ -41,32 +41,50 @@ enum OutboxStatus {
 }
 
 model Order {
-  id                    Int                  @id @default(autoincrement())
-  customerId            Int
-  merchantId            Int?
-  courierId             Int?
-  orderType             OrderType            @default(CATALOG)
-  fulfillmentType       OrderFulfillmentType @default(DELIVERY)
-  status                OrderStatus          @default(PLACED)
-  items                 Json
-  total                 Decimal?             @db.Decimal(12, 2)
-  currency              String               @db.VarChar(3)
-  address               String?
-  notes                 String?
-  customRequest         Json?
-  estimatedDeliveryCost Decimal?             @db.Decimal(12, 2)
-  priceStatus           PriceStatus          @default(CONFIRMED)
-  version               Int                  @default(0)
-  createdAt             DateTime             @default(now())
-  updatedAt             DateTime             @updatedAt
+  id                           Int                  @id @default(autoincrement())
+  customerId                   Int
+  merchantId                   Int?
+  courierId                    Int?
+  orderType                    OrderType            @default(CATALOG)
+  fulfillmentType              OrderFulfillmentType @default(DELIVERY)
+  status                       OrderStatus          @default(PLACED)
+  items                        Json
+  total                        Decimal?             @db.Decimal(12, 2)
+  currency                     String               @db.VarChar(3)
+  address                      String?
+  notes                        String?
+  customRequest                Json?
+  estimatedDeliveryCost        Decimal?             @db.Decimal(12, 2)
+  priceStatus                  PriceStatus          @default(CONFIRMED)
+  automaticConfirmationEnabled Boolean?
+  version                      Int                  @default(0)
+  createdAt                    DateTime             @default(now())
+  updatedAt                    DateTime             @updatedAt
 
-  statusHistory OrderStatusHistory[]
+  statusHistory          OrderStatusHistory[]
+  automaticAssignmentJob AutomaticAssignmentJob?
 
   @@unique([id, version])
   @@index([customerId])
   @@index([merchantId])
   @@index([courierId])
   @@index([status])
+}
+
+model AutomaticAssignmentJob {
+  orderId       Int       @id
+  changedBy     Int
+  nextAttemptAt DateTime
+  attempts      Int       @default(0)
+  lockedAt      DateTime?
+  lockToken     String?
+  lastError     String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([nextAttemptAt, lockedAt])
 }
 
 model OrderStatusHistory {

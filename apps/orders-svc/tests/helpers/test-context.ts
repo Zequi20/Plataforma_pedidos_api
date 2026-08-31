@@ -9,8 +9,18 @@ import pino from 'pino';
 import request, { type SuperTest, type Test } from 'supertest';
 
 import { AuthClient } from '../../src/modules/auth/auth-client';
+import {
+  loadMerchantAutomaticConfirmation,
+  loadOperationalCourierCandidates,
+} from '../../src/modules/orders/automatic-assignment-context';
+import { OrderService } from '../../src/modules/orders/order-service';
+import { env } from '../../src/env';
 import { createApp } from '../../src/server';
 import { OrdersGateway } from '../../src/ws/orders-gateway';
+import {
+  startAutomaticAssignmentWorker,
+  type AutomaticAssignmentWorker,
+} from '../../src/workers/automatic-assignment-worker';
 
 const projectRoot = path.resolve(__dirname, '..', '..');
 
@@ -18,6 +28,7 @@ let prisma: PrismaClient | undefined;
 let redis: RedisClient | undefined;
 let httpServer: HttpServer | undefined;
 let agent: SuperTest<Test> | undefined;
+let automaticAssignmentWorker: AutomaticAssignmentWorker | undefined;
 let migrated = false;
 
 const applyMigrations = () => {
@@ -71,15 +82,37 @@ export const createTestApp = async () => {
     authClient,
     redisClient as unknown as RedisClient,
   );
+  const orderService = new OrderService(
+    prismaClient,
+    logger,
+    gateway,
+    {
+      confirmationDelayMs: env.AUTO_ASSIGNMENT_CONFIRMATION_DELAY_MS,
+      assignmentDelayMs: env.AUTO_ASSIGNMENT_DELAY_MS,
+    },
+    merchantId => loadOperationalCourierCandidates(authClient, merchantId),
+    merchantId => loadMerchantAutomaticConfirmation(authClient, merchantId),
+  );
   const app = createApp({
     logger,
     prisma: prismaClient,
     redis: redisClient as unknown as RedisClient,
     gateway,
     authClient,
+    orderService,
   });
   const server = createServer(app);
   gateway.initialize(server);
+  automaticAssignmentWorker = startAutomaticAssignmentWorker({
+    prisma: prismaClient,
+    logger,
+    processor: orderService,
+    intervalMs: env.AUTO_ASSIGNMENT_WORKER_INTERVAL_MS,
+    retryInitialDelayMs: env.AUTO_ASSIGNMENT_RETRY_INITIAL_DELAY_MS,
+    retryMaxDelayMs: env.AUTO_ASSIGNMENT_RETRY_MAX_DELAY_MS,
+    lockTimeoutMs: env.AUTO_ASSIGNMENT_LOCK_TIMEOUT_MS,
+    reconcileIntervalMs: env.AUTO_ASSIGNMENT_RECONCILE_INTERVAL_MS,
+  });
 
   httpServer = server;
   agent = request(server);
@@ -98,6 +131,7 @@ export const createTestApp = async () => {
 
 export const resetState = async () => {
   const prismaClient = await getPrisma();
+  await prismaClient.automaticAssignmentJob.deleteMany();
   await prismaClient.orderStatusHistory.deleteMany();
   await prismaClient.outboxEvent.deleteMany();
   await prismaClient.idempotencyKey.deleteMany();
@@ -109,6 +143,11 @@ export const resetState = async () => {
 };
 
 export const shutdown = async () => {
+  if (automaticAssignmentWorker) {
+    await automaticAssignmentWorker.stop();
+    automaticAssignmentWorker = undefined;
+  }
+
   if (httpServer) {
     await new Promise<void>((resolve, reject) => {
       httpServer?.close(error => {

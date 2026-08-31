@@ -44,11 +44,7 @@ const CUSTOM_ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
 };
 
 const ASSIGNMENT_ALLOWED_STATUSES: OrderStatus[] = [OrderStatus.CONFIRMED];
-const ITEMS_UPDATE_ALLOWED_STATUSES: OrderStatus[] = [
-  OrderStatus.PLACED,
-  OrderStatus.CONFIRMED,
-  OrderStatus.ASSIGNED
-];
+const ITEMS_UPDATE_ALLOWED_STATUSES: OrderStatus[] = [OrderStatus.PLACED, OrderStatus.CONFIRMED, OrderStatus.ASSIGNED];
 const AUTO_ASSIGNMENT_LOCK_KEY = 'order-auto-assignment';
 const DEFAULT_AUTO_CONFIRMATION_DELAY_MS = 1_000;
 const DEFAULT_AUTO_ASSIGNMENT_DELAY_MS = 2_000;
@@ -58,14 +54,13 @@ export interface AutomaticAssignmentTiming {
   assignmentDelayMs: number;
 }
 
-export type CourierCandidatesProvider = (
-  merchantId: number | null
-) => Promise<CourierAssignmentCandidate[]>;
+export type CourierCandidatesProvider = (merchantId: number | null) => Promise<CourierAssignmentCandidate[]>;
 
-const wait = (delayMs: number): Promise<void> =>
-  new Promise(resolve => {
-    setTimeout(resolve, delayMs);
-  });
+export type MerchantAutomaticConfirmationProvider = (merchantId: number) => Promise<boolean>;
+
+export type AutomaticAssignmentJobProcessingResult =
+  | { outcome: 'completed' }
+  | { outcome: 'reschedule'; delayMs: number };
 
 const advisoryKey = (orderId: number | string): bigint => {
   const hash = createHash('sha256').update(orderId.toString()).digest('hex');
@@ -290,7 +285,8 @@ export class OrderService {
       confirmationDelayMs: DEFAULT_AUTO_CONFIRMATION_DELAY_MS,
       assignmentDelayMs: DEFAULT_AUTO_ASSIGNMENT_DELAY_MS
     },
-    private readonly loadOperationalCourierCandidates?: CourierCandidatesProvider
+    private readonly loadOperationalCourierCandidates?: CourierCandidatesProvider,
+    private readonly loadMerchantAutomaticConfirmation?: MerchantAutomaticConfirmationProvider
   ) {
     this.repository = new OrderRepository(prisma);
   }
@@ -308,6 +304,30 @@ export class OrderService {
         processedAt: event.processedAt ? new Date(event.processedAt) : null,
         retries: event.retries,
         error: null
+      }
+    });
+  }
+
+  private async enqueueAutomaticAssignment(
+    tx: Prisma.TransactionClient,
+    orderId: number,
+    changedBy: number,
+    nextAttemptAt: Date
+  ): Promise<void> {
+    await tx.automaticAssignmentJob.upsert({
+      where: { orderId },
+      create: {
+        orderId,
+        changedBy,
+        nextAttemptAt
+      },
+      update: {
+        changedBy,
+        nextAttemptAt,
+        attempts: 0,
+        lockedAt: null,
+        lockToken: null,
+        lastError: null
       }
     });
   }
@@ -383,6 +403,7 @@ export class OrderService {
     );
 
     await this.persistOutboxEvent(tx, assignedOutbox);
+    await tx.automaticAssignmentJob.deleteMany({ where: { orderId: order.id } });
     this.logger.info({ orderId: order.id, courierId: courier.id }, 'Order automatically assigned');
   }
 
@@ -454,9 +475,7 @@ export class OrderService {
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
         const currentOrder = await this.repository.findById(orderId);
-        return currentOrder?.status === OrderStatus.CONFIRMED && currentOrder.courierId === null
-          ? 'ready'
-          : 'stopped';
+        return currentOrder?.status === OrderStatus.CONFIRMED && currentOrder.courierId === null ? 'ready' : 'stopped';
       }
       throw error;
     }
@@ -491,47 +510,152 @@ export class OrderService {
     }
   }
 
-  private scheduleAutomaticAssignment(
+  async processAutomaticAssignmentJob(
     orderId: number,
-    candidates: CourierAssignmentCandidate[],
-    changedBy: number,
-    merchantId: number | null
-  ): void {
-    void (async () => {
-      try {
-        await wait(this.automaticAssignmentTiming.confirmationDelayMs);
-        const confirmation = await this.confirmOrderForAutomaticAssignment(orderId, changedBy);
-        if (confirmation === 'stopped') {
-          this.logger.info({ orderId }, 'Automatic assignment stopped before confirmation');
-          return;
-        }
+    changedBy: number
+  ): Promise<AutomaticAssignmentJobProcessingResult> {
+    if (!this.loadOperationalCourierCandidates) {
+      throw new Error('Operational courier provider is required for automatic assignment');
+    }
 
-        if (confirmation === 'confirmed') {
-          const confirmedOrder = await this.getOrderByIdOrThrow(orderId);
-          this.publishRealtimeSnapshot(confirmedOrder, 'order.updated');
-          this.logger.info({ orderId }, 'Order automatically confirmed');
-        }
+    const confirmation = await this.confirmOrderForAutomaticAssignment(orderId, changedBy);
+    if (confirmation === 'stopped') {
+      this.logger.info({ orderId }, 'Persistent automatic assignment job completed without changes');
+      return { outcome: 'completed' };
+    }
 
-        await wait(this.automaticAssignmentTiming.assignmentDelayMs);
-        const operationalCandidates = this.loadOperationalCourierCandidates
-          ? await this.loadOperationalCourierCandidates(merchantId)
-          : candidates;
-        const assigned = await this.assignOrderAutomatically(
-          orderId,
-          operationalCandidates,
-          changedBy
-        );
-        if (!assigned) {
-          this.logger.info({ orderId }, 'Automatic assignment stopped before courier assignment');
-          return;
-        }
+    if (confirmation === 'confirmed') {
+      const confirmedOrder = await this.getOrderByIdOrThrow(orderId);
+      this.publishRealtimeSnapshot(confirmedOrder, 'order.updated');
+      this.logger.info({ orderId }, 'Order automatically confirmed by persistent worker');
+      return {
+        outcome: 'reschedule',
+        delayMs: this.automaticAssignmentTiming.assignmentDelayMs
+      };
+    }
 
-        const assignedOrder = await this.getOrderByIdOrThrow(orderId);
-        this.publishRealtimeSnapshot(assignedOrder, 'order.assigned');
-      } catch (error) {
-        this.logger.error({ error, orderId }, 'Delayed automatic assignment failed');
+    const order = await this.getOrderByIdOrThrow(orderId);
+    const candidates = await this.loadOperationalCourierCandidates(order.merchantId);
+    if (candidates.length === 0) {
+      throw new HttpError(409, {
+        title: 'No couriers available',
+        detail: 'No operational courier is currently available for automatic assignment'
+      });
+    }
+
+    const assigned = await this.assignOrderAutomatically(orderId, candidates, changedBy);
+    if (!assigned) {
+      return { outcome: 'completed' };
+    }
+
+    const assignedOrder = await this.getOrderByIdOrThrow(orderId);
+    this.publishRealtimeSnapshot(assignedOrder, 'order.assigned');
+    return { outcome: 'completed' };
+  }
+
+  async recoverAutomaticAssignmentJobs(limit = 100): Promise<number> {
+    const recoverableOrders = await this.prisma.order.findMany({
+      where: {
+        courierId: null,
+        fulfillmentType: OrderFulfillmentType.DELIVERY,
+        automaticAssignmentJob: null,
+        OR: [
+          { status: OrderStatus.CONFIRMED },
+          { status: OrderStatus.PLACED, automaticConfirmationEnabled: true }
+        ]
+      },
+      orderBy: { createdAt: 'asc' },
+      take: limit,
+      select: {
+        id: true,
+        customerId: true,
+        statusHistory: {
+          orderBy: [{ changedAt: 'desc' }, { id: 'desc' }],
+          take: 1,
+          select: { changedBy: true }
+        }
       }
-    })();
+    });
+
+    const recovered = recoverableOrders.map(order => ({
+      orderId: order.id,
+      changedBy: order.statusHistory[0]?.changedBy ?? order.customerId,
+      nextAttemptAt: new Date()
+    }));
+
+    if (recovered.length > 0) {
+      await this.prisma.automaticAssignmentJob.createMany({
+        data: recovered,
+        skipDuplicates: true
+      });
+    }
+
+    const remaining = Math.max(0, limit - recovered.length);
+    if (remaining === 0 || !this.loadMerchantAutomaticConfirmation) {
+      return recovered.length;
+    }
+
+    const legacyCatalogOrders = await this.prisma.order.findMany({
+      where: {
+        courierId: null,
+        fulfillmentType: OrderFulfillmentType.DELIVERY,
+        orderType: OrderType.CATALOG,
+        status: OrderStatus.PLACED,
+        automaticConfirmationEnabled: null,
+        automaticAssignmentJob: null,
+        merchantId: { not: null }
+      },
+      orderBy: { createdAt: 'asc' },
+      take: remaining,
+      select: {
+        id: true,
+        customerId: true,
+        merchantId: true,
+        statusHistory: {
+          orderBy: [{ changedAt: 'desc' }, { id: 'desc' }],
+          take: 1,
+          select: { changedBy: true }
+        }
+      }
+    });
+
+    const automaticConfirmationByMerchant = new Map<number, boolean>();
+    for (const merchantId of new Set(
+      legacyCatalogOrders.flatMap(order => (order.merchantId === null ? [] : [order.merchantId]))
+    )) {
+      automaticConfirmationByMerchant.set(merchantId, await this.loadMerchantAutomaticConfirmation(merchantId));
+    }
+
+    let recoveredLegacyOrders = 0;
+    for (const order of legacyCatalogOrders) {
+      if (order.merchantId === null) {
+        continue;
+      }
+
+      const enabled = automaticConfirmationByMerchant.get(order.merchantId) === true;
+      await this.prisma.$transaction(async tx => {
+        await tx.order.updateMany({
+          where: { id: order.id, automaticConfirmationEnabled: null },
+          data: { automaticConfirmationEnabled: enabled }
+        });
+
+        if (enabled) {
+          await tx.automaticAssignmentJob.createMany({
+            data: [
+              {
+                orderId: order.id,
+                changedBy: order.statusHistory[0]?.changedBy ?? order.customerId,
+                nextAttemptAt: new Date()
+              }
+            ],
+            skipDuplicates: true
+          });
+          recoveredLegacyOrders += 1;
+        }
+      });
+    }
+
+    return recovered.length + recoveredLegacyOrders;
   }
 
   async createOrder(input: CreateOrderInput): Promise<OrderWithHistory> {
@@ -556,6 +680,7 @@ export class OrderService {
             currency: input.currency ?? 'PYG',
             address: input.address ?? null,
             notes: input.notes ?? null,
+            automaticConfirmationEnabled: input.autoConfirmOrders,
             statusHistory: {
               create: {
                 fromStatus: null,
@@ -586,6 +711,15 @@ export class OrderService {
 
         await this.persistOutboxEvent(tx, outbox);
 
+        if (automaticAssignmentRequired && input.autoConfirmOrders) {
+          await this.enqueueAutomaticAssignment(
+            tx,
+            order.id,
+            input.createdBy,
+            new Date(Date.now() + this.automaticAssignmentTiming.confirmationDelayMs)
+          );
+        }
+
         this.logger.info(
           { orderId: order.id, fulfillmentType: order.fulfillmentType },
           automaticAssignmentRequired
@@ -603,14 +737,6 @@ export class OrderService {
 
     const order = await this.getOrderByIdOrThrow(orderId);
     this.publishRealtimeSnapshot(order, 'order.created');
-    if (automaticAssignmentRequired && input.autoConfirmOrders) {
-      this.scheduleAutomaticAssignment(
-        orderId,
-        input.courierCandidates,
-        input.createdBy,
-        input.merchantId
-      );
-    }
     return order;
   }
 
@@ -638,6 +764,7 @@ export class OrderService {
             customRequest,
             estimatedDeliveryCost,
             priceStatus: PriceStatus.PENDING,
+            automaticConfirmationEnabled: true,
             statusHistory: {
               create: {
                 fromStatus: null,
@@ -671,6 +798,12 @@ export class OrderService {
         );
 
         await this.persistOutboxEvent(tx, createdOutbox);
+        await this.enqueueAutomaticAssignment(
+          tx,
+          order.id,
+          input.createdBy,
+          new Date(Date.now() + this.automaticAssignmentTiming.confirmationDelayMs)
+        );
         this.logger.info({ orderId: order.id }, 'Custom delivery order created with delayed automatic assignment');
         return order.id;
       },
@@ -681,7 +814,6 @@ export class OrderService {
 
     const order = await this.getOrderByIdOrThrow(orderId);
     this.publishRealtimeSnapshot(order, 'order.created');
-    this.scheduleAutomaticAssignment(orderId, input.courierCandidates, input.createdBy, null);
     return order;
   }
 
@@ -774,6 +906,7 @@ export class OrderService {
         );
 
         await this.persistOutboxEvent(tx, outbox);
+        await tx.automaticAssignmentJob.deleteMany({ where: { orderId } });
 
         this.logger.info({ orderId, courierId: input.courierId }, 'Courier assigned to order');
       },
@@ -873,6 +1006,16 @@ export class OrderService {
 
         await this.persistOutboxEvent(tx, outbox);
 
+        if (
+          input.toStatus === OrderStatus.CONFIRMED &&
+          order.fulfillmentType === OrderFulfillmentType.DELIVERY &&
+          order.courierId === null
+        ) {
+          await this.enqueueAutomaticAssignment(tx, orderId, input.actorId, new Date());
+        } else if (input.toStatus !== OrderStatus.PLACED && input.toStatus !== OrderStatus.CONFIRMED) {
+          await tx.automaticAssignmentJob.deleteMany({ where: { orderId } });
+        }
+
         this.logger.info({ orderId, status: input.toStatus }, 'Order status updated');
       },
       {
@@ -896,10 +1039,7 @@ export class OrderService {
     try {
       const candidates = await this.loadOperationalCourierCandidates(order.merchantId);
       if (candidates.length === 0) {
-        this.logger.warn(
-          { orderId },
-          'Confirmed order remains unassigned because no operational courier is available'
-        );
+        this.logger.warn({ orderId }, 'Confirmed order remains unassigned because no operational courier is available');
         return order;
       }
 
@@ -912,10 +1052,7 @@ export class OrderService {
       this.publishRealtimeSnapshot(assignedOrder, 'order.assigned');
       return assignedOrder;
     } catch (error) {
-      this.logger.error(
-        { error, orderId },
-        'Automatic assignment after merchant confirmation failed'
-      );
+      this.logger.error({ error, orderId }, 'Automatic assignment after merchant confirmation failed');
       return this.getOrderByIdOrThrow(orderId);
     }
   }
@@ -1100,18 +1237,14 @@ export class OrderService {
       const deletionTimestamp = new Date();
       await this.repository.deleteById(orderId, tx);
 
-      const outbox = createOutboxEvent<Prisma.InputJsonValue>(
-        ORDER_EVENT_TYPES.ORDER_DELETED,
-        formatOrderId(orderId),
-        {
-          orderId: formatOrderId(orderId),
-          customerId: currentOrder.customerId,
-          merchantId: currentOrder.merchantId,
-          courierId: currentOrder.courierId,
-          status: currentOrder.status,
-          deletedAt: deletionTimestamp.toISOString()
-        }
-      );
+      const outbox = createOutboxEvent<Prisma.InputJsonValue>(ORDER_EVENT_TYPES.ORDER_DELETED, formatOrderId(orderId), {
+        orderId: formatOrderId(orderId),
+        customerId: currentOrder.customerId,
+        merchantId: currentOrder.merchantId,
+        courierId: currentOrder.courierId,
+        status: currentOrder.status,
+        deletedAt: deletionTimestamp.toISOString()
+      });
       await this.persistOutboxEvent(tx, outbox);
 
       return { order: currentOrder, deletedAt: deletionTimestamp };

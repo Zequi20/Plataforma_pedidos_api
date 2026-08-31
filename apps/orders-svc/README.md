@@ -11,6 +11,8 @@ Servicio responsable de la gestión completa del ciclo de vida de pedidos en Api
   repartidores operativos: cuenta activa con rol `COURIER`, disponibilidad habilitada y presencia
   WebSocket vigente. Para pedidos de comercio se priorizan sus favoritos y se balancea por
   menor carga dentro de ese grupo, con `pg_advisory_xact_lock` para evitar carreras.
+- Transición automática `PLACED → CONFIRMED → ASSIGNED` mediante jobs persistentes en PostgreSQL,
+  con reintentos exponenciales, recuperación de locks abandonados y reconciliación periódica.
 - Pedidos `PICKUP` sin asignación de repartidor y con flujo de retiro en el local.
 - Historial de cambios y publicación de eventos en Outbox + Redis Stream `orders.events`.
 - Consultas filtradas por rol (cliente, comercio, repartidor, administrador).
@@ -25,22 +27,27 @@ Copiar `.env.example` a `.env` y ajustar:
 cp .env.example .env
 ```
 
-| Variable                                | Descripción                                                          |
-| --------------------------------------- | -------------------------------------------------------------------- |
-| `DATABASE_URL`                          | Cadena de conexión PostgreSQL (requerido).                           |
-| `REDIS_URL`                             | Instancia Redis para rate limiting, idempotencia y tracking efímero. |
-| `AUTH_SVC_INTROSPECT_URL`               | Endpoint del auth-svc `/api/v1/introspect`.                          |
-| `AUTH_SVC_API_KEY`                      | (Opcional) API key para introspección entre servicios.               |
-| `PRODUCTS_SVC_BASE_URL`                 | Base URL del products-svc (ej: `http://localhost:3004/api/v1`).      |
-| `PRODUCTS_SVC_TIMEOUT_MS`               | Timeout para consultas al catálogo.                                  |
-| `OUTBOX_DISPATCH_INTERVAL_MS`           | Intervalo del dispatcher de outbox.                                  |
-| `AUTO_ASSIGNMENT_CONFIRMATION_DELAY_MS` | Espera entre `PLACED` y `CONFIRMED` (default: 1000 ms).              |
-| `AUTO_ASSIGNMENT_DELAY_MS`              | Espera entre `CONFIRMED` y `ASSIGNED` (default: 2000 ms).            |
-| `COURIER_LOCATION_TTL_SECONDS`          | Vigencia de la última ubicación en Redis (default: 120 segundos).    |
-| `COURIER_PRESENCE_TTL_SECONDS`          | Vigencia de la presencia online del repartidor (default: 90 segundos). |
-| `CUSTOM_DELIVERY_BASE_COST`             | Tarifa base para pedidos libres (default: 5000).                     |
-| `CUSTOM_DELIVERY_COST_PER_KM`           | Tarifa por km en línea recta para pedidos libres (default: 2500).    |
-| `SOCKET_PATH` / `SOCKET_CORS_ORIGIN`    | Configuración de Socket.IO.                                          |
+| Variable                                 | Descripción                                                            |
+| ---------------------------------------- | ---------------------------------------------------------------------- |
+| `DATABASE_URL`                           | Cadena de conexión PostgreSQL (requerido).                             |
+| `REDIS_URL`                              | Instancia Redis para rate limiting, idempotencia y tracking efímero.   |
+| `AUTH_SVC_INTROSPECT_URL`                | Endpoint del auth-svc `/api/v1/introspect`.                            |
+| `AUTH_SVC_API_KEY`                       | (Opcional) API key para introspección entre servicios.                 |
+| `PRODUCTS_SVC_BASE_URL`                  | Base URL del products-svc (ej: `http://localhost:3004/api/v1`).        |
+| `PRODUCTS_SVC_TIMEOUT_MS`                | Timeout para consultas al catálogo.                                    |
+| `OUTBOX_DISPATCH_INTERVAL_MS`            | Intervalo del dispatcher de outbox.                                    |
+| `AUTO_ASSIGNMENT_CONFIRMATION_DELAY_MS`  | Espera entre `PLACED` y `CONFIRMED` (default: 1000 ms).                |
+| `AUTO_ASSIGNMENT_DELAY_MS`               | Espera entre `CONFIRMED` y `ASSIGNED` (default: 2000 ms).              |
+| `AUTO_ASSIGNMENT_WORKER_INTERVAL_MS`     | Intervalo del worker persistente de asignación (default: 1000 ms).     |
+| `AUTO_ASSIGNMENT_RETRY_INITIAL_DELAY_MS` | Backoff inicial ante fallas transitorias (default: 5000 ms).           |
+| `AUTO_ASSIGNMENT_RETRY_MAX_DELAY_MS`     | Tope del backoff de asignación (default: 60000 ms).                    |
+| `AUTO_ASSIGNMENT_LOCK_TIMEOUT_MS`        | Tiempo para recuperar un job abandonado (default: 30000 ms).           |
+| `AUTO_ASSIGNMENT_RECONCILE_INTERVAL_MS`  | Frecuencia para recuperar pedidos sin job (default: 30000 ms).         |
+| `COURIER_LOCATION_TTL_SECONDS`           | Vigencia de la última ubicación en Redis (default: 120 segundos).      |
+| `COURIER_PRESENCE_TTL_SECONDS`           | Vigencia de la presencia online del repartidor (default: 90 segundos). |
+| `CUSTOM_DELIVERY_BASE_COST`              | Tarifa base para pedidos libres (default: 5000).                       |
+| `CUSTOM_DELIVERY_COST_PER_KM`            | Tarifa por km en línea recta para pedidos libres (default: 2500).      |
+| `SOCKET_PATH` / `SOCKET_CORS_ORIGIN`     | Configuración de Socket.IO.                                            |
 
 ## Migraciones y seed
 

@@ -23,6 +23,7 @@ import { NamespacedIdempotencyStore } from './infra/idempotency-store';
 import { createAuthenticate } from './middleware/authenticate';
 import { AuthClient } from './modules/auth/auth-client';
 import { ProductsClient } from './modules/products/products-client';
+import type { OrderService } from './modules/orders/order-service';
 import { registerOrderRoutes } from './routes/orders';
 import { registerHealthRoutes } from './routes/health';
 import { buildOpenApiSpecification } from './swagger';
@@ -34,6 +35,7 @@ export interface AppDependencies {
   redis: Redis;
   gateway: OrdersGateway;
   authClient?: AuthClient;
+  orderService?: OrderService;
 }
 
 export const createApp = ({
@@ -42,6 +44,7 @@ export const createApp = ({
   redis,
   gateway,
   authClient: existingAuthClient,
+  orderService,
 }: AppDependencies): Express => {
   const app = express();
   const metrics = createHttpMetrics(env.SERVICE_NAME);
@@ -71,6 +74,7 @@ export const createApp = ({
     authenticate,
     productsClient,
     authClient,
+    orderService,
   });
 
   app.use(

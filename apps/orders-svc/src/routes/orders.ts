@@ -30,7 +30,10 @@ import {
   type OrderWithHistory,
   type UpdateStatusInput,
 } from '../modules/orders/order-service';
-import type { CourierAssignmentCandidate } from '../modules/orders/courier-assignment';
+import {
+  loadCatalogAutomaticAssignmentContext,
+  loadOperationalCourierCandidates,
+} from '../modules/orders/automatic-assignment-context';
 import type { AuthClient } from '../modules/auth/auth-client';
 import { estimateCustomDeliveryCost } from '../modules/orders/custom-delivery-pricing';
 import { unavailableCatalogItemsError } from '../modules/orders/order-errors';
@@ -54,6 +57,7 @@ interface OrdersDependencies {
   authenticate: RequestHandler;
   productsClient: ProductsClient;
   authClient: AuthClient;
+  orderService?: OrderService;
 }
 
 const orderItemSchema = z.object({
@@ -632,28 +636,6 @@ const toAssignCourierInput = (
   actorId: actor.id,
 });
 
-const loadOperationalCourierCandidates = async (
-  authClient: AuthClient,
-  merchantId: number | null,
-): Promise<CourierAssignmentCandidate[]> => {
-  const references = await authClient.lookupReferences({
-    allCouriers: true,
-    ...(merchantId ? { favoriteForMerchantId: merchantId } : {}),
-  });
-
-  return references.couriers.flatMap(courier =>
-    courier.user?.id
-      ? [
-          {
-            id: courier.id,
-            userId: courier.user.id,
-            isFavorite: courier.isFavorite === true,
-          },
-        ]
-      : [],
-  );
-};
-
 const loadCourierDashboardSummary = async (
   authClient: AuthClient,
   courierId: number | undefined,
@@ -668,33 +650,6 @@ const loadCourierDashboardSummary = async (
   return {
     available: courier?.available === true,
     isOnline: courier?.isOnline === true,
-  };
-};
-
-const loadCatalogAutomaticAssignmentContext = async (
-  authClient: AuthClient,
-  merchantId: number,
-): Promise<Pick<CreateOrderInput, 'courierCandidates' | 'autoConfirmOrders'>> => {
-  const references = await authClient.lookupReferences({
-    merchantIds: [merchantId],
-    allCouriers: true,
-    favoriteForMerchantId: merchantId,
-  });
-  const merchant = references.merchants.find(candidate => candidate.id === merchantId);
-
-  return {
-    autoConfirmOrders: merchant?.autoConfirmOrders === true,
-    courierCandidates: references.couriers.flatMap(courier =>
-      courier.user?.id
-        ? [
-            {
-              id: courier.id,
-              userId: courier.user.id,
-              isFavorite: courier.isFavorite === true,
-            },
-          ]
-        : [],
-    ),
   };
 };
 
@@ -816,16 +771,18 @@ const resolveListFilters = (
 
 export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): void => {
   const router = Router();
-  const orderService = new OrderService(
-    deps.prisma,
-    deps.logger,
-    deps.gateway,
-    {
-      confirmationDelayMs: env.AUTO_ASSIGNMENT_CONFIRMATION_DELAY_MS,
-      assignmentDelayMs: env.AUTO_ASSIGNMENT_DELAY_MS,
-    },
-    merchantId => loadOperationalCourierCandidates(deps.authClient, merchantId),
-  );
+  const orderService =
+    deps.orderService ??
+    new OrderService(
+      deps.prisma,
+      deps.logger,
+      deps.gateway,
+      {
+        confirmationDelayMs: env.AUTO_ASSIGNMENT_CONFIRMATION_DELAY_MS,
+        assignmentDelayMs: env.AUTO_ASSIGNMENT_DELAY_MS,
+      },
+      merchantId => loadOperationalCourierCandidates(deps.authClient, merchantId),
+    );
   const courierLocationService = new CourierLocationService(deps.prisma, deps.redis, deps.gateway);
 
   const createOrderLimiter = wrapAsync(

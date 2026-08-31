@@ -6,8 +6,14 @@ import { env } from './env';
 import { getPrismaClient } from './infra/prisma';
 import { getRedisClient } from './infra/redis';
 import { AuthClient } from './modules/auth/auth-client';
+import {
+  loadMerchantAutomaticConfirmation,
+  loadOperationalCourierCandidates,
+} from './modules/orders/automatic-assignment-context';
+import { OrderService } from './modules/orders/order-service';
 import { createApp } from './server';
 import { OrdersGateway } from './ws/orders-gateway';
+import { startAutomaticAssignmentWorker } from './workers/automatic-assignment-worker';
 import { startOutboxDispatcher } from './workers/outbox-dispatcher';
 
 const logger = createLogger({ serviceName: env.SERVICE_NAME });
@@ -42,7 +48,18 @@ const bootstrap = async (): Promise<void> => {
     redis,
     env.COURIER_PRESENCE_TTL_SECONDS,
   );
-  const app = createApp({ logger, prisma, redis, gateway, authClient });
+  const orderService = new OrderService(
+    prisma,
+    logger,
+    gateway,
+    {
+      confirmationDelayMs: env.AUTO_ASSIGNMENT_CONFIRMATION_DELAY_MS,
+      assignmentDelayMs: env.AUTO_ASSIGNMENT_DELAY_MS,
+    },
+    merchantId => loadOperationalCourierCandidates(authClient, merchantId),
+    merchantId => loadMerchantAutomaticConfirmation(authClient, merchantId),
+  );
+  const app = createApp({ logger, prisma, redis, gateway, authClient, orderService });
 
   const httpServer = createServer(app);
   gateway.initialize(httpServer);
@@ -53,6 +70,16 @@ const bootstrap = async (): Promise<void> => {
     redis,
     intervalMs: env.OUTBOX_DISPATCH_INTERVAL_MS,
   });
+  const automaticAssignmentWorker = startAutomaticAssignmentWorker({
+    prisma,
+    logger,
+    processor: orderService,
+    intervalMs: env.AUTO_ASSIGNMENT_WORKER_INTERVAL_MS,
+    retryInitialDelayMs: env.AUTO_ASSIGNMENT_RETRY_INITIAL_DELAY_MS,
+    retryMaxDelayMs: env.AUTO_ASSIGNMENT_RETRY_MAX_DELAY_MS,
+    lockTimeoutMs: env.AUTO_ASSIGNMENT_LOCK_TIMEOUT_MS,
+    reconcileIntervalMs: env.AUTO_ASSIGNMENT_RECONCILE_INTERVAL_MS,
+  });
 
   const server = httpServer.listen(env.PORT, '0.0.0.0');
   await waitForServer(server);
@@ -61,6 +88,7 @@ const bootstrap = async (): Promise<void> => {
   const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
     logger.info({ signal }, 'Shutting down orders service');
     dispatcher.stop();
+    await automaticAssignmentWorker.stop();
 
     try {
       await closeServer(server);

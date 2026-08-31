@@ -21,7 +21,7 @@ describe('OrderService preparation assignment', () => {
       courierId: null as number | null,
       orderType: OrderType.CATALOG,
       fulfillmentType: OrderFulfillmentType.DELIVERY,
-      status: OrderStatus.PLACED,
+      status: OrderStatus.PLACED as OrderStatus,
       items: [],
       total: null,
       currency: 'PYG',
@@ -55,8 +55,7 @@ describe('OrderService preparation assignment', () => {
       order = {
         ...order,
         courierId: typeof data.courierId === 'number' ? data.courierId : order.courierId,
-        status:
-          typeof data.status === 'string' ? (data.status as OrderStatus) : order.status,
+        status: typeof data.status === 'string' ? (data.status as OrderStatus) : order.status,
         version: nextVersion,
         updatedAt: nextTimestamp,
         statusHistory: history
@@ -88,6 +87,10 @@ describe('OrderService preparation assignment', () => {
       outboxEvent: {
         create: vi.fn().mockResolvedValue({ id: 1 }),
       },
+      automaticAssignmentJob: {
+        upsert: vi.fn().mockResolvedValue({ orderId: order.id }),
+        deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
     };
     const prisma = {
       ...transaction,
@@ -107,9 +110,7 @@ describe('OrderService preparation assignment', () => {
       emitToCourier: vi.fn(),
       emitToAdmins: vi.fn(),
     } as unknown as OrdersGateway;
-    const loadCandidates = vi.fn().mockResolvedValue([
-      { id: 501, userId: 401, isFavorite: true },
-    ]);
+    const loadCandidates = vi.fn().mockResolvedValue([{ id: 501, userId: 401, isFavorite: true }]);
     const service = new OrderService(
       prisma,
       logger,
@@ -135,6 +136,14 @@ describe('OrderService preparation assignment', () => {
       OrderStatus.ASSIGNED,
     ]);
     expect(transaction.outboxEvent.create).toHaveBeenCalledTimes(2);
+    expect(transaction.automaticAssignmentJob.upsert).toHaveBeenCalledWith({
+      where: { orderId: order.id },
+      create: expect.objectContaining({ orderId: order.id, changedBy: 301 }),
+      update: expect.objectContaining({ changedBy: 301, attempts: 0 }),
+    });
+    expect(transaction.automaticAssignmentJob.deleteMany).toHaveBeenCalledWith({
+      where: { orderId: order.id },
+    });
     expect(gateway.emitToMerchant).toHaveBeenCalledWith(
       101,
       'order.assigned',
