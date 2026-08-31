@@ -53,6 +53,7 @@ interface OrderStatusChangedPayload {
   toStatus: string;
   changedBy: number | string;
   changedAt: string;
+  automatic?: boolean;
 }
 
 interface OrderPriceConfirmedPayload {
@@ -273,6 +274,12 @@ const buildOrderAssigned = ({ payload }: StreamEvent<OrderAssignedPayload>): Not
 const buildOrderStatusChanged = ({
   payload,
 }: StreamEvent<OrderStatusChangedPayload>): NotificationJob[] => {
+  const isAutomaticConfirmation =
+    payload.automatic === true && payload.toStatus.trim().toUpperCase() === 'CONFIRMED';
+  if (isAutomaticConfirmation) {
+    return [];
+  }
+
   const jobs: NotificationJob[] = [];
   const targets: Array<{
     audience: OrderNotificationAudience;

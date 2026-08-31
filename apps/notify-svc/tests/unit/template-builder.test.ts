@@ -73,6 +73,61 @@ describe('order notification templates', () => {
     );
   });
 
+  it('does not notify the intermediate automatic confirmation', () => {
+    const jobs = buildNotificationsForEvent({
+      id: 'event-auto-confirmed',
+      type: 'orders.order.status_changed',
+      payload: {
+        orderId: '101',
+        customerId: 201,
+        merchantId: 101,
+        courierId: null,
+        fulfillmentType: 'DELIVERY',
+        fromStatus: 'PLACED',
+        toStatus: 'CONFIRMED',
+        changedBy: 201,
+        changedAt: new Date().toISOString(),
+        automatic: true,
+      },
+    });
+
+    expect(jobs).toEqual([]);
+  });
+
+  it('keeps notifications for a manual confirmation', () => {
+    const jobs = buildNotificationsForEvent({
+      id: 'event-manual-confirmed',
+      type: 'orders.order.status_changed',
+      payload: {
+        orderId: '102',
+        customerId: 202,
+        merchantId: 102,
+        courierId: null,
+        fulfillmentType: 'DELIVERY',
+        fromStatus: 'PLACED',
+        toStatus: 'CONFIRMED',
+        changedBy: 302,
+        changedAt: new Date().toISOString(),
+      },
+    });
+
+    expect(jobs).toHaveLength(2);
+    expect(jobs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          userId: 202,
+          title: '¡Tu pedido fue confirmado!',
+          body: 'El comercio ya está preparando tu pedido.',
+        }),
+        expect.objectContaining({
+          userId: 102,
+          title: 'Pedido confirmado',
+          body: 'El pedido ya puede comenzar a prepararse.',
+        }),
+      ]),
+    );
+  });
+
   it('uses audience-specific natural copy for delivery status changes', () => {
     const jobs = buildNotificationsForEvent({
       id: 'event-4',
