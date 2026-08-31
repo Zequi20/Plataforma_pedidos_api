@@ -44,7 +44,7 @@ const CUSTOM_ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
 };
 
 const ASSIGNMENT_ALLOWED_STATUSES: OrderStatus[] = [OrderStatus.CONFIRMED];
-const ITEMS_UPDATE_ALLOWED_STATUSES: OrderStatus[] = [OrderStatus.PLACED, OrderStatus.CONFIRMED, OrderStatus.ASSIGNED];
+const ITEMS_UPDATE_ALLOWED_STATUSES: OrderStatus[] = [OrderStatus.PLACED, OrderStatus.CONFIRMED];
 const AUTO_ASSIGNMENT_LOCK_KEY = 'order-auto-assignment';
 const DEFAULT_AUTO_CONFIRMATION_DELAY_MS = 1_000;
 const DEFAULT_AUTO_ASSIGNMENT_DELAY_MS = 2_000;

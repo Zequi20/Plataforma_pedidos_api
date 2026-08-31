@@ -624,7 +624,7 @@ describe('Orders API', () => {
     expect(response.body.detail).toContain('allowed: PICKUP');
   });
 
-  it('rejects adding items after the assigned courier has picked up the order', async () => {
+  it('rejects adding items once a courier has been assigned', async () => {
     const created = await request()
       .post('/api/v1/orders')
       .set(customerHeaders())
@@ -635,26 +635,19 @@ describe('Orders API', () => {
     const orderId = created.body.id as number;
 
     const assigned = await waitForOrderStatus(orderId, OrderStatus.ASSIGNED);
-    const assignedCourierId = assigned.body.courier.id as number;
-    const assignedCourierToken =
-      assignedCourierId === 501 ? makeCourierToken() : makeOtherCourierToken();
-    const pickedUp = await request()
-      .patch(`/api/v1/orders/${orderId}/status`)
-      .set(courierHeaders(assignedCourierToken))
-      .send({
-        toStatus: OrderStatus.PICKED_UP,
-        expectedVersion: assigned.body.version,
-      })
-      .expect(200);
-
-    await request()
+    const response = await request()
       .patch(`/api/v1/orders/${orderId}/items`)
       .set(customerHeaders())
       .send({
-        expectedVersion: pickedUp.body.version,
+        expectedVersion: assigned.body.version,
         items: [{ productId: 1002, quantity: 1 }],
       })
       .expect(409);
+
+    expect(response.body).toMatchObject({
+      title: 'Order cannot be updated',
+      detail: 'Order status ASSIGNED does not allow adding items',
+    });
   });
 
   it('detects optimistic locking conflicts on stale status updates', async () => {

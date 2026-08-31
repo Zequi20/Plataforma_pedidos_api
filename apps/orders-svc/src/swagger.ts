@@ -578,7 +578,8 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
         },
         '/orders/{orderId}/items': {
           patch: {
-            summary: 'Add items to existing order',
+            summary: 'Add items to an order before courier assignment',
+            description: 'Items can only be added while the order is PLACED or CONFIRMED.',
             security: [{ bearerAuth: [] }],
             tags: ['Orders'],
             parameters: [
@@ -607,7 +608,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
                 },
               },
               '409': {
-                description: 'Version conflict or non-mutable order status',
+                description: 'Version conflict or order is no longer PLACED/CONFIRMED',
               },
             },
           },
