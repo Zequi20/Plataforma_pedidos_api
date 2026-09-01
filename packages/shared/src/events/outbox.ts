@@ -26,6 +26,8 @@ export const AUTH_EVENT_TYPES = {
 export const ORDER_EVENT_TYPES = {
   ORDER_CREATED: 'orders.order.created',
   ORDER_ASSIGNED: 'orders.order.assigned',
+  ORDER_OFFER_CREATED: 'orders.order.offer_created',
+  ORDER_OFFER_CLOSED: 'orders.order.offer_closed',
   ORDER_DELETED: 'orders.order.deleted',
   ORDER_ITEMS_UPDATED: 'orders.order.items_updated',
   ORDER_PRICE_CONFIRMED: 'orders.order.price_confirmed',

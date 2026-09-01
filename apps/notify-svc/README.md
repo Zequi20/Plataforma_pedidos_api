@@ -73,6 +73,7 @@ Swagger disponible en `/docs`.
 ## Streams procesados
 
 - `orders.order.created`: avisa a comercio y cliente.
+- `orders.order.offer_created`: avisa al repartidor elegido e incluye `offerId` y `expiresAt`.
 - `orders.order.assigned`: avisa a repartidor y cliente.
 - `orders.order.status_changed`: avisa a todos los participantes.
 - `auth.user.password_reset_requested`: notifica al usuario.

@@ -12,7 +12,7 @@ import { OrderService } from '../../src/modules/orders/order-service';
 import type { OrdersGateway } from '../../src/ws/orders-gateway';
 
 describe('OrderService preparation assignment', () => {
-  it('automatically assigns a catalog delivery when the merchant marks it prepared', async () => {
+  it('queues courier offers when the merchant marks a catalog delivery prepared', async () => {
     const timestamp = new Date('2026-08-27T12:00:00.000Z');
     let order = {
       id: 7001,
@@ -108,6 +108,7 @@ describe('OrderService preparation assignment', () => {
       emitToUser: vi.fn(),
       emitToMerchant: vi.fn(),
       emitToCourier: vi.fn(),
+      emitCourierOfferToCourier: vi.fn(),
       emitToAdmins: vi.fn(),
     } as unknown as OrdersGateway;
     const loadCandidates = vi.fn().mockResolvedValue([{ id: 501, userId: 401, isFavorite: true }]);
@@ -128,26 +129,23 @@ describe('OrderService preparation assignment', () => {
       merchantId: 101,
     });
 
-    expect(loadCandidates).toHaveBeenCalledWith(101);
-    expect(result.status).toBe(OrderStatus.ASSIGNED);
-    expect(result.courierId).toBe(501);
+    expect(loadCandidates).not.toHaveBeenCalled();
+    expect(result.status).toBe(OrderStatus.CONFIRMED);
+    expect(result.courierId).toBeNull();
     expect(result.statusHistory.map(history => history.toStatus)).toEqual([
       OrderStatus.CONFIRMED,
-      OrderStatus.ASSIGNED,
     ]);
-    expect(transaction.outboxEvent.create).toHaveBeenCalledTimes(2);
+    expect(transaction.outboxEvent.create).toHaveBeenCalledTimes(1);
     expect(transaction.automaticAssignmentJob.upsert).toHaveBeenCalledWith({
       where: { orderId: order.id },
       create: expect.objectContaining({ orderId: order.id, changedBy: 301 }),
       update: expect.objectContaining({ changedBy: 301, attempts: 0 }),
     });
-    expect(transaction.automaticAssignmentJob.deleteMany).toHaveBeenCalledWith({
-      where: { orderId: order.id },
-    });
+    expect(transaction.automaticAssignmentJob.deleteMany).not.toHaveBeenCalled();
     expect(gateway.emitToMerchant).toHaveBeenCalledWith(
       101,
-      'order.assigned',
-      expect.objectContaining({ status: OrderStatus.ASSIGNED, courierId: 501 }),
+      'order.updated',
+      expect.objectContaining({ status: OrderStatus.CONFIRMED, courierId: null }),
     );
   });
 });

@@ -43,6 +43,10 @@ describe('OrderService persistent automatic assignment', () => {
       automaticAssignmentJob: {
         deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
       },
+      courierOffer: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        findMany: vi.fn().mockResolvedValue([]),
+      },
     };
     const prisma = {
       ...transaction,
@@ -60,6 +64,7 @@ describe('OrderService persistent automatic assignment', () => {
       emitToUser: vi.fn(),
       emitToMerchant: vi.fn(),
       emitToCourier: vi.fn(),
+      emitCourierOfferToCourier: vi.fn(),
       emitToAdmins: vi.fn(),
     } as unknown as OrdersGateway;
     const authFailure = new Error('auth-svc unavailable');

@@ -13,6 +13,7 @@ export type Permission =
   | 'orders:read'
   | 'orders:manage'
   | 'orders:assign'
+  | 'orders:respond-offer'
   | 'orders:update-items'
   | 'orders:update-status'
   | 'products:create'
@@ -43,6 +44,7 @@ const ROLE_PERMISSIONS: Record<RoleName, Permission[]> = {
     'orders:read',
     'orders:manage',
     'orders:assign',
+    'orders:respond-offer',
     'orders:update-items',
     'orders:update-status',
     'products:create',
@@ -67,7 +69,13 @@ const ROLE_PERMISSIONS: Record<RoleName, Permission[]> = {
     'notifications:send',
     'notifications:read',
   ],
-  COURIER: ['orders:read', 'orders:update-status', 'products:read', 'notifications:read'],
+  COURIER: [
+    'orders:read',
+    'orders:respond-offer',
+    'orders:update-status',
+    'products:read',
+    'notifications:read',
+  ],
   CUSTOMER: [
     'auth.users:read',
     'orders:create',

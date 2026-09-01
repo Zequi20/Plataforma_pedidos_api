@@ -169,6 +169,55 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               'history',
             ],
           },
+          CourierOffer: {
+            type: 'object',
+            properties: {
+              id: { type: 'integer', format: 'int32' },
+              orderId: { type: 'integer', format: 'int32' },
+              courierId: { type: 'integer', format: 'int32' },
+              round: { type: 'integer', minimum: 1 },
+              sequence: { type: 'integer', minimum: 1 },
+              merchantFavorite: { type: 'boolean' },
+              status: {
+                type: 'string',
+                enum: ['PENDING', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'CANCELLED'],
+              },
+              offeredAt: { type: 'string', format: 'date-time' },
+              expiresAt: { type: 'string', format: 'date-time' },
+              respondedAt: { type: ['string', 'null'], format: 'date-time' },
+              order: { $ref: '#/components/schemas/Order' },
+            },
+            required: [
+              'id',
+              'orderId',
+              'courierId',
+              'round',
+              'sequence',
+              'merchantFavorite',
+              'status',
+              'offeredAt',
+              'expiresAt',
+              'respondedAt',
+            ],
+          },
+          CurrentCourierOfferResponse: {
+            type: 'object',
+            properties: {
+              data: {
+                oneOf: [{ $ref: '#/components/schemas/CourierOffer' }, { type: 'null' }],
+              },
+              serverNow: { type: 'string', format: 'date-time' },
+            },
+            required: ['data', 'serverNow'],
+          },
+          CourierOfferStatusResponse: {
+            type: 'object',
+            properties: {
+              data: { $ref: '#/components/schemas/CourierOffer' },
+              serverNow: { type: 'string', format: 'date-time' },
+            },
+            required: ['data', 'serverNow'],
+          },
           CreateOrderRequest: {
             type: 'object',
             properties: {
@@ -319,6 +368,78 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
         },
       },
       paths: {
+        '/courier-offers/current': {
+          get: {
+            summary: 'Get the authenticated courier current pending offer',
+            security: [{ bearerAuth: [] }],
+            tags: ['Courier offers'],
+            responses: {
+              '200': {
+                description: 'Current non-expired offer or null, plus authoritative server time',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/CurrentCourierOfferResponse' },
+                  },
+                },
+              },
+              '403': { description: 'Actor is not a courier' },
+            },
+          },
+        },
+        '/courier-offers/{offerId}/accept': {
+          post: {
+            summary: 'Accept a pending courier offer and atomically assign its order',
+            security: [{ bearerAuth: [] }],
+            tags: ['Courier offers'],
+            parameters: [
+              {
+                name: 'offerId',
+                in: 'path',
+                required: true,
+                schema: { type: 'integer', format: 'int32' },
+              },
+            ],
+            responses: {
+              '200': {
+                description: 'Order assigned to the authenticated courier',
+                content: {
+                  'application/json': { schema: { $ref: '#/components/schemas/Order' } },
+                },
+              },
+              '403': { description: 'Offer belongs to another courier' },
+              '404': { description: 'Offer not found' },
+              '409': { description: 'Offer expired/closed or order already assigned' },
+            },
+          },
+        },
+        '/courier-offers/{offerId}/reject': {
+          post: {
+            summary: 'Reject a pending courier offer and immediately continue the cycle',
+            security: [{ bearerAuth: [] }],
+            tags: ['Courier offers'],
+            parameters: [
+              {
+                name: 'offerId',
+                in: 'path',
+                required: true,
+                schema: { type: 'integer', format: 'int32' },
+              },
+            ],
+            responses: {
+              '200': {
+                description: 'Offer rejected',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/CourierOfferStatusResponse' },
+                  },
+                },
+              },
+              '403': { description: 'Offer belongs to another courier' },
+              '404': { description: 'Offer not found' },
+              '409': { description: 'Offer expired or already closed' },
+            },
+          },
+        },
         '/orders': {
           post: {
             summary: 'Create order',
@@ -343,8 +464,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
                 },
               },
               '409': {
-                description:
-                  'Incompatible fulfillment or no available online courier for a DELIVERY order',
+                description: 'Incompatible fulfillment',
               },
             },
           },
@@ -464,15 +584,12 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
             responses: {
               '201': {
                 description:
-                  'Custom delivery order created and assigned to an available online courier with the lowest workload',
+                  'Custom delivery order created; courier offers start after automatic confirmation',
                 content: {
                   'application/json': {
                     schema: { $ref: '#/components/schemas/Order' },
                   },
                 },
-              },
-              '409': {
-                description: 'No available online couriers exist for automatic assignment',
               },
             },
           },

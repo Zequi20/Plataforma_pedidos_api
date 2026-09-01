@@ -43,6 +43,14 @@ interface OrderAssignedPayload {
   assignedAt: string;
 }
 
+interface OrderOfferCreatedPayload {
+  offerId: number | string;
+  orderId: string;
+  courierUserId: number | string;
+  expiresAt: string;
+  fulfillmentType?: string;
+}
+
 interface OrderStatusChangedPayload {
   orderId: string;
   customerId?: number | string;
@@ -88,6 +96,8 @@ const buildOrderNotifications = (event: StreamEvent): NotificationJob[] => {
       return buildOrderCreated(event as StreamEvent<OrderCreatedPayload>);
     case 'orders.order.assigned':
       return buildOrderAssigned(event as StreamEvent<OrderAssignedPayload>);
+    case 'orders.order.offer_created':
+      return buildOrderOfferCreated(event as StreamEvent<OrderOfferCreatedPayload>);
     case 'orders.order.status_changed':
       return buildOrderStatusChanged(event as StreamEvent<OrderStatusChangedPayload>);
     case 'orders.order.price_confirmed':
@@ -95,6 +105,32 @@ const buildOrderNotifications = (event: StreamEvent): NotificationJob[] => {
     default:
       return [];
   }
+};
+
+const buildOrderOfferCreated = ({
+  payload,
+}: StreamEvent<OrderOfferCreatedPayload>): NotificationJob[] => {
+  const courierUserId = Number(payload.courierUserId);
+  if (!Number.isFinite(courierUserId)) {
+    return [];
+  }
+
+  return [
+    {
+      userId: courierUserId,
+      template: 'order.offer.courier',
+      channel: NOTIFICATION_CHANNEL.push,
+      title: 'Nuevo pedido disponible',
+      body: 'Tienes una oferta de entrega. Acéptala antes de que expire.',
+      data: {
+        offerId: String(payload.offerId),
+        orderId: payload.orderId,
+        status: 'PENDING',
+        expiresAt: payload.expiresAt,
+        ...(payload.fulfillmentType ? { fulfillmentType: payload.fulfillmentType } : {}),
+      },
+    },
+  ];
 };
 
 const buildAuthNotifications = (event: StreamEvent): NotificationJob[] => {

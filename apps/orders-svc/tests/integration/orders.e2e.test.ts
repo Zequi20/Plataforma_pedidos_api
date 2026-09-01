@@ -107,6 +107,22 @@ interface AssignedOrderReference {
   otherCourierToken: string;
 }
 
+interface CourierOfferReference {
+  id: number;
+  orderId: number;
+  courierId: number;
+  round: number;
+  sequence: number;
+  merchantFavorite: boolean;
+  status: string;
+  offeredAt: string;
+  expiresAt: string;
+  order: {
+    status: OrderStatus;
+    courier: { id: number } | null;
+  };
+}
+
 const waitForOrderStatus = async (
   orderId: number,
   status: OrderStatus,
@@ -124,10 +140,57 @@ const waitForOrderStatus = async (
       return response;
     }
 
+    if (status === OrderStatus.ASSIGNED) {
+      for (const token of [makeCourierToken(), makeOtherCourierToken()]) {
+        const currentOffer = await request()
+          .get('/api/v1/courier-offers/current')
+          .set(courierHeaders(token))
+          .expect(200);
+        if (currentOffer.body.data?.orderId !== orderId) {
+          continue;
+        }
+
+        const accepted = await request()
+          .post(`/api/v1/courier-offers/${String(currentOffer.body.data.id)}/accept`)
+          .set(courierHeaders(token));
+        if (accepted.status === 200) {
+          return accepted;
+        }
+      }
+    }
+
     await new Promise(resolve => setTimeout(resolve, 10));
   }
 
   throw new Error(`Timed out waiting for order ${String(orderId)} to reach ${status}`);
+};
+
+const waitForCourierOffer = async (
+  orderId: number,
+  minimumRound = 1,
+): Promise<{ offer: CourierOfferReference; token: string }> => {
+  const deadline = Date.now() + 2_000;
+
+  while (Date.now() < deadline) {
+    for (const token of [makeCourierToken(), makeOtherCourierToken()]) {
+      const response = await request()
+        .get('/api/v1/courier-offers/current')
+        .set(courierHeaders(token))
+        .expect(200);
+      if (
+        response.body.data?.orderId === orderId &&
+        Number(response.body.data.round) >= minimumRound
+      ) {
+        return { offer: response.body.data as CourierOfferReference, token };
+      }
+    }
+
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+
+  throw new Error(
+    `Timed out waiting for a courier offer for order ${String(orderId)} in round ${String(minimumRound)}`,
+  );
 };
 
 const createAssignedOrder = async (): Promise<AssignedOrderReference> => {
@@ -193,7 +256,7 @@ describe('Orders API', () => {
     expect(response.body.detail).toBe('Only admins can query all orders');
   });
 
-  it('automatically assigns catalog delivery orders to an active courier', async () => {
+  it('offers catalog delivery orders and assigns only after courier acceptance', async () => {
     const created = await request()
       .post('/api/v1/orders')
       .set(customerHeaders())
@@ -244,6 +307,85 @@ describe('Orders API', () => {
     });
   });
 
+  it('lets only the selected courier reject an offer and immediately advances to the next one', async () => {
+    const created = await request()
+      .post('/api/v1/orders')
+      .set(customerHeaders())
+      .set('idempotency-key', makeIdempotencyKey())
+      .send(createOrderPayload())
+      .expect(201);
+
+    const first = await waitForCourierOffer(created.body.id as number);
+    expect(first.offer).toMatchObject({
+      orderId: created.body.id,
+      status: 'PENDING',
+      round: 1,
+      sequence: 1,
+      order: {
+        status: OrderStatus.CONFIRMED,
+        courier: null,
+      },
+    });
+    expect(Date.parse(first.offer.expiresAt)).toBeGreaterThan(
+      Date.parse(first.offer.offeredAt),
+    );
+
+    const otherToken =
+      first.token === makeCourierToken() ? makeOtherCourierToken() : makeCourierToken();
+    const forbidden = await request()
+      .post(`/api/v1/courier-offers/${String(first.offer.id)}/accept`)
+      .set(courierHeaders(otherToken))
+      .expect(403);
+    expect(forbidden.body.code).toBe('OFFER_NOT_OWNED');
+
+    const rejected = await request()
+      .post(`/api/v1/courier-offers/${String(first.offer.id)}/reject`)
+      .set(courierHeaders(first.token))
+      .expect(200);
+    expect(rejected.body.data.status).toBe('REJECTED');
+
+    const second = await waitForCourierOffer(created.body.id as number);
+    expect(second.offer.id).not.toBe(first.offer.id);
+    expect(second.offer.courierId).not.toBe(first.offer.courierId);
+    expect(second.offer).toMatchObject({ round: 1, sequence: 2, status: 'PENDING' });
+
+    const assigned = await request()
+      .post(`/api/v1/courier-offers/${String(second.offer.id)}/accept`)
+      .set(courierHeaders(second.token))
+      .expect(200);
+    expect(assigned.body.status).toBe(OrderStatus.ASSIGNED);
+    expect(assigned.body.courier.id).toBe(second.offer.courierId);
+  });
+
+  it('expires unanswered offers and starts another round after every courier was tried', async () => {
+    const created = await request()
+      .post('/api/v1/orders')
+      .set(customerHeaders())
+      .set('idempotency-key', makeIdempotencyKey())
+      .send(createOrderPayload())
+      .expect(201);
+
+    const firstRoundOffer = await waitForCourierOffer(created.body.id as number);
+    const secondRoundOffer = await waitForCourierOffer(created.body.id as number, 2);
+
+    expect(secondRoundOffer.offer.round).toBe(2);
+    expect(secondRoundOffer.offer.sequence).toBe(1);
+
+    const prisma = await getPrisma();
+    const firstRound = await prisma.courierOffer.findMany({
+      where: { orderId: created.body.id as number, round: 1 },
+      orderBy: { sequence: 'asc' },
+    });
+    expect(firstRound).toHaveLength(2);
+    expect(firstRound.every(offer => offer.status === 'EXPIRED')).toBe(true);
+    expect(firstRound[0]?.id).toBe(firstRoundOffer.offer.id);
+
+    await request()
+      .post(`/api/v1/courier-offers/${String(secondRoundOffer.offer.id)}/accept`)
+      .set(courierHeaders(secondRoundOffer.token))
+      .expect(200);
+  });
+
   it('waits for preparation before assigning orders for merchants using the manual flow', async () => {
     const created = await request()
       .post('/api/v1/orders')
@@ -275,9 +417,12 @@ describe('Orders API', () => {
       })
       .expect(200);
 
-    expect(prepared.body.status).toBe(OrderStatus.ASSIGNED);
-    expect([501, 502]).toContain(prepared.body.courier.id);
-    expect(prepared.body.history).toMatchObject([
+    expect(prepared.body.status).toBe(OrderStatus.CONFIRMED);
+    expect(prepared.body.courier).toBeNull();
+
+    const assigned = await waitForOrderStatus(created.body.id as number, OrderStatus.ASSIGNED);
+    expect([501, 502]).toContain(assigned.body.courier.id);
+    expect(assigned.body.history).toMatchObject([
       { fromStatus: null, toStatus: OrderStatus.PLACED },
       { fromStatus: OrderStatus.PLACED, toStatus: OrderStatus.CONFIRMED },
       { fromStatus: OrderStatus.CONFIRMED, toStatus: OrderStatus.ASSIGNED },
@@ -309,7 +454,7 @@ describe('Orders API', () => {
     expect([501, 502]).toContain(assigned.body.courier.id);
   });
 
-  it('automatically assigns, confirms the price and picks up a custom delivery', async () => {
+  it('accepts, confirms the price and picks up a custom delivery', async () => {
     const created = await request()
       .post('/api/v1/orders/custom')
       .set(customerHeaders())

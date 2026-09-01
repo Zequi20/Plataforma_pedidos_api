@@ -55,6 +55,9 @@ const bootstrap = async (): Promise<void> => {
     {
       confirmationDelayMs: env.AUTO_ASSIGNMENT_CONFIRMATION_DELAY_MS,
       assignmentDelayMs: env.AUTO_ASSIGNMENT_DELAY_MS,
+      offerTimeoutMs: env.COURIER_OFFER_TIMEOUT_MS,
+      roundDelayMs: env.COURIER_OFFER_ROUND_DELAY_MS,
+      noCourierRetryMs: env.COURIER_OFFER_NO_COURIER_RETRY_MS,
     },
     merchantId => loadOperationalCourierCandidates(authClient, merchantId),
     merchantId => loadMerchantAutomaticConfirmation(authClient, merchantId),

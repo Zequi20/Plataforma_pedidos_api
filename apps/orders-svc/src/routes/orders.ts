@@ -19,10 +19,15 @@ import {
   type OrderReferenceLookup,
 } from '../modules/orders/order-presenter';
 import {
+  presentCourierOffer,
+  presentCurrentCourierOffer,
+} from '../modules/orders/courier-offer-presenter';
+import {
   type AddOrderItemsInput,
   OrderService,
   type AssignCourierInput,
   type ConfirmCustomPriceInput,
+  type CourierOfferResponseInput,
   type CreateCustomOrderInput,
   type CreateOrderInput,
   type ListOrdersFilters,
@@ -228,6 +233,39 @@ const requireOrderId = (params: { orderId?: string }): number => {
   }
 
   return numericIdSchema.parse(params.orderId);
+};
+
+const requireOfferId = (params: { offerId?: string }): number => {
+  if (!params.offerId) {
+    throw new HttpError(400, {
+      title: 'Invalid request',
+      detail: 'Courier offer identifier is required',
+    });
+  }
+
+  return numericIdSchema.parse(params.offerId);
+};
+
+const toCourierOfferResponseInput = (
+  offerId: number,
+  actor: AuthenticatedUser,
+): CourierOfferResponseInput => {
+  return {
+    offerId,
+    actorId: actor.id,
+    courierId: requireCourierId(actor),
+  };
+};
+
+const requireCourierId = (actor: AuthenticatedUser): number => {
+  if (!actor.roles.includes('COURIER') || !actor.courierId) {
+    throw new HttpError(403, {
+      title: 'Forbidden',
+      detail: 'Only couriers can access courier offers',
+    });
+  }
+
+  return actor.courierId;
 };
 
 const persistIdempotencyRecord = async (
@@ -586,12 +624,10 @@ const toCreateOrderInput = (
   actor: AuthenticatedUser,
   items: OrderItemInput[],
   currency: string,
-  courierCandidates: CreateOrderInput['courierCandidates'],
   autoConfirmOrders: boolean,
 ): CreateOrderInput => ({
   merchantId: body.merchantId,
   customerId: actor.id,
-  courierCandidates,
   autoConfirmOrders,
   fulfillmentType: body.fulfillmentType,
   address: normalizeAddress(body.address),
@@ -604,10 +640,8 @@ const toCreateOrderInput = (
 const toCreateCustomOrderInput = (
   body: CreateCustomOrderBody,
   actor: AuthenticatedUser,
-  courierCandidates: CreateCustomOrderInput['courierCandidates'],
 ): CreateCustomOrderInput => ({
   customerId: actor.id,
-  courierCandidates,
   customRequest: {
     origin: body.origin,
     productDescription: body.productDescription,
@@ -780,6 +814,9 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
       {
         confirmationDelayMs: env.AUTO_ASSIGNMENT_CONFIRMATION_DELAY_MS,
         assignmentDelayMs: env.AUTO_ASSIGNMENT_DELAY_MS,
+        offerTimeoutMs: env.COURIER_OFFER_TIMEOUT_MS,
+        roundDelayMs: env.COURIER_OFFER_ROUND_DELAY_MS,
+        noCourierRetryMs: env.COURIER_OFFER_NO_COURIER_RETRY_MS,
       },
       merchantId => loadOperationalCourierCandidates(deps.authClient, merchantId),
     );
@@ -806,6 +843,51 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
       keyPrefix: `${env.SERVICE_NAME}:tracking:update`,
       limit: 120,
       windowMs: 60_000,
+    }),
+  );
+
+  router.get(
+    '/courier-offers/current',
+    deps.authenticate,
+    ensurePermission('orders:respond-offer'),
+    wrapAsync(async (req, res) => {
+      const actor = requireActor(req);
+      const offer = await orderService.getCurrentCourierOffer(requireCourierId(actor));
+      res.status(200).json({
+        data: offer ? presentCurrentCourierOffer(offer) : null,
+        serverNow: new Date().toISOString(),
+      });
+    }),
+  );
+
+  router.post(
+    '/courier-offers/:offerId/accept',
+    deps.authenticate,
+    ensurePermission('orders:respond-offer'),
+    mutateOrderLimiter,
+    wrapAsync(async (req, res) => {
+      const actor = requireActor(req);
+      const order = await orderService.acceptCourierOffer(
+        toCourierOfferResponseInput(requireOfferId(req.params), actor),
+      );
+      res.status(200).json(presentOrder(order));
+    }),
+  );
+
+  router.post(
+    '/courier-offers/:offerId/reject',
+    deps.authenticate,
+    ensurePermission('orders:respond-offer'),
+    mutateOrderLimiter,
+    wrapAsync(async (req, res) => {
+      const actor = requireActor(req);
+      const offer = await orderService.rejectCourierOffer(
+        toCourierOfferResponseInput(requireOfferId(req.params), actor),
+      );
+      res.status(200).json({
+        data: presentCourierOffer(offer),
+        serverNow: new Date().toISOString(),
+      });
     }),
   );
 
@@ -837,7 +919,7 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
 
       const automaticAssignmentContext = requiresAutomaticCourierAssignment(body.fulfillmentType)
         ? await loadCatalogAutomaticAssignmentContext(deps.authClient, body.merchantId)
-        : { courierCandidates: [], autoConfirmOrders: false };
+        : { autoConfirmOrders: false };
 
       const order = await orderService.createOrder(
         toCreateOrderInput(
@@ -845,7 +927,6 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
           actor,
           validated.items,
           validated.currency,
-          automaticAssignmentContext.courierCandidates,
           automaticAssignmentContext.autoConfirmOrders,
         ),
       );
@@ -871,10 +952,7 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
     wrapAsync(async (req, res) => {
       const actor = requireActor(req);
       const body = createCustomOrderSchema.parse(req.body);
-      const courierCandidates = await loadOperationalCourierCandidates(deps.authClient, null);
-      const order = await orderService.createCustomOrder(
-        toCreateCustomOrderInput(body, actor, courierCandidates),
-      );
+      const order = await orderService.createCustomOrder(toCreateCustomOrderInput(body, actor));
       const response = presentOrder(order);
 
       await persistIdempotencyRecord(

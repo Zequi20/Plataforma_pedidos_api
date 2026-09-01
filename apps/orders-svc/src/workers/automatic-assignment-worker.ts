@@ -9,6 +9,7 @@ interface AutomaticAssignmentProcessor {
   processAutomaticAssignmentJob(
     orderId: number,
     changedBy: number,
+    round: number,
   ): Promise<AutomaticAssignmentJobProcessingResult>;
   recoverAutomaticAssignmentJobs(limit?: number): Promise<number>;
 }
@@ -87,6 +88,7 @@ export const startAutomaticAssignmentWorker = ({
       select: {
         orderId: true,
         changedBy: true,
+        round: true,
         attempts: true,
       },
     });
@@ -112,7 +114,11 @@ export const startAutomaticAssignmentWorker = ({
       }
 
       try {
-        const result = await processor.processAutomaticAssignmentJob(job.orderId, job.changedBy);
+        const result = await processor.processAutomaticAssignmentJob(
+          job.orderId,
+          job.changedBy,
+          job.round,
+        );
         if (result.outcome === 'completed') {
           await prisma.automaticAssignmentJob.deleteMany({
             where: { orderId: job.orderId, lockToken },
@@ -128,6 +134,7 @@ export const startAutomaticAssignmentWorker = ({
             lockedAt: null,
             lockToken: null,
             lastError: null,
+            ...(result.round ? { round: result.round } : {}),
           },
         });
       } catch (error) {

@@ -35,7 +35,7 @@ describe('automatic assignment worker', () => {
   it('processes a due job immediately after the worker starts', async () => {
     const findMany = vi
       .fn()
-      .mockResolvedValueOnce([{ orderId: 91, changedBy: 201, attempts: 0 }])
+      .mockResolvedValueOnce([{ orderId: 91, changedBy: 201, round: 1, attempts: 0 }])
       .mockResolvedValue([]);
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
     const deleteMany = vi.fn().mockResolvedValue({ count: 1 });
@@ -61,7 +61,7 @@ describe('automatic assignment worker', () => {
     await waitFor(() => expect(deleteMany).toHaveBeenCalledTimes(1));
     await worker.stop();
 
-    expect(processor.processAutomaticAssignmentJob).toHaveBeenCalledWith(91, 201);
+    expect(processor.processAutomaticAssignmentJob).toHaveBeenCalledWith(91, 201, 1);
     expect(deleteMany).toHaveBeenCalledWith({
       where: { orderId: 91, lockToken: expect.any(String) },
     });
@@ -70,7 +70,7 @@ describe('automatic assignment worker', () => {
   it('releases the job with exponential backoff after a transient failure', async () => {
     const findMany = vi
       .fn()
-      .mockResolvedValueOnce([{ orderId: 92, changedBy: 202, attempts: 2 }])
+      .mockResolvedValueOnce([{ orderId: 92, changedBy: 202, round: 1, attempts: 2 }])
       .mockResolvedValue([]);
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
     const prisma = {
@@ -127,7 +127,7 @@ describe('automatic assignment worker', () => {
       automaticAssignmentJob: {
         findMany: vi
           .fn()
-          .mockResolvedValueOnce([{ orderId: 93, changedBy: 203, attempts: 0 }])
+          .mockResolvedValueOnce([{ orderId: 93, changedBy: 203, round: 1, attempts: 0 }])
           .mockResolvedValue([]),
         updateMany: vi.fn().mockResolvedValue({ count: 0 }),
         deleteMany: vi.fn(),
@@ -153,5 +153,45 @@ describe('automatic assignment worker', () => {
     await worker.stop();
 
     expect(processor.processAutomaticAssignmentJob).not.toHaveBeenCalled();
+  });
+
+  it('persists the next round when every courier was already offered the order', async () => {
+    const findMany = vi
+      .fn()
+      .mockResolvedValueOnce([{ orderId: 94, changedBy: 204, round: 1, attempts: 0 }])
+      .mockResolvedValue([]);
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const prisma = {
+      automaticAssignmentJob: {
+        findMany,
+        updateMany,
+        deleteMany: vi.fn(),
+      },
+    } as unknown as PrismaClient;
+    const processor = {
+      recoverAutomaticAssignmentJobs: vi.fn().mockResolvedValue(0),
+      processAutomaticAssignmentJob: vi
+        .fn()
+        .mockResolvedValue({ outcome: 'reschedule', delayMs: 50, round: 2 }),
+    };
+
+    const worker = startAutomaticAssignmentWorker({
+      prisma,
+      logger,
+      processor,
+      intervalMs: 1_000,
+      retryInitialDelayMs: 100,
+      retryMaxDelayMs: 1_000,
+      lockTimeoutMs: 5_000,
+      reconcileIntervalMs: 30_000,
+    });
+
+    await waitFor(() => expect(updateMany).toHaveBeenCalledTimes(2));
+    await worker.stop();
+
+    expect(updateMany.mock.calls[1]?.[0]).toMatchObject({
+      where: { orderId: 94, lockToken: expect.any(String) },
+      data: { round: 2, attempts: 0, lockedAt: null, lockToken: null },
+    });
   });
 });

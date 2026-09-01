@@ -36,28 +36,14 @@ export const loadCatalogAutomaticAssignmentContext = async (
   authClient: AuthClient,
   merchantId: number,
 ): Promise<{
-  courierCandidates: CourierAssignmentCandidate[];
   autoConfirmOrders: boolean;
 }> => {
   const references = await authClient.lookupReferences({
     merchantIds: [merchantId],
-    allCouriers: true,
-    favoriteForMerchantId: merchantId,
   });
   const merchant = references.merchants.find(candidate => candidate.id === merchantId);
 
   return {
     autoConfirmOrders: merchant?.autoConfirmOrders === true,
-    courierCandidates: references.couriers.flatMap(courier =>
-      courier.user?.id
-        ? [
-            {
-              id: courier.id,
-              userId: courier.user.id,
-              isFavorite: courier.isFavorite === true,
-            },
-          ]
-        : [],
-    ),
   };
 };

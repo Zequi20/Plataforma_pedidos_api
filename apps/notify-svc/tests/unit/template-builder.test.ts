@@ -73,6 +73,37 @@ describe('order notification templates', () => {
     );
   });
 
+  it('notifies the selected courier about a time-limited order offer', () => {
+    const expiresAt = new Date(Date.now() + 20_000).toISOString();
+    const jobs = buildNotificationsForEvent({
+      id: 'event-offer',
+      type: 'orders.order.offer_created',
+      payload: {
+        offerId: 91,
+        orderId: '101',
+        courierId: 501,
+        courierUserId: 401,
+        fulfillmentType: 'DELIVERY',
+        expiresAt,
+      },
+    });
+
+    expect(jobs).toEqual([
+      expect.objectContaining({
+        userId: 401,
+        template: 'order.offer.courier',
+        title: 'Nuevo pedido disponible',
+        data: {
+          offerId: '91',
+          orderId: '101',
+          status: 'PENDING',
+          expiresAt,
+          fulfillmentType: 'DELIVERY',
+        },
+      }),
+    ]);
+  });
+
   it('does not notify the intermediate automatic confirmation', () => {
     const jobs = buildNotificationsForEvent({
       id: 'event-auto-confirmed',

@@ -36,12 +36,16 @@ describe('OrderService deletion realtime events', () => {
       statusHistory: [],
     };
     const transaction = {
+      $executeRaw: vi.fn().mockResolvedValue(0),
       order: {
         findUnique: vi.fn().mockResolvedValue(order),
         delete: vi.fn().mockResolvedValue(order),
       },
       outboxEvent: {
         create: vi.fn().mockResolvedValue({ id: 1 }),
+      },
+      courierOffer: {
+        findMany: vi.fn().mockResolvedValue([]),
       },
     };
     const prisma = {

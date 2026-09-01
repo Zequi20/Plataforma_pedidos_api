@@ -33,7 +33,9 @@ Flujo DELIVERY:
 - `Create order`
 - `Create order (service item)` (opcional para probar servicios)
 - `Add items to order`
-- El pedido se crea en `PLACED`, pasa a `CONFIRMED` después de 1 segundo y a `ASSIGNED` 2 segundos más tarde
+- El pedido se crea en `PLACED`, pasa a `CONFIRMED` y luego genera una oferta temporal
+- La colección externa debe incorporar `Get current courier offer` y `Accept courier offer` o `Reject courier offer` con token de repartidor
+- El pedido pasa a `ASSIGNED` únicamente cuando el repartidor acepta
 - `Update status to PICKED_UP`
 - `Update status to DELIVERED`
 
@@ -70,7 +72,7 @@ Verificación:
 - Catálogo: `merchant_id`, `merchant_name`, `merchant_contact_email`, `merchant_delivery_cost`, `merchant_is_open`, `product_id`, `product_sku`, `product_name`, `product_price`, `product_currency`, `product_type`, `service_id`, `service_sku`, `service_name`, `service_price`, `service_currency`
 - Importación de catálogo: `products_import_processed`, `products_import_created`, `products_import_failed`
 - Couriers: `courier_user_id`, `courier_id`, `courier_name`, `courier_expand` (los perfiles son universales)
-- Orders delivery: `order_id`, `order_version`, `order_expand`
+- Orders delivery: `order_id`, `order_version`, `order_expand`, `courier_offer_id`
 - Orders pickup: `pickup_order_id`, `pickup_order_version`
 - Notify: `fcm_token`, `device_platform`
 - Utilitarias: `idempotency_key`, `reset_token`
@@ -86,7 +88,7 @@ Verificación:
   - Salud: `/health` (fuera de `/api/v1`)
 
 - **products-svc** (`/api/v1`): `/products`, `/products/import`, `/products/:productId` (soporta `type=PRODUCT|SERVICE`); salud `/health`
-- **orders-svc** (`/api/v1`): `/orders`, `/orders/:orderId`, `/orders/:orderId/items`, `/orders/:orderId/status`, `/orders/:orderId/assign`; salud `/health`
+- **orders-svc** (`/api/v1`): `/orders`, `/orders/:orderId`, `/orders/:orderId/items`, `/orders/:orderId/status`, `/orders/:orderId/assign`, `/courier-offers/current`, `/courier-offers/:offerId/accept`, `/courier-offers/:offerId/reject`; salud `/health`
 - **notify-svc** (`/api/v1`): `/devices/register`, `/devices/:token`, `/notify/test`, `/ws/ping`; salud `/health`
 
 ## Notas

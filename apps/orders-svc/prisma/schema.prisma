@@ -40,6 +40,14 @@ enum OutboxStatus {
   FAILED
 }
 
+enum CourierOfferStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  EXPIRED
+  CANCELLED
+}
+
 model Order {
   id                           Int                  @id @default(autoincrement())
   customerId                   Int
@@ -63,6 +71,7 @@ model Order {
 
   statusHistory          OrderStatusHistory[]
   automaticAssignmentJob AutomaticAssignmentJob?
+  courierOffers          CourierOffer[]
 
   @@unique([id, version])
   @@index([customerId])
@@ -75,6 +84,7 @@ model AutomaticAssignmentJob {
   orderId       Int       @id
   changedBy     Int
   nextAttemptAt DateTime
+  round         Int       @default(1)
   attempts      Int       @default(0)
   lockedAt      DateTime?
   lockToken     String?
@@ -85,6 +95,28 @@ model AutomaticAssignmentJob {
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@index([nextAttemptAt, lockedAt])
+}
+
+model CourierOffer {
+  id               Int                @id @default(autoincrement())
+  orderId          Int
+  courierId        Int
+  courierUserId    Int
+  round            Int
+  sequence         Int
+  merchantFavorite Boolean            @default(false)
+  status           CourierOfferStatus @default(PENDING)
+  offeredAt        DateTime           @default(now())
+  expiresAt        DateTime
+  respondedAt      DateTime?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, round, courierId])
+  @@index([orderId, status, expiresAt])
+  @@index([courierId, status, expiresAt])
 }
 
 model OrderStatusHistory {

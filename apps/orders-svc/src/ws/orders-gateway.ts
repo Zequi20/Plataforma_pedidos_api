@@ -42,6 +42,21 @@ export interface CourierLocationRealtimePayload {
   receivedAt: string;
 }
 
+export interface CourierOfferRealtimePayload {
+  id: number;
+  orderId: string;
+  courierId: number;
+  status: string;
+  round: number;
+  sequence: number;
+  merchantFavorite: boolean;
+  offeredAt: string;
+  expiresAt: string;
+  respondedAt: string | null;
+  serverNow: string;
+  snapshot?: unknown;
+}
+
 interface OrdersJoinPayload {
   orderId?: number | string;
 }
@@ -249,6 +264,17 @@ export class OrdersGateway {
   }
 
   emitToCourier(courierId: number, event: string, payload: OrderRealtimePayload): void {
+    if (!this.io) {
+      return;
+    }
+    this.io.to(this.courierRoom(courierId)).emit(event, payload);
+  }
+
+  emitCourierOfferToCourier(
+    courierId: number,
+    event: string,
+    payload: CourierOfferRealtimePayload,
+  ): void {
     if (!this.io) {
       return;
     }

@@ -1,6 +1,14 @@
 import { createHash } from 'node:crypto';
 
-import { OrderFulfillmentType, OrderStatus, OrderType, PriceStatus, Prisma, type PrismaClient } from '#prisma/client';
+import {
+  CourierOfferStatus,
+  OrderFulfillmentType,
+  OrderStatus,
+  OrderType,
+  PriceStatus,
+  Prisma,
+  type PrismaClient,
+} from '#prisma/client';
 import type { Logger } from '@apipedidos/shared';
 
 import {
@@ -11,14 +19,18 @@ import {
   type RoleName
 } from '@apipedidos/shared';
 
-import type { OrdersGateway, OrderRealtimePayload } from '../../ws/orders-gateway';
+import type {
+  CourierOfferRealtimePayload,
+  OrdersGateway,
+  OrderRealtimePayload,
+} from '../../ws/orders-gateway';
 import { selectLeastLoadedCourier, type CourierAssignmentCandidate } from './courier-assignment';
 import { requiresAutomaticCourierAssignment } from './order-fulfillment';
 import { OrderRepository } from './order-repository';
 
 const DELIVERY_ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   PLACED: [OrderStatus.CONFIRMED, OrderStatus.CANCELED],
-  CONFIRMED: [OrderStatus.ASSIGNED, OrderStatus.CANCELED],
+  CONFIRMED: [OrderStatus.CANCELED],
   ASSIGNED: [OrderStatus.PICKED_UP, OrderStatus.CANCELED],
   PICKED_UP: [OrderStatus.DELIVERED],
   DELIVERED: [],
@@ -48,10 +60,16 @@ const ITEMS_UPDATE_ALLOWED_STATUSES: OrderStatus[] = [OrderStatus.PLACED, OrderS
 const AUTO_ASSIGNMENT_LOCK_KEY = 'order-auto-assignment';
 const DEFAULT_AUTO_CONFIRMATION_DELAY_MS = 1_000;
 const DEFAULT_AUTO_ASSIGNMENT_DELAY_MS = 2_000;
+const DEFAULT_COURIER_OFFER_TIMEOUT_MS = 20_000;
+const DEFAULT_COURIER_OFFER_ROUND_DELAY_MS = 5_000;
+const DEFAULT_COURIER_OFFER_NO_COURIER_RETRY_MS = 10_000;
 
 export interface AutomaticAssignmentTiming {
   confirmationDelayMs: number;
   assignmentDelayMs: number;
+  offerTimeoutMs: number;
+  roundDelayMs: number;
+  noCourierRetryMs: number;
 }
 
 export type CourierCandidatesProvider = (merchantId: number | null) => Promise<CourierAssignmentCandidate[]>;
@@ -60,7 +78,7 @@ export type MerchantAutomaticConfirmationProvider = (merchantId: number) => Prom
 
 export type AutomaticAssignmentJobProcessingResult =
   | { outcome: 'completed' }
-  | { outcome: 'reschedule'; delayMs: number };
+  | { outcome: 'reschedule'; delayMs: number; round?: number };
 
 const advisoryKey = (orderId: number | string): bigint => {
   const hash = createHash('sha256').update(orderId.toString()).digest('hex');
@@ -182,7 +200,6 @@ export interface OrderItemInput {
 export interface CreateOrderInput {
   merchantId: number;
   customerId: number;
-  courierCandidates: CourierAssignmentCandidate[];
   autoConfirmOrders: boolean;
   fulfillmentType: OrderFulfillmentType;
   address?: string | null;
@@ -208,7 +225,6 @@ export interface CustomOrderRequestInput {
 
 export interface CreateCustomOrderInput {
   customerId: number;
-  courierCandidates: CourierAssignmentCandidate[];
   customRequest: CustomOrderRequestInput;
   estimatedDeliveryCost: number;
   currency?: string;
@@ -255,6 +271,12 @@ export interface AddOrderItemsInput {
   merchantId?: number | null;
 }
 
+export interface CourierOfferResponseInput {
+  offerId: number;
+  actorId: number;
+  courierId: number;
+}
+
 export interface ListOrdersFilters {
   customerId?: number;
   merchantId?: number;
@@ -276,18 +298,47 @@ interface OrderForAutomaticAssignment {
   currency: string;
 }
 
+const courierOfferWithOrderArgs = Prisma.validator<Prisma.CourierOfferDefaultArgs>()({
+  include: {
+    order: {
+      include: {
+        statusHistory: {
+          orderBy: { changedAt: 'asc' as const },
+        },
+      },
+    },
+  },
+});
+
+export type CourierOfferWithOrder = Prisma.CourierOfferGetPayload<
+  typeof courierOfferWithOrderArgs
+>;
+
+type CourierOfferRecord = Prisma.CourierOfferGetPayload<Prisma.CourierOfferDefaultArgs>;
+
+const defaultAutomaticAssignmentTiming: AutomaticAssignmentTiming = {
+  confirmationDelayMs: DEFAULT_AUTO_CONFIRMATION_DELAY_MS,
+  assignmentDelayMs: DEFAULT_AUTO_ASSIGNMENT_DELAY_MS,
+  offerTimeoutMs: DEFAULT_COURIER_OFFER_TIMEOUT_MS,
+  roundDelayMs: DEFAULT_COURIER_OFFER_ROUND_DELAY_MS,
+  noCourierRetryMs: DEFAULT_COURIER_OFFER_NO_COURIER_RETRY_MS,
+};
+
 export class OrderService {
+  private readonly automaticAssignmentTiming: AutomaticAssignmentTiming;
+
   constructor(
     private readonly prisma: PrismaClient,
     private readonly logger: Logger,
     private readonly gateway: OrdersGateway,
-    private readonly automaticAssignmentTiming: AutomaticAssignmentTiming = {
-      confirmationDelayMs: DEFAULT_AUTO_CONFIRMATION_DELAY_MS,
-      assignmentDelayMs: DEFAULT_AUTO_ASSIGNMENT_DELAY_MS
-    },
+    automaticAssignmentTiming: Partial<AutomaticAssignmentTiming> = {},
     private readonly loadOperationalCourierCandidates?: CourierCandidatesProvider,
     private readonly loadMerchantAutomaticConfirmation?: MerchantAutomaticConfirmationProvider
   ) {
+    this.automaticAssignmentTiming = {
+      ...defaultAutomaticAssignmentTiming,
+      ...automaticAssignmentTiming,
+    };
     this.repository = new OrderRepository(prisma);
   }
 
@@ -319,11 +370,13 @@ export class OrderService {
       create: {
         orderId,
         changedBy,
-        nextAttemptAt
+        nextAttemptAt,
+        round: 1,
       },
       update: {
         changedBy,
         nextAttemptAt,
+        round: 1,
         attempts: 0,
         lockedAt: null,
         lockToken: null,
@@ -332,12 +385,10 @@ export class OrderService {
     });
   }
 
-  private async selectCourierForAutomaticAssignment(
+  private async selectCourierForOffer(
     tx: Prisma.TransactionClient,
     candidates: CourierAssignmentCandidate[]
   ): Promise<CourierAssignmentCandidate> {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${advisoryKey(AUTO_ASSIGNMENT_LOCK_KEY)})`;
-
     const assignmentCounts = await this.repository.countActiveAssignmentsByCourierIds(
       candidates.map(candidate => candidate.id),
       tx
@@ -347,7 +398,7 @@ export class OrderService {
     if (!courier) {
       throw new HttpError(409, {
         title: 'No couriers available',
-        detail: 'A delivery order requires at least one active courier for automatic assignment'
+        detail: 'No eligible courier is available for this offer attempt'
       });
     }
 
@@ -358,7 +409,8 @@ export class OrderService {
     tx: Prisma.TransactionClient,
     order: OrderForAutomaticAssignment,
     courier: CourierAssignmentCandidate,
-    assignedBy: number
+    assignedBy: number,
+    offerId?: number,
   ): Promise<void> {
     await this.repository.updateByIdAndVersion(
       order.id,
@@ -374,7 +426,8 @@ export class OrderService {
             changedBy: assignedBy,
             metadata: {
               automatic: true,
-              merchantFavorite: courier.isFavorite === true
+              merchantFavorite: courier.isFavorite === true,
+              ...(offerId ? { offerId } : {}),
             }
           }
         }
@@ -398,6 +451,7 @@ export class OrderService {
         assignedBy,
         automatic: true,
         merchantFavorite: courier.isFavorite === true,
+        ...(offerId ? { offerId } : {}),
         assignedAt: new Date().toISOString()
       }
     );
@@ -405,6 +459,82 @@ export class OrderService {
     await this.persistOutboxEvent(tx, assignedOutbox);
     await tx.automaticAssignmentJob.deleteMany({ where: { orderId: order.id } });
     this.logger.info({ orderId: order.id, courierId: courier.id }, 'Order automatically assigned');
+  }
+
+  private async persistOfferCreatedEvent(
+    tx: Prisma.TransactionClient,
+    offer: CourierOfferRecord,
+    order: OrderForAutomaticAssignment,
+  ): Promise<void> {
+    const event = createOutboxEvent<Prisma.InputJsonValue>(
+      ORDER_EVENT_TYPES.ORDER_OFFER_CREATED,
+      formatOrderId(order.id),
+      {
+        offerId: offer.id,
+        orderId: formatOrderId(order.id),
+        courierId: offer.courierId,
+        courierUserId: offer.courierUserId,
+        round: offer.round,
+        sequence: offer.sequence,
+        merchantFavorite: offer.merchantFavorite,
+        status: offer.status,
+        offeredAt: offer.offeredAt.toISOString(),
+        expiresAt: offer.expiresAt.toISOString(),
+        customerId: order.customerId,
+        merchantId: order.merchantId,
+        fulfillmentType: order.fulfillmentType,
+        items: order.items as Prisma.InputJsonValue,
+        total: formatOrderTotal(order.total),
+        currency: order.currency,
+      },
+    );
+
+    await this.persistOutboxEvent(tx, event);
+  }
+
+  private async persistOfferClosedEvent(
+    tx: Prisma.TransactionClient,
+    offer: CourierOfferRecord,
+  ): Promise<void> {
+    const event = createOutboxEvent<Prisma.InputJsonValue>(
+      ORDER_EVENT_TYPES.ORDER_OFFER_CLOSED,
+      formatOrderId(offer.orderId),
+      {
+        offerId: offer.id,
+        orderId: formatOrderId(offer.orderId),
+        courierId: offer.courierId,
+        courierUserId: offer.courierUserId,
+        status: offer.status,
+        respondedAt: offer.respondedAt?.toISOString() ?? null,
+      },
+    );
+
+    await this.persistOutboxEvent(tx, event);
+  }
+
+  private async cancelPendingOffers(
+    tx: Prisma.TransactionClient,
+    orderId: number,
+    respondedAt: Date,
+  ): Promise<CourierOfferRecord[]> {
+    const pending = await tx.courierOffer.findMany({
+      where: { orderId, status: CourierOfferStatus.PENDING },
+    });
+
+    const cancelled: CourierOfferRecord[] = [];
+    for (const offer of pending) {
+      const closed = await tx.courierOffer.update({
+        where: { id: offer.id },
+        data: {
+          status: CourierOfferStatus.CANCELLED,
+          respondedAt,
+        },
+      });
+      await this.persistOfferClosedEvent(tx, closed);
+      cancelled.push(closed);
+    }
+
+    return cancelled;
   }
 
   private async confirmOrderForAutomaticAssignment(
@@ -481,38 +611,148 @@ export class OrderService {
     }
   }
 
-  private async assignOrderAutomatically(
-    orderId: number,
-    candidates: CourierAssignmentCandidate[],
-    assignedBy: number
-  ): Promise<boolean> {
-    try {
-      return await this.prisma.$transaction(
-        async tx => {
-          const courier = await this.selectCourierForAutomaticAssignment(tx, candidates);
-          const order = await this.repository.findById(orderId, tx);
-          if (!order || order.status !== OrderStatus.CONFIRMED || order.courierId !== null) {
-            return false;
-          }
+  private async expirePendingCourierOffer(orderId: number): Promise<
+    | { outcome: 'none' }
+    | { outcome: 'waiting'; delayMs: number }
+    | { outcome: 'expired'; offer: CourierOfferRecord }
+    | { outcome: 'stopped'; offers: CourierOfferRecord[] }
+  > {
+    return this.prisma.$transaction(async tx => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${advisoryKey(orderId)})`;
 
-          await this.automaticallyAssignOrder(tx, order, courier, assignedBy);
-          return true;
-        },
-        {
-          isolationLevel: Prisma.TransactionIsolationLevel.Serializable
-        }
-      );
-    } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
-        return false;
+      const order = await this.repository.findById(orderId, tx);
+      const now = new Date();
+      if (!order || order.status !== OrderStatus.CONFIRMED || order.courierId !== null) {
+        const offers = await this.cancelPendingOffers(tx, orderId, now);
+        return { outcome: 'stopped' as const, offers };
       }
-      throw error;
-    }
+
+      const pending = await tx.courierOffer.findFirst({
+        where: { orderId, status: CourierOfferStatus.PENDING },
+        orderBy: { offeredAt: 'desc' },
+      });
+      if (!pending) {
+        return { outcome: 'none' as const };
+      }
+
+      const remainingMs = pending.expiresAt.getTime() - now.getTime();
+      if (remainingMs > 0) {
+        return { outcome: 'waiting' as const, delayMs: remainingMs };
+      }
+
+      const expired = await tx.courierOffer.update({
+        where: { id: pending.id },
+        data: {
+          status: CourierOfferStatus.EXPIRED,
+          respondedAt: now,
+        },
+      });
+      await this.persistOfferClosedEvent(tx, expired);
+      return { outcome: 'expired' as const, offer: expired };
+    });
+  }
+
+  private async createCourierOffer(
+    orderId: number,
+    round: number,
+    candidates: CourierAssignmentCandidate[],
+  ): Promise<
+    | { outcome: 'created'; offer: CourierOfferRecord }
+    | { outcome: 'waiting'; delayMs: number }
+    | { outcome: 'busy' }
+    | { outcome: 'exhausted' }
+    | { outcome: 'stopped' }
+  > {
+    return this.prisma.$transaction(
+      async tx => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${advisoryKey(orderId)})`;
+
+        const order = await this.repository.findById(orderId, tx);
+        if (!order || order.status !== OrderStatus.CONFIRMED || order.courierId !== null) {
+          return { outcome: 'stopped' as const };
+        }
+
+        const pending = await tx.courierOffer.findFirst({
+          where: { orderId, status: CourierOfferStatus.PENDING },
+          orderBy: { offeredAt: 'desc' },
+        });
+        if (pending) {
+          return {
+            outcome: 'waiting' as const,
+            delayMs: Math.max(1, pending.expiresAt.getTime() - Date.now()),
+          };
+        }
+
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${advisoryKey(AUTO_ASSIGNMENT_LOCK_KEY)})`;
+
+        if (round > 2) {
+          await tx.courierOffer.deleteMany({
+            where: {
+              orderId,
+              round: { lt: round - 1 },
+            },
+          });
+        }
+
+        const previousOffers = await tx.courierOffer.findMany({
+          where: { orderId, round },
+          select: { courierId: true, sequence: true },
+        });
+        const alreadyOffered = new Set(previousOffers.map(offer => offer.courierId));
+        const eligibleCandidates = candidates.filter(
+          candidate => !alreadyOffered.has(candidate.id),
+        );
+        if (eligibleCandidates.length === 0) {
+          return { outcome: 'exhausted' as const };
+        }
+
+        const busyCouriers = await tx.courierOffer.findMany({
+          where: {
+            courierId: { in: eligibleCandidates.map(candidate => candidate.id) },
+            status: CourierOfferStatus.PENDING,
+          },
+          select: { courierId: true },
+        });
+        const busyCourierIds = new Set(busyCouriers.map(offer => offer.courierId));
+        const availableCandidates = eligibleCandidates.filter(
+          candidate => !busyCourierIds.has(candidate.id),
+        );
+        if (availableCandidates.length === 0) {
+          return { outcome: 'busy' as const };
+        }
+
+        const courier = await this.selectCourierForOffer(tx, availableCandidates);
+        const offeredAt = new Date();
+        const expiresAt = new Date(
+          offeredAt.getTime() + this.automaticAssignmentTiming.offerTimeoutMs,
+        );
+        const sequence =
+          previousOffers.reduce((maximum, offer) => Math.max(maximum, offer.sequence), 0) + 1;
+        const offer = await tx.courierOffer.create({
+          data: {
+            orderId,
+            courierId: courier.id,
+            courierUserId: courier.userId,
+            round,
+            sequence,
+            merchantFavorite: courier.isFavorite === true,
+            offeredAt,
+            expiresAt,
+          },
+        });
+        await this.persistOfferCreatedEvent(tx, offer, order);
+        return { outcome: 'created' as const, offer };
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      },
+    );
   }
 
   async processAutomaticAssignmentJob(
     orderId: number,
-    changedBy: number
+    changedBy: number,
+    round = 1,
   ): Promise<AutomaticAssignmentJobProcessingResult> {
     if (!this.loadOperationalCourierCandidates) {
       throw new Error('Operational courier provider is required for automatic assignment');
@@ -520,6 +760,12 @@ export class OrderService {
 
     const confirmation = await this.confirmOrderForAutomaticAssignment(orderId, changedBy);
     if (confirmation === 'stopped') {
+      const pending = await this.expirePendingCourierOffer(orderId);
+      if (pending.outcome === 'stopped') {
+        for (const offer of pending.offers) {
+          this.publishCourierOfferClosed(offer);
+        }
+      }
       this.logger.info({ orderId }, 'Persistent automatic assignment job completed without changes');
       return { outcome: 'completed' };
     }
@@ -534,23 +780,310 @@ export class OrderService {
       };
     }
 
+    const pending = await this.expirePendingCourierOffer(orderId);
+    if (pending.outcome === 'waiting') {
+      return { outcome: 'reschedule', delayMs: pending.delayMs };
+    }
+    if (pending.outcome === 'stopped') {
+      for (const offer of pending.offers) {
+        this.publishCourierOfferClosed(offer);
+      }
+      return { outcome: 'completed' };
+    }
+    if (pending.outcome === 'expired') {
+      this.publishCourierOfferClosed(pending.offer);
+    }
+
     const order = await this.getOrderByIdOrThrow(orderId);
     const candidates = await this.loadOperationalCourierCandidates(order.merchantId);
     if (candidates.length === 0) {
-      throw new HttpError(409, {
-        title: 'No couriers available',
-        detail: 'No operational courier is currently available for automatic assignment'
+      this.logger.info({ orderId, round }, 'No operational courier available; offer cycle will retry');
+      return {
+        outcome: 'reschedule',
+        delayMs: this.automaticAssignmentTiming.noCourierRetryMs,
+      };
+    }
+
+    const result = await this.createCourierOffer(orderId, round, candidates);
+    if (result.outcome === 'stopped') {
+      return { outcome: 'completed' };
+    }
+    if (result.outcome === 'waiting') {
+      return { outcome: 'reschedule', delayMs: result.delayMs };
+    }
+    if (result.outcome === 'busy') {
+      return {
+        outcome: 'reschedule',
+        delayMs: this.automaticAssignmentTiming.noCourierRetryMs,
+      };
+    }
+    if (result.outcome === 'exhausted') {
+      this.logger.info({ orderId, round }, 'Courier offer round exhausted; starting a new round');
+      return {
+        outcome: 'reschedule',
+        delayMs: this.automaticAssignmentTiming.roundDelayMs,
+        round: round + 1,
+      };
+    }
+
+    this.publishCourierOfferCreated(result.offer, order);
+    this.logger.info(
+      {
+        orderId,
+        offerId: result.offer.id,
+        courierId: result.offer.courierId,
+        round,
+      },
+      'Courier offer created',
+    );
+    return {
+      outcome: 'reschedule',
+      delayMs: Math.max(1, result.offer.expiresAt.getTime() - Date.now()),
+    };
+  }
+
+  async getCurrentCourierOffer(courierId: number): Promise<CourierOfferWithOrder | null> {
+    return this.prisma.courierOffer.findFirst({
+      where: {
+        courierId,
+        status: CourierOfferStatus.PENDING,
+        expiresAt: { gt: new Date() },
+        order: {
+          status: OrderStatus.CONFIRMED,
+          courierId: null,
+        },
+      },
+      orderBy: { offeredAt: 'desc' },
+      include: courierOfferWithOrderArgs.include,
+    });
+  }
+
+  async acceptCourierOffer(input: CourierOfferResponseInput): Promise<OrderWithHistory> {
+    const reference = await this.prisma.courierOffer.findUnique({
+      where: { id: input.offerId },
+      select: { orderId: true },
+    });
+    if (!reference) {
+      throw new HttpError(404, {
+        title: 'Courier offer not found',
+        detail: 'Courier offer does not exist',
+        extensions: { code: 'OFFER_NOT_FOUND' },
       });
     }
 
-    const assigned = await this.assignOrderAutomatically(orderId, candidates, changedBy);
-    if (!assigned) {
-      return { outcome: 'completed' };
+    let acceptedOffer: CourierOfferRecord | undefined;
+    let assignmentCreated = false;
+    try {
+      await this.prisma.$transaction(
+        async tx => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(${advisoryKey(reference.orderId)})`;
+
+          const offer = await tx.courierOffer.findUnique({ where: { id: input.offerId } });
+          if (!offer) {
+            throw new HttpError(404, {
+              title: 'Courier offer not found',
+              detail: 'Courier offer does not exist',
+              extensions: { code: 'OFFER_NOT_FOUND' },
+            });
+          }
+          this.ensureCourierOwnsOffer(offer, input.courierId);
+
+          const order = await this.repository.findById(offer.orderId, tx);
+          if (
+            offer.status === CourierOfferStatus.ACCEPTED &&
+            order?.status === OrderStatus.ASSIGNED &&
+            order.courierId === input.courierId
+          ) {
+            acceptedOffer = offer;
+            return;
+          }
+
+          this.ensureOfferIsPending(offer);
+          if (offer.expiresAt.getTime() <= Date.now()) {
+            throw new HttpError(409, {
+              title: 'Courier offer expired',
+              detail: 'The response window for this courier offer has expired',
+              extensions: { code: 'OFFER_EXPIRED', expiresAt: offer.expiresAt.toISOString() },
+            });
+          }
+          if (!order) {
+            throw new HttpError(404, {
+              title: 'Order not found',
+              detail: 'Order does not exist',
+            });
+          }
+          if (order.courierId !== null || order.status === OrderStatus.ASSIGNED) {
+            throw new HttpError(409, {
+              title: 'Order already assigned',
+              detail: 'Another courier already accepted this order',
+              extensions: { code: 'ORDER_ALREADY_ASSIGNED' },
+            });
+          }
+          if (order.status !== OrderStatus.CONFIRMED) {
+            throw new HttpError(409, {
+              title: 'Order cannot be assigned',
+              detail: `Order status ${order.status} does not allow accepting courier offers`,
+              extensions: { code: 'ORDER_NOT_ASSIGNABLE' },
+            });
+          }
+
+          const respondedAt = new Date();
+          acceptedOffer = await tx.courierOffer.update({
+            where: { id: offer.id },
+            data: {
+              status: CourierOfferStatus.ACCEPTED,
+              respondedAt,
+            },
+          });
+          await this.persistOfferClosedEvent(tx, acceptedOffer);
+          await this.automaticallyAssignOrder(
+            tx,
+            order,
+            {
+              id: offer.courierId,
+              userId: offer.courierUserId,
+              isFavorite: offer.merchantFavorite,
+            },
+            input.actorId,
+            offer.id,
+          );
+          assignmentCreated = true;
+        },
+        {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        },
+      );
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        (error.code === 'P2025' || error.code === 'P2034')
+      ) {
+        throw new HttpError(409, {
+          title: 'Courier offer acceptance conflict',
+          detail: 'The order changed while the courier offer was being accepted',
+          extensions: { code: 'OFFER_ACCEPT_CONFLICT' },
+        });
+      }
+      throw error;
     }
 
-    const assignedOrder = await this.getOrderByIdOrThrow(orderId);
-    this.publishRealtimeSnapshot(assignedOrder, 'order.assigned');
-    return { outcome: 'completed' };
+    if (assignmentCreated && acceptedOffer) {
+      this.publishCourierOfferClosed(acceptedOffer);
+    }
+    const order = await this.getOrderByIdOrThrow(reference.orderId);
+    if (assignmentCreated) {
+      this.publishRealtimeSnapshot(order, 'order.assigned');
+    }
+    return order;
+  }
+
+  async rejectCourierOffer(input: CourierOfferResponseInput): Promise<CourierOfferRecord> {
+    const reference = await this.prisma.courierOffer.findUnique({
+      where: { id: input.offerId },
+      select: { orderId: true },
+    });
+    if (!reference) {
+      throw new HttpError(404, {
+        title: 'Courier offer not found',
+        detail: 'Courier offer does not exist',
+        extensions: { code: 'OFFER_NOT_FOUND' },
+      });
+    }
+
+    let rejectedOffer: CourierOfferRecord | undefined;
+    let rejectionCreated = false;
+    await this.prisma.$transaction(async tx => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${advisoryKey(reference.orderId)})`;
+
+      const offer = await tx.courierOffer.findUnique({ where: { id: input.offerId } });
+      if (!offer) {
+        throw new HttpError(404, {
+          title: 'Courier offer not found',
+          detail: 'Courier offer does not exist',
+          extensions: { code: 'OFFER_NOT_FOUND' },
+        });
+      }
+      this.ensureCourierOwnsOffer(offer, input.courierId);
+      if (offer.status === CourierOfferStatus.REJECTED) {
+        rejectedOffer = offer;
+        return;
+      }
+
+      this.ensureOfferIsPending(offer);
+      if (offer.expiresAt.getTime() <= Date.now()) {
+        throw new HttpError(409, {
+          title: 'Courier offer expired',
+          detail: 'The response window for this courier offer has expired',
+          extensions: { code: 'OFFER_EXPIRED', expiresAt: offer.expiresAt.toISOString() },
+        });
+      }
+
+      const respondedAt = new Date();
+      rejectedOffer = await tx.courierOffer.update({
+        where: { id: offer.id },
+        data: {
+          status: CourierOfferStatus.REJECTED,
+          respondedAt,
+        },
+      });
+      await this.persistOfferClosedEvent(tx, rejectedOffer);
+      rejectionCreated = true;
+      await tx.automaticAssignmentJob.upsert({
+        where: { orderId: offer.orderId },
+        create: {
+          orderId: offer.orderId,
+          changedBy: input.actorId,
+          nextAttemptAt: respondedAt,
+          round: offer.round,
+        },
+        update: {
+          changedBy: input.actorId,
+          nextAttemptAt: respondedAt,
+          round: offer.round,
+          attempts: 0,
+          lockedAt: null,
+          lockToken: null,
+          lastError: null,
+        },
+      });
+    });
+
+    if (!rejectedOffer) {
+      throw new Error('Courier offer rejection completed without an offer result');
+    }
+    if (rejectionCreated) {
+      this.publishCourierOfferClosed(rejectedOffer);
+    }
+    return rejectedOffer;
+  }
+
+  private ensureCourierOwnsOffer(
+    offer: Pick<CourierOfferRecord, 'courierId'>,
+    courierId: number,
+  ): void {
+    if (offer.courierId !== courierId) {
+      throw new HttpError(403, {
+        title: 'Forbidden',
+        detail: 'Courier offer belongs to another courier',
+        extensions: { code: 'OFFER_NOT_OWNED' },
+      });
+    }
+  }
+
+  private ensureOfferIsPending(
+    offer: Pick<CourierOfferRecord, 'status' | 'expiresAt'>,
+  ): void {
+    if (offer.status === CourierOfferStatus.PENDING) {
+      return;
+    }
+
+    const code =
+      offer.status === CourierOfferStatus.EXPIRED ? 'OFFER_EXPIRED' : 'OFFER_NOT_PENDING';
+    throw new HttpError(409, {
+      title: 'Courier offer is closed',
+      detail: `Courier offer is already ${offer.status.toLowerCase()}`,
+      extensions: { code, expiresAt: offer.expiresAt.toISOString() },
+    });
   }
 
   async recoverAutomaticAssignmentJobs(limit = 100): Promise<number> {
@@ -573,6 +1106,11 @@ export class OrderService {
           orderBy: [{ changedAt: 'desc' }, { id: 'desc' }],
           take: 1,
           select: { changedBy: true }
+        },
+        courierOffers: {
+          orderBy: [{ round: 'desc' }, { sequence: 'desc' }],
+          take: 1,
+          select: { round: true },
         }
       }
     });
@@ -580,7 +1118,8 @@ export class OrderService {
     const recovered = recoverableOrders.map(order => ({
       orderId: order.id,
       changedBy: order.statusHistory[0]?.changedBy ?? order.customerId,
-      nextAttemptAt: new Date()
+      nextAttemptAt: new Date(),
+      round: order.courierOffers[0]?.round ?? 1,
     }));
 
     if (recovered.length > 0) {
@@ -615,6 +1154,11 @@ export class OrderService {
           orderBy: [{ changedAt: 'desc' }, { id: 'desc' }],
           take: 1,
           select: { changedBy: true }
+        },
+        courierOffers: {
+          orderBy: [{ round: 'desc' }, { sequence: 'desc' }],
+          take: 1,
+          select: { round: true },
         }
       }
     });
@@ -645,7 +1189,8 @@ export class OrderService {
               {
                 orderId: order.id,
                 changedBy: order.statusHistory[0]?.changedBy ?? order.customerId,
-                nextAttemptAt: new Date()
+                nextAttemptAt: new Date(),
+                round: order.courierOffers[0]?.round ?? 1,
               }
             ],
             skipDuplicates: true
@@ -665,9 +1210,6 @@ export class OrderService {
 
     const orderId = await this.prisma.$transaction(
       async tx => {
-        if (automaticAssignmentRequired && input.autoConfirmOrders) {
-          await this.selectCourierForAutomaticAssignment(tx, input.courierCandidates);
-        }
         const order = await this.repository.create(
           {
             customerId: input.customerId,
@@ -724,7 +1266,7 @@ export class OrderService {
           { orderId: order.id, fulfillmentType: order.fulfillmentType },
           automaticAssignmentRequired
             ? input.autoConfirmOrders
-              ? 'Order created with delayed automatic confirmation and assignment'
+              ? 'Order created with delayed automatic confirmation and courier offers'
               : 'Order created awaiting merchant preparation confirmation'
             : 'Order created without courier assignment'
         );
@@ -746,8 +1288,6 @@ export class OrderService {
 
     const orderId = await this.prisma.$transaction(
       async tx => {
-        await this.selectCourierForAutomaticAssignment(tx, input.courierCandidates);
-
         const order = await this.repository.create(
           {
             customerId: input.customerId,
@@ -804,7 +1344,10 @@ export class OrderService {
           input.createdBy,
           new Date(Date.now() + this.automaticAssignmentTiming.confirmationDelayMs)
         );
-        this.logger.info({ orderId: order.id }, 'Custom delivery order created with delayed automatic assignment');
+        this.logger.info(
+          { orderId: order.id },
+          'Custom delivery order created with delayed courier offers',
+        );
         return order.id;
       },
       {
@@ -819,6 +1362,7 @@ export class OrderService {
 
   async assignCourier(input: AssignCourierInput): Promise<OrderWithHistory> {
     const orderId = input.orderId;
+    let cancelledOffers: CourierOfferRecord[] = [];
 
     await this.prisma.$transaction(
       async tx => {
@@ -906,6 +1450,7 @@ export class OrderService {
         );
 
         await this.persistOutboxEvent(tx, outbox);
+        cancelledOffers = await this.cancelPendingOffers(tx, orderId, new Date());
         await tx.automaticAssignmentJob.deleteMany({ where: { orderId } });
 
         this.logger.info({ orderId, courierId: input.courierId }, 'Courier assigned to order');
@@ -915,6 +1460,9 @@ export class OrderService {
       }
     );
 
+    for (const offer of cancelledOffers) {
+      this.publishCourierOfferClosed(offer);
+    }
     const order = await this.getOrderByIdOrThrow(orderId);
     this.publishRealtimeSnapshot(order, 'order.assigned');
     return order;
@@ -922,9 +1470,12 @@ export class OrderService {
 
   async updateStatus(input: UpdateStatusInput): Promise<OrderWithHistory> {
     const orderId = input.orderId;
+    let cancelledOffers: CourierOfferRecord[] = [];
 
     await this.prisma.$transaction(
       async tx => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${advisoryKey(orderId)})`;
+
         const order = await this.repository.findById(orderId, tx);
         if (!order) {
           throw new HttpError(404, {
@@ -1013,6 +1564,7 @@ export class OrderService {
         ) {
           await this.enqueueAutomaticAssignment(tx, orderId, input.actorId, new Date());
         } else if (input.toStatus !== OrderStatus.PLACED && input.toStatus !== OrderStatus.CONFIRMED) {
+          cancelledOffers = await this.cancelPendingOffers(tx, orderId, new Date());
           await tx.automaticAssignmentJob.deleteMany({ where: { orderId } });
         }
 
@@ -1023,38 +1575,12 @@ export class OrderService {
       }
     );
 
+    for (const offer of cancelledOffers) {
+      this.publishCourierOfferClosed(offer);
+    }
     const order = await this.getOrderByIdOrThrow(orderId);
     this.publishRealtimeSnapshot(order, 'order.updated');
-
-    const shouldAutomaticallyAssign =
-      input.toStatus === OrderStatus.CONFIRMED &&
-      order.orderType === OrderType.CATALOG &&
-      order.fulfillmentType === OrderFulfillmentType.DELIVERY &&
-      order.courierId === null;
-
-    if (!shouldAutomaticallyAssign || !this.loadOperationalCourierCandidates) {
-      return order;
-    }
-
-    try {
-      const candidates = await this.loadOperationalCourierCandidates(order.merchantId);
-      if (candidates.length === 0) {
-        this.logger.warn({ orderId }, 'Confirmed order remains unassigned because no operational courier is available');
-        return order;
-      }
-
-      const assigned = await this.assignOrderAutomatically(orderId, candidates, input.actorId);
-      if (!assigned) {
-        return this.getOrderByIdOrThrow(orderId);
-      }
-
-      const assignedOrder = await this.getOrderByIdOrThrow(orderId);
-      this.publishRealtimeSnapshot(assignedOrder, 'order.assigned');
-      return assignedOrder;
-    } catch (error) {
-      this.logger.error({ error, orderId }, 'Automatic assignment after merchant confirmation failed');
-      return this.getOrderByIdOrThrow(orderId);
-    }
+    return order;
   }
 
   async confirmCustomPrice(input: ConfirmCustomPriceInput): Promise<OrderWithHistory> {
@@ -1225,7 +1751,9 @@ export class OrderService {
   }
 
   async deleteOrder(orderId: number): Promise<void> {
-    const { order, deletedAt } = await this.prisma.$transaction(async tx => {
+    const { order, deletedAt, cancelledOffers } = await this.prisma.$transaction(async tx => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${advisoryKey(orderId)})`;
+
       const currentOrder = await this.repository.findDetailedById(orderId, tx);
       if (!currentOrder) {
         throw new HttpError(404, {
@@ -1235,6 +1763,7 @@ export class OrderService {
       }
 
       const deletionTimestamp = new Date();
+      const offers = await this.cancelPendingOffers(tx, orderId, deletionTimestamp);
       await this.repository.deleteById(orderId, tx);
 
       const outbox = createOutboxEvent<Prisma.InputJsonValue>(ORDER_EVENT_TYPES.ORDER_DELETED, formatOrderId(orderId), {
@@ -1247,9 +1776,16 @@ export class OrderService {
       });
       await this.persistOutboxEvent(tx, outbox);
 
-      return { order: currentOrder, deletedAt: deletionTimestamp };
+      return {
+        order: currentOrder,
+        deletedAt: deletionTimestamp,
+        cancelledOffers: offers,
+      };
     });
 
+    for (const offer of cancelledOffers) {
+      this.publishCourierOfferClosed(offer);
+    }
     this.publishRealtimeDeletion(order, deletedAt);
     this.logger.info({ orderId }, 'Order deleted');
   }
@@ -1398,6 +1934,59 @@ export class OrderService {
       this.gateway.emitToCourier(order.courierId, event, payload);
     }
     this.gateway.emitToAdmins(event, payload);
+  }
+
+  private publishCourierOfferCreated(
+    offer: CourierOfferRecord,
+    order: OrderWithHistory,
+  ): void {
+    const now = new Date();
+    const payload: CourierOfferRealtimePayload = {
+      id: offer.id,
+      orderId: formatOrderId(offer.orderId),
+      courierId: offer.courierId,
+      status: offer.status,
+      round: offer.round,
+      sequence: offer.sequence,
+      merchantFavorite: offer.merchantFavorite,
+      offeredAt: offer.offeredAt.toISOString(),
+      expiresAt: offer.expiresAt.toISOString(),
+      respondedAt: null,
+      serverNow: now.toISOString(),
+      snapshot: {
+        offer,
+        order,
+      },
+    };
+
+    this.gateway.emitCourierOfferToCourier(
+      offer.courierId,
+      'order.offer.created',
+      payload,
+    );
+  }
+
+  private publishCourierOfferClosed(offer: CourierOfferRecord): void {
+    const now = new Date();
+    const payload: CourierOfferRealtimePayload = {
+      id: offer.id,
+      orderId: formatOrderId(offer.orderId),
+      courierId: offer.courierId,
+      status: offer.status,
+      round: offer.round,
+      sequence: offer.sequence,
+      merchantFavorite: offer.merchantFavorite,
+      offeredAt: offer.offeredAt.toISOString(),
+      expiresAt: offer.expiresAt.toISOString(),
+      respondedAt: offer.respondedAt?.toISOString() ?? null,
+      serverNow: now.toISOString(),
+    };
+
+    this.gateway.emitCourierOfferToCourier(
+      offer.courierId,
+      'order.offer.closed',
+      payload,
+    );
   }
 
   private publishRealtimeDeletion(order: OrderWithHistory, deletedAt: Date): void {

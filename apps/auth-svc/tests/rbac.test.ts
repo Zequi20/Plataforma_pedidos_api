@@ -35,4 +35,10 @@ describe('RBAC role permissions', () => {
       ),
     ).toBe(true);
   });
+
+  it('allows couriers to respond to assignment offers', () => {
+    expect(listPermissionsForRole('COURIER')).toContain('orders:respond-offer');
+    expect(listPermissionsForRole('CUSTOMER')).not.toContain('orders:respond-offer');
+    expect(listPermissionsForRole('MERCHANT')).not.toContain('orders:respond-offer');
+  });
 });

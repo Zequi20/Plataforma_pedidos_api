@@ -7,12 +7,13 @@ Servicio responsable de la gestión completa del ciclo de vida de pedidos en Api
 - Creación idempotente de pedidos (`POST /orders`) por clientes.
 - Validación de catálogo al crear pedidos (existencia, disponibilidad, moneda y merchant).
 - Transiciones de estado con bloqueo optimista y validaciones de máquina de estados.
-- Asignación automática de pedidos `DELIVERY` —de catálogo o libres— desde el pool universal de
+- Ofertas secuenciales para pedidos `DELIVERY` —de catálogo o libres— desde el pool universal de
   repartidores operativos: cuenta activa con rol `COURIER`, disponibilidad habilitada y presencia
   WebSocket vigente. Para pedidos de comercio se priorizan sus favoritos y se balancea por
   menor carga dentro de ese grupo, con `pg_advisory_xact_lock` para evitar carreras.
-- Transición automática `PLACED → CONFIRMED → ASSIGNED` mediante jobs persistentes en PostgreSQL,
-  con reintentos exponenciales, recuperación de locks abandonados y reconciliación periódica.
+- Transición `PLACED → CONFIRMED`, oferta por tiempo limitado y paso a `ASSIGNED` únicamente cuando
+  el repartidor acepta. Los jobs persistentes continúan con el siguiente repartidor y reinician la
+  ronda si nadie acepta, incluso después de reinicios del servicio.
 - Pedidos `PICKUP` sin asignación de repartidor y con flujo de retiro en el local.
 - Historial de cambios y publicación de eventos en Outbox + Redis Stream `orders.events`.
 - Consultas filtradas por rol (cliente, comercio, repartidor, administrador).
@@ -37,7 +38,10 @@ cp .env.example .env
 | `PRODUCTS_SVC_TIMEOUT_MS`                | Timeout para consultas al catálogo.                                    |
 | `OUTBOX_DISPATCH_INTERVAL_MS`            | Intervalo del dispatcher de outbox.                                    |
 | `AUTO_ASSIGNMENT_CONFIRMATION_DELAY_MS`  | Espera entre `PLACED` y `CONFIRMED` (default: 1000 ms).                |
-| `AUTO_ASSIGNMENT_DELAY_MS`               | Espera entre `CONFIRMED` y `ASSIGNED` (default: 2000 ms).              |
+| `AUTO_ASSIGNMENT_DELAY_MS`               | Espera entre `CONFIRMED` y la primera oferta (default: 2000 ms).       |
+| `COURIER_OFFER_TIMEOUT_MS`               | Ventana para aceptar o rechazar cada oferta (default: 20000 ms).       |
+| `COURIER_OFFER_ROUND_DELAY_MS`           | Pausa antes de repetir una ronda agotada (default: 5000 ms).           |
+| `COURIER_OFFER_NO_COURIER_RETRY_MS`      | Reintento cuando no hay repartidores operativos (default: 10000 ms).   |
 | `AUTO_ASSIGNMENT_WORKER_INTERVAL_MS`     | Intervalo del worker persistente de asignación (default: 1000 ms).     |
 | `AUTO_ASSIGNMENT_RETRY_INITIAL_DELAY_MS` | Backoff inicial ante fallas transitorias (default: 5000 ms).           |
 | `AUTO_ASSIGNMENT_RETRY_MAX_DELAY_MS`     | Tope del backoff de asignación (default: 60000 ms).                    |
@@ -141,10 +145,10 @@ curl -X POST http://localhost:3002/api/v1/orders/custom \
 ```
 
 Al crear un pedido libre, el backend responde primero con el pedido en `PLACED`, lo mueve a
-`CONFIRMED` después de 1 segundo y, 2 segundos más tarde, lo asigna automáticamente al repartidor
-operativo con menos pedidos en curso (`ASSIGNED` o `PICKED_UP`). Si hay empate entre los repartidores
-con menor carga, elige uno aleatoriamente. La creación es rechazada con `409` si no existe ningún
-repartidor operativo.
+`CONFIRMED` después de 1 segundo y, 2 segundos más tarde, ofrece el pedido al repartidor operativo
+con menos pedidos en curso (`ASSIGNED` o `PICKED_UP`). El pedido queda en `CONFIRMED` y sin
+`courierId` hasta que alguien acepte. Si no hay repartidores operativos, la creación igualmente se
+completa y el worker vuelve a consultar periódicamente.
 El repartidor asignado o un administrador confirma además el precio final antes de retirar el
 producto:
 
@@ -155,14 +159,30 @@ curl -X PATCH http://localhost:3002/api/v1/orders/<orderId>/price \
   -d '{ "total": 350000, "expectedVersion": 2 }'
 ```
 
-Los pedidos de catálogo a domicilio (`DELIVERY`) siguen la misma secuencia `PLACED` → `CONFIRMED`
-→ `ASSIGNED`, con esperas de 1 y 2 segundos respectivamente. Al quedar `ASSIGNED` alcanzan la
-versión `2`. La selección usa primero los repartidores favoritos del comercio; si no tiene
-favoritos, usa todos los repartidores operativos. Dentro del grupo elegido se conserva el balanceo
-por menor cantidad de pedidos activos. Si no existe ningún repartidor operativo, la creación es
-rechazada con `409`. Mientras
-sigan en `PLACED`, `CONFIRMED` o `ASSIGNED`, se pueden agregar ítems; después de `PICKED_UP` ya no
-se pueden modificar.
+Los pedidos de catálogo a domicilio (`DELIVERY`) siguen la misma secuencia. La selección usa primero
+los repartidores favoritos del comercio; si no tiene favoritos, usa todos los repartidores
+operativos. Cada oferta vence según `COURIER_OFFER_TIMEOUT_MS`; un rechazo avanza inmediatamente y
+un vencimiento avanza desde el worker. Al agotar el pool comienza una nueva ronda.
+Para evitar crecimiento indefinido en pedidos nunca aceptados, se conservan en la tabla de ofertas
+la ronda actual y la anterior; los eventos de cierre permanecen en el outbox para auditoría.
+
+### Ofertas del repartidor
+
+```
+curl http://localhost:3002/api/v1/courier-offers/current \
+  -H 'Authorization: Bearer <courier-token>'
+
+curl -X POST http://localhost:3002/api/v1/courier-offers/<offerId>/accept \
+  -H 'Authorization: Bearer <courier-token>'
+
+curl -X POST http://localhost:3002/api/v1/courier-offers/<offerId>/reject \
+  -H 'Authorization: Bearer <courier-token>'
+```
+
+`GET /courier-offers/current` devuelve `serverNow` y la oferta no vencida, o `data: null`. La
+aceptación bloquea el pedido y valida en una sola transacción que la oferta siga pendiente, no haya
+vencido y el pedido continúe sin asignación. Las respuestas tardías devuelven `409` con códigos como
+`OFFER_EXPIRED`, `OFFER_NOT_PENDING` u `ORDER_ALREADY_ASSIGNED`.
 
 Los pedidos para retirar en el local (`PICKUP`) se crean en `PLACED`, sin repartidor, y deben ser
 confirmados por el comercio:
@@ -179,10 +199,9 @@ transición `CONFIRMED` → `DELIVERED`.
 
 ### Asignar repartidor manualmente (recuperación)
 
-El endpoint se mantiene para recuperar pedidos `DELIVERY` existentes que estén en `CONFIRMED` y
-sin repartidor. En pedidos nuevos a domicilio, este estado solo dura los 2 segundos previos a la
-asignación automática. La asignación manual puede elegir cualquier repartidor universal, sea o no
-favorito del comercio:
+El endpoint se mantiene para recuperar pedidos `DELIVERY` que estén en `CONFIRMED` y sin
+repartidor. La asignación manual cancela atómicamente cualquier oferta pendiente y puede elegir
+cualquier repartidor universal, sea o no favorito del comercio:
 
 ```
 curl -X POST http://localhost:3002/api/v1/orders/<orderId>/assign \
@@ -233,8 +252,8 @@ no reemplaza una más reciente. Cuando no existe una ubicación vigente, `GET` r
 
 - Salas por pedido: `room:order:{orderId}`
 - Salas por usuario: `room:user:{userId}`
-- Eventos emitidos: `orders.updated`, `order.created`, `order.assigned`, `order.updated`,
-  `courier.location.updated`
+- Eventos emitidos: `orders.updated`, `order.created`, `order.offer.created`, `order.offer.closed`,
+  `order.assigned`, `order.updated`, `courier.location.updated`
 - Requiere token Bearer válido en el handshake (`auth.token`, header `Authorization` o `?token=`).
 - El usuario se une automáticamente a su `room:user:{userId}`.
 - `orders.join` valida permisos y ownership del pedido antes de unir a la sala.
@@ -266,7 +285,7 @@ Incluyen:
 
 1. Creación idempotente con `Idempotency-Key`.
 2. Detección de conflictos de versión en transiciones.
-3. Autoasignación balanceada de pedidos `DELIVERY` y rechazo de asignación para `PICKUP`.
+3. Ofertas balanceadas, aceptación, rechazo, expiración, repetición de rondas y exclusión de `PICKUP`.
 4. Tracking efímero en Redis, autorización, orden de muestras y limpieza al finalizar.
 
 ## Outbox & Notificaciones
@@ -277,4 +296,5 @@ El worker de outbox lee eventos pendientes y publica en el stream `orders.events
 XREAD STREAMS orders.events 0
 ```
 
-Los consumidores (notify-svc) pueden procesar `order.created`, `order.assigned` y `order.status_changed` para notificaciones en tiempo real.
+Los consumidores (notify-svc) procesan también `orders.order.offer_created` para avisar únicamente
+al usuario asociado al perfil del repartidor seleccionado.
