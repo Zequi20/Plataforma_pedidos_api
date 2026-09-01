@@ -853,8 +853,15 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
     wrapAsync(async (req, res) => {
       const actor = requireActor(req);
       const offer = await orderService.getCurrentCourierOffer(requireCourierId(actor));
+      const references = offer
+        ? await resolveOrderReferences(
+            [offer.order],
+            new Set<OrderExpandField>(['customer', 'merchant']),
+            deps.authClient,
+          ).catch(() => undefined)
+        : undefined;
       res.status(200).json({
-        data: offer ? presentCurrentCourierOffer(offer) : null,
+        data: offer ? presentCurrentCourierOffer(offer, references) : null,
         serverNow: new Date().toISOString(),
       });
     }),
@@ -870,7 +877,12 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
       const order = await orderService.acceptCourierOffer(
         toCourierOfferResponseInput(requireOfferId(req.params), actor),
       );
-      res.status(200).json(presentOrder(order));
+      const references = await resolveOrderReferences(
+        [order],
+        new Set<OrderExpandField>(['customer', 'merchant']),
+        deps.authClient,
+      ).catch(() => undefined);
+      res.status(200).json(presentOrder(order, references));
     }),
   );
 

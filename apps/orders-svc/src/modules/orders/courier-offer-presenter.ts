@@ -4,7 +4,11 @@ import type {
   CourierOfferWithOrder,
   OrderWithHistory,
 } from './order-service';
-import { presentOrder, type OrderResponse } from './order-presenter';
+import {
+  presentOrder,
+  type OrderReferenceLookup,
+  type OrderResponse,
+} from './order-presenter';
 
 interface CourierOfferFields {
   id: number;
@@ -52,4 +56,8 @@ export const presentCourierOffer = (
 
 export const presentCurrentCourierOffer = (
   offer: CourierOfferWithOrder,
-): CourierOfferResponse => presentCourierOffer(offer, offer.order);
+  refs?: OrderReferenceLookup,
+): CourierOfferResponse => ({
+  ...presentCourierOffer(offer),
+  order: presentOrder(offer.order, refs),
+});
