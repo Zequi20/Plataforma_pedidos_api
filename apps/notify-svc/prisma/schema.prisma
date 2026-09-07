@@ -33,6 +33,11 @@ enum OutboxStatus {
   FAILED
 }
 
+enum FeedbackUserType {
+  CUSTOMER
+  DRIVER
+}
+
 model DeviceToken {
   id         String         @id @default(uuid()) @db.Uuid
   userId     Int
@@ -65,6 +70,20 @@ model NotificationDedup {
   updatedAt DateTime @updatedAt
 
   @@id([eventId, userId])
+}
+
+model ExperienceFeedback {
+  id             String           @id @default(uuid()) @db.Uuid
+  userId         Int
+  userType       FeedbackUserType
+  rating         Int
+  comment        String?          @db.VarChar(500)
+  idempotencyKey String?          @unique @db.VarChar(255)
+  createdAt      DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @db.Timestamptz(3)
+
+  @@index([userId, createdAt])
+  @@index([userType, createdAt])
 }
 
 model OutboxEvent {

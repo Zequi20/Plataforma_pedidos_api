@@ -48,6 +48,16 @@ const introspectionResponses = new Map<string, unknown>([
       perms: ['notifications:read'],
     },
   ],
+  [
+    'courier-token',
+    {
+      active: true,
+      sub: 301,
+      roles: ['COURIER'],
+      perms: ['notifications:read'],
+      courierId: 401,
+    },
+  ],
 ]);
 
 vi.stubGlobal('fetch', async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -100,3 +110,4 @@ vi.mock('firebase-admin', () => {
 export const makeCustomerToken = () => 'customer-token';
 export const makeOtherCustomerToken = () => 'other-customer-token';
 export const makeAdminToken = () => 'admin-token';
+export const makeCourierToken = () => 'courier-token';

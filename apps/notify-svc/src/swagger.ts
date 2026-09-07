@@ -58,6 +58,47 @@ export const buildOpenApiSpecification = (): OpenAPIV3_1.Document => {
             }
           },
           required: ['userId', 'title', 'body']
+        },
+        FeedbackRequest: {
+          type: 'object',
+          properties: {
+            userId: {
+              oneOf: [{ type: 'integer', format: 'int32' }, { type: 'string' }],
+              description:
+                'Accepted for client compatibility; the authenticated token identifies the user'
+            },
+            userType: {
+              type: 'string',
+              enum: ['CUSTOMER', 'DRIVER']
+            },
+            rating: {
+              type: 'integer',
+              minimum: 1,
+              maximum: 5
+            },
+            comment: {
+              oneOf: [{ type: 'string', maxLength: 500 }, { type: 'null' }]
+            },
+            createdAt: {
+              type: 'string',
+              format: 'date-time'
+            }
+          },
+          required: ['userType', 'rating', 'createdAt']
+        },
+        FeedbackResponse: {
+          type: 'object',
+          properties: {
+            id: { type: 'string', format: 'uuid' },
+            userId: { type: 'integer', format: 'int32' },
+            userType: { type: 'string', enum: ['CUSTOMER', 'DRIVER'] },
+            rating: { type: 'integer', minimum: 1, maximum: 5 },
+            comment: {
+              oneOf: [{ type: 'string', maxLength: 500 }, { type: 'null' }]
+            },
+            createdAt: { type: 'string', format: 'date-time' }
+          },
+          required: ['id', 'userId', 'userType', 'rating', 'comment', 'createdAt']
         }
       }
     },
@@ -133,6 +174,47 @@ export const buildOpenApiSpecification = (): OpenAPIV3_1.Document => {
                   }
                 }
               }
+            }
+          }
+        }
+      },
+      '/feedback': {
+        post: {
+          summary: 'Registrar valoración general de la aplicación',
+          description:
+            'Stores general app feedback for an authenticated customer or driver. It is not associated with an order or delivery.',
+          security: [{ bearerAuth: [] }],
+          tags: ['Feedback'],
+          parameters: [
+            {
+              name: 'Idempotency-Key',
+              in: 'header',
+              required: false,
+              schema: { type: 'string', minLength: 1, maxLength: 255 }
+            }
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/FeedbackRequest' }
+              }
+            }
+          },
+          responses: {
+            '201': {
+              description: 'Valoración registrada',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/FeedbackResponse' }
+                }
+              }
+            },
+            '403': {
+              description: 'El tipo de usuario no corresponde a la cuenta autenticada'
+            },
+            '409': {
+              description: 'La clave de idempotencia ya fue utilizada con otro payload'
             }
           }
         }

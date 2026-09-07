@@ -21,6 +21,7 @@ import type { OpenAPIV3_1 } from 'openapi-types';
 import { env } from './env';
 import { registerNotificationRoutes } from './routes/notifications';
 import { registerDeviceRoutes } from './routes/devices';
+import { registerFeedbackRoutes } from './routes/feedback';
 import { registerHealthRoutes } from './routes/health';
 import { buildOpenApiSpecification } from './swagger';
 import type { PushQueue } from './modules/notifications/push-queue';
@@ -49,6 +50,7 @@ export const createApp = ({ logger, prisma, authenticate, pushQueue }: AppDepend
   const document: OpenAPIV3_1.Document = buildOpenApiSpecification();
   registerHealthRoutes(app, { logger, prisma, metrics });
   registerDeviceRoutes(app, { logger, prisma, authenticate });
+  registerFeedbackRoutes(app, { prisma, authenticate });
   registerNotificationRoutes(app, { logger, prisma, authenticate, pushQueue });
 
   app.post('/api/v1/ws/ping', (_req, res) => {

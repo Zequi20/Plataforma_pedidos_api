@@ -9,6 +9,7 @@ Servicio responsable de enviar notificaciones push y entregar eventos en tiempo 
 - Cola BullMQ `push-send` con reintentos exponenciales (hasta 5) y logging en `NotificationLog`.
 - Deduplicación por evento/usuario para evitar envíos duplicados.
 - Envío push vía Firebase Cloud Messaging y bridge WebSocket (Socket.IO) para clientes web.
+- Registro de valoraciones generales de la app para clientes y repartidores.
 
 ## Variables de entorno clave
 
@@ -67,6 +68,7 @@ pnpm --filter @apipedidos/notify-svc db:seed
 | `POST`   | `/api/v1/devices/register` | Registrar/actualizar token FCM (usuario autenticado)           |
 | `DELETE` | `/api/v1/devices/{token}`  | Eliminar token                                                 |
 | `POST`   | `/api/v1/notify/test`      | Encolar notificación de prueba (requiere `notifications:send`) |
+| `POST`   | `/api/v1/feedback`         | Registrar valoración general de Cliente o Driver               |
 
 Swagger disponible en `/docs`.
 

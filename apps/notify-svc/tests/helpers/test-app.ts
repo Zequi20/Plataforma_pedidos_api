@@ -91,6 +91,7 @@ export const createTestServer = async () => {
 
 export const resetDatabase = async () => {
   const prismaClient = await getPrisma();
+  await prismaClient.experienceFeedback.deleteMany();
   await prismaClient.notificationDedup.deleteMany();
   await prismaClient.notificationLog.deleteMany();
   await prismaClient.deviceToken.deleteMany();
