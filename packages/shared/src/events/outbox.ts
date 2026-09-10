@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
+import type { RoleName } from '../rbac/roles';
+
 export type OutboxStatus = 'PENDING' | 'PROCESSING' | 'PROCESSED' | 'FAILED';
 
 export interface OutboxEvent<TPayload = unknown> {
@@ -20,7 +22,7 @@ export interface OutboxEvent<TPayload = unknown> {
 export const AUTH_EVENT_TYPES = {
   USER_REGISTERED: 'auth.user.registered',
   USER_ROLE_CHANGED: 'auth.user.role_changed',
-  PASSWORD_RESET_REQUESTED: 'auth.user.password_reset_requested'
+  PASSWORD_RESET_REQUESTED: 'auth.user.password_reset_requested',
 } as const;
 
 export const ORDER_EVENT_TYPES = {
@@ -30,17 +32,32 @@ export const ORDER_EVENT_TYPES = {
   ORDER_OFFER_CLOSED: 'orders.order.offer_closed',
   ORDER_DELETED: 'orders.order.deleted',
   ORDER_ITEMS_UPDATED: 'orders.order.items_updated',
+  ORDER_ESTIMATED_DELIVERY_UPDATED: 'orders.order.estimated_delivery_updated',
   ORDER_PRICE_CONFIRMED: 'orders.order.price_confirmed',
-  ORDER_STATUS_CHANGED: 'orders.order.status_changed'
+  ORDER_STATUS_CHANGED: 'orders.order.status_changed',
 } as const;
 
 export type AuthEventType = (typeof AUTH_EVENT_TYPES)[keyof typeof AUTH_EVENT_TYPES];
 export type OrderEventType = (typeof ORDER_EVENT_TYPES)[keyof typeof ORDER_EVENT_TYPES];
 
+export type OrderEstimatedDeliveryUpdaterRole = Extract<RoleName, 'ADMIN' | 'MERCHANT' | 'COURIER'>;
+
+export type OrderEstimatedDeliveryUpdatedPayload = {
+  orderId: string;
+  customerId: number;
+  merchantId: number | null;
+  courierId: number | null;
+  previousEstimatedDeliveryAt: string;
+  estimatedDeliveryAt: string;
+  updatedBy: number;
+  updatedByRole: OrderEstimatedDeliveryUpdaterRole;
+  updatedAt: string;
+};
+
 export const createOutboxEvent = <TPayload>(
   type: string,
   aggregateId: string,
-  payload: TPayload
+  payload: TPayload,
 ): OutboxEvent<TPayload> => ({
   id: randomUUID(),
   aggregateId,
@@ -50,7 +67,7 @@ export const createOutboxEvent = <TPayload>(
   createdAt: new Date().toISOString(),
   status: 'PENDING',
   processedAt: null,
-  retries: 0
+  retries: 0,
 });
 
 export interface OutboxDispatcher {

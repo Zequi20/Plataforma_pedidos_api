@@ -29,6 +29,7 @@ describe('OrderService deletion realtime events', () => {
       notes: null,
       customRequest: null,
       estimatedDeliveryCost: null,
+      estimatedDeliveryAt: new Date(timestamp.getTime() + 30 * 60_000),
       priceStatus: PriceStatus.CONFIRMED,
       version: 1,
       createdAt: timestamp,

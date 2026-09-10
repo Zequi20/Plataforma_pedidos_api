@@ -29,6 +29,7 @@ const makeOrder = () => ({
   notes: null,
   customRequest: null,
   estimatedDeliveryCost: null,
+  estimatedDeliveryAt: new Date(timestamp.getTime() + 30 * 60_000),
   priceStatus: PriceStatus.CONFIRMED,
   automaticConfirmationEnabled: true,
   version: 1,

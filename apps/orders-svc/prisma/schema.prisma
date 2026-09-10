@@ -63,15 +63,17 @@ model Order {
   notes                        String?
   customRequest                Json?
   estimatedDeliveryCost        Decimal?             @db.Decimal(12, 2)
+  estimatedDeliveryAt          DateTime
   priceStatus                  PriceStatus          @default(CONFIRMED)
   automaticConfirmationEnabled Boolean?
   version                      Int                  @default(0)
   createdAt                    DateTime             @default(now())
   updatedAt                    DateTime             @updatedAt
 
-  statusHistory          OrderStatusHistory[]
-  automaticAssignmentJob AutomaticAssignmentJob?
-  courierOffers          CourierOffer[]
+  statusHistory            OrderStatusHistory[]
+  estimatedDeliveryHistory OrderEstimatedDeliveryHistory[]
+  automaticAssignmentJob   AutomaticAssignmentJob?
+  courierOffers            CourierOffer[]
 
   @@unique([id, version])
   @@index([customerId])
@@ -129,6 +131,20 @@ model OrderStatusHistory {
   createdAt  DateTime     @default(now())
   updatedAt  DateTime     @updatedAt
   metadata   Json?
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, changedAt])
+}
+
+model OrderEstimatedDeliveryHistory {
+  id                          Int      @id @default(autoincrement())
+  orderId                     Int
+  previousEstimatedDeliveryAt DateTime
+  estimatedDeliveryAt         DateTime
+  changedBy                   Int
+  changedByRole               String
+  changedAt                   DateTime @default(now())
 
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
 

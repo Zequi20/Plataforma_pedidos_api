@@ -25,6 +25,7 @@ export interface OrderRealtimePayload {
   courierId?: number | null;
   version: number;
   updatedAt: string;
+  estimatedDeliveryAt: string;
   snapshot: unknown;
   deleted?: boolean;
   deletedAt?: string;

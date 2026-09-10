@@ -143,6 +143,7 @@ describe('OrdersGateway', () => {
       merchantId: 101,
       version: 1,
       updatedAt: new Date().toISOString(),
+      estimatedDeliveryAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
       snapshot: {},
     };
     const createdEvent = waitForEvent<OrderRealtimePayload>(socket, 'order.created');
@@ -190,6 +191,7 @@ describe('OrdersGateway', () => {
       merchantId: 102,
       version: 1,
       updatedAt: new Date().toISOString(),
+      estimatedDeliveryAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
       snapshot: {},
     };
     const createdEvent = waitForEvent<OrderRealtimePayload>(socket, 'order.created');

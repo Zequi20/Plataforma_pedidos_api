@@ -33,6 +33,7 @@ import {
   type ListOrdersFilters,
   type OrderItemInput,
   type OrderWithHistory,
+  type UpdateEstimatedDeliveryInput,
   type UpdateStatusInput,
 } from '../modules/orders/order-service';
 import {
@@ -120,6 +121,14 @@ const assignCourierSchema = z.object({
 
 const updateStatusSchema = z.object({
   toStatus: z.nativeEnum(OrderStatus),
+  expectedVersion: z.number().int().nonnegative(),
+});
+
+const updateEstimatedDeliverySchema = z.object({
+  estimatedDeliveryAt: z
+    .string()
+    .datetime({ offset: true })
+    .transform(value => new Date(value)),
   expectedVersion: z.number().int().nonnegative(),
 });
 
@@ -701,6 +710,20 @@ const toUpdateStatusInput = (
   courierId: actor.courierId,
 });
 
+const toUpdateEstimatedDeliveryInput = (
+  orderId: number,
+  body: z.infer<typeof updateEstimatedDeliverySchema>,
+  actor: AuthenticatedUser,
+): UpdateEstimatedDeliveryInput => ({
+  orderId,
+  estimatedDeliveryAt: body.estimatedDeliveryAt,
+  expectedVersion: body.expectedVersion,
+  actorId: actor.id,
+  actorRoles: actor.roles,
+  merchantId: actor.merchantId,
+  courierId: actor.courierId,
+});
+
 const toConfirmCustomPriceInput = (
   orderId: number,
   body: z.infer<typeof confirmCustomPriceSchema>,
@@ -1069,6 +1092,22 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
       const body = confirmCustomPriceSchema.parse(req.body);
       const order = await orderService.confirmCustomPrice(
         toConfirmCustomPriceInput(orderId, body, actor),
+      );
+      res.status(200).json(presentOrder(order));
+    }),
+  );
+
+  router.patch(
+    '/orders/:orderId/estimated-delivery',
+    deps.authenticate,
+    ensurePermission('orders:update-estimate'),
+    mutateOrderLimiter,
+    wrapAsync(async (req, res) => {
+      const actor = requireActor(req);
+      const orderId = requireOrderId(req.params);
+      const body = updateEstimatedDeliverySchema.parse(req.body);
+      const order = await orderService.updateEstimatedDelivery(
+        toUpdateEstimatedDeliveryInput(orderId, body, actor),
       );
       res.status(200).json(presentOrder(order));
     }),

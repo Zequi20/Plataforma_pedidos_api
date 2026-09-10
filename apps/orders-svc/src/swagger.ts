@@ -137,6 +137,12 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
                 nullable: true,
               },
               estimatedDeliveryCost: { type: 'string', nullable: true },
+              estimatedDeliveryAt: {
+                type: 'string',
+                format: 'date-time',
+                description:
+                  'Instant when the complete order is expected to be available for delivery or pickup',
+              },
               priceStatus: {
                 type: 'string',
                 enum: ['PENDING', 'CONFIRMED'],
@@ -162,6 +168,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               'address',
               'customRequest',
               'estimatedDeliveryCost',
+              'estimatedDeliveryAt',
               'priceStatus',
               'version',
               'createdAt',
@@ -281,6 +288,18 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               expectedVersion: { type: 'integer' },
             },
             required: ['toStatus', 'expectedVersion'],
+          },
+          UpdateEstimatedDeliveryRequest: {
+            type: 'object',
+            properties: {
+              estimatedDeliveryAt: {
+                type: 'string',
+                format: 'date-time',
+                description: 'Must include a UTC offset and be later than the current time',
+              },
+              expectedVersion: { type: 'integer', minimum: 0 },
+            },
+            required: ['estimatedDeliveryAt', 'expectedVersion'],
           },
           ConfirmCustomPriceRequest: {
             type: 'object',
@@ -627,6 +646,44 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               '409': {
                 description: 'Version conflict',
               },
+            },
+          },
+        },
+        '/orders/{orderId}/estimated-delivery': {
+          patch: {
+            summary: 'Update the estimated delivery time for the complete order',
+            description:
+              'Allowed for admins, the owning merchant, and the courier assigned to an active order.',
+            security: [{ bearerAuth: [] }],
+            tags: ['Orders'],
+            parameters: [
+              {
+                name: 'orderId',
+                in: 'path',
+                required: true,
+                schema: { type: 'integer', format: 'int32' },
+              },
+            ],
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/UpdateEstimatedDeliveryRequest' },
+                },
+              },
+            },
+            responses: {
+              '200': {
+                description: 'Estimated delivery updated',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/Order' },
+                  },
+                },
+              },
+              '400': { description: 'Invalid or past date' },
+              '403': { description: 'Actor cannot update this order' },
+              '409': { description: 'Version conflict or final order status' },
             },
           },
         },

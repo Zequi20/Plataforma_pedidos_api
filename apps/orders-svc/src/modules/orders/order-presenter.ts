@@ -58,6 +58,7 @@ export interface OrderResponse {
   notes: string | null;
   customRequest: Record<string, unknown> | null;
   estimatedDeliveryCost: string | null;
+  estimatedDeliveryAt: string;
   priceStatus: PriceStatus;
   version: number;
   createdAt: string;
@@ -106,6 +107,7 @@ export const presentOrder = (
     notes: order.notes ?? null,
     customRequest: (order.customRequest as Record<string, unknown> | null) ?? null,
     estimatedDeliveryCost: order.estimatedDeliveryCost?.toString() ?? null,
+    estimatedDeliveryAt: order.estimatedDeliveryAt.toISOString(),
     priceStatus: order.priceStatus,
     version: order.version,
     createdAt: order.createdAt.toISOString(),

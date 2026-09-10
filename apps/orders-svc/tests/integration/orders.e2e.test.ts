@@ -11,6 +11,7 @@ import {
   makeOtherCustomerToken,
   makeIdempotencyKey,
   makeMerchantToken,
+  makeOtherMerchantToken,
   makeOtherCourierToken,
 } from '../setup-env';
 import { createTestApp, getPrisma, resetState, shutdown } from '../helpers/test-context';
@@ -68,6 +69,11 @@ const otherCustomerHeaders = () => ({
 
 const merchantHeaders = () => ({
   authorization: `Bearer ${makeMerchantToken()}`,
+  'content-type': 'application/json',
+});
+
+const otherMerchantHeaders = () => ({
+  authorization: `Bearer ${makeOtherMerchantToken()}`,
   'content-type': 'application/json',
 });
 
@@ -213,6 +219,216 @@ const createAssignedOrder = async (): Promise<AssignedOrderReference> => {
 };
 
 describe('Orders API', () => {
+  it('creates one concrete estimated delivery time for the complete order', async () => {
+    const created = await request()
+      .post('/api/v1/orders')
+      .set(customerHeaders())
+      .set('idempotency-key', makeIdempotencyKey())
+      .send({
+        ...createPickupOrderPayload(),
+        items: [
+          { productId: 1001, quantity: 1 },
+          { productId: 1002, quantity: 2 },
+        ],
+      })
+      .expect(201);
+
+    const createdAt = Date.parse(created.body.createdAt as string);
+    const estimatedDeliveryAt = Date.parse(created.body.estimatedDeliveryAt as string);
+
+    expect(Number.isFinite(estimatedDeliveryAt)).toBe(true);
+    expect(estimatedDeliveryAt - createdAt).toBe(30 * 60_000);
+    expect(created.body.items).toHaveLength(2);
+    expect(created.body.items[0]).not.toHaveProperty('estimatedDeliveryAt');
+    expect(created.body.items[1]).not.toHaveProperty('estimatedDeliveryAt');
+  });
+
+  it('allows the owning merchant and an admin to update the estimate', async () => {
+    const created = await request()
+      .post('/api/v1/orders')
+      .set(customerHeaders())
+      .set('idempotency-key', makeIdempotencyKey())
+      .send(createPickupOrderPayload())
+      .expect(201);
+    const merchantEstimate = new Date(Date.now() + 45 * 60_000).toISOString();
+
+    const merchantUpdated = await request()
+      .patch(`/api/v1/orders/${String(created.body.id)}/estimated-delivery`)
+      .set(merchantHeaders())
+      .send({
+        estimatedDeliveryAt: merchantEstimate,
+        expectedVersion: created.body.version,
+      })
+      .expect(200);
+
+    expect(merchantUpdated.body.estimatedDeliveryAt).toBe(merchantEstimate);
+    expect(merchantUpdated.body.version).toBe(created.body.version + 1);
+
+    const adminEstimate = new Date(Date.now() + 60 * 60_000).toISOString();
+    const adminUpdated = await request()
+      .patch(`/api/v1/orders/${String(created.body.id)}/estimated-delivery`)
+      .set(adminHeaders())
+      .send({
+        estimatedDeliveryAt: adminEstimate,
+        expectedVersion: merchantUpdated.body.version,
+      })
+      .expect(200);
+
+    expect(adminUpdated.body.estimatedDeliveryAt).toBe(adminEstimate);
+    const prisma = await getPrisma();
+    const event = await prisma.outboxEvent.findFirst({
+      where: {
+        aggregateId: String(created.body.id),
+        type: 'orders.order.estimated_delivery_updated',
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(event?.payload).toMatchObject({
+      orderId: String(created.body.id),
+      customerId: 201,
+      previousEstimatedDeliveryAt: merchantEstimate,
+      estimatedDeliveryAt: adminEstimate,
+      updatedBy: 1,
+      updatedByRole: 'ADMIN',
+    });
+
+    const history = await prisma.orderEstimatedDeliveryHistory.findMany({
+      where: { orderId: created.body.id as number },
+      orderBy: [{ changedAt: 'asc' }, { id: 'asc' }],
+    });
+    expect(history).toHaveLength(2);
+    expect(history[0]).toMatchObject({
+      previousEstimatedDeliveryAt: new Date(created.body.estimatedDeliveryAt as string),
+      estimatedDeliveryAt: new Date(merchantEstimate),
+      changedBy: 301,
+      changedByRole: 'MERCHANT',
+    });
+    expect(history[1]).toMatchObject({
+      previousEstimatedDeliveryAt: new Date(merchantEstimate),
+      estimatedDeliveryAt: new Date(adminEstimate),
+      changedBy: 1,
+      changedByRole: 'ADMIN',
+    });
+    expect((event?.payload as { updatedAt?: string } | undefined)?.updatedAt).toBe(
+      history[1]?.changedAt.toISOString(),
+    );
+
+    await request()
+      .patch(`/api/v1/orders/${String(created.body.id)}/estimated-delivery`)
+      .set(adminHeaders())
+      .send({
+        estimatedDeliveryAt: new Date(Date.now() + 90 * 60_000).toISOString(),
+        expectedVersion: merchantUpdated.body.version,
+      })
+      .expect(409);
+    await expect(
+      prisma.orderEstimatedDeliveryHistory.count({ where: { orderId: created.body.id as number } }),
+    ).resolves.toBe(2);
+  });
+
+  it('allows only the assigned courier to update the estimate', async () => {
+    const order = await createAssignedOrder();
+    const estimate = new Date(Date.now() + 40 * 60_000).toISOString();
+
+    await request()
+      .patch(`/api/v1/orders/${String(order.id)}/estimated-delivery`)
+      .set(courierHeaders(order.otherCourierToken))
+      .send({ estimatedDeliveryAt: estimate, expectedVersion: order.version })
+      .expect(403);
+
+    const updated = await request()
+      .patch(`/api/v1/orders/${String(order.id)}/estimated-delivery`)
+      .set(courierHeaders(order.courierToken))
+      .send({ estimatedDeliveryAt: estimate, expectedVersion: order.version })
+      .expect(200);
+
+    expect(updated.body.estimatedDeliveryAt).toBe(estimate);
+    const history = await (
+      await getPrisma()
+    ).orderEstimatedDeliveryHistory.findFirst({
+      where: { orderId: order.id },
+      orderBy: { changedAt: 'desc' },
+    });
+    expect(history).toMatchObject({
+      estimatedDeliveryAt: new Date(estimate),
+      changedBy: 401,
+      changedByRole: 'COURIER',
+    });
+  });
+
+  it('rejects estimate changes from another merchant, invalid dates and past dates', async () => {
+    const created = await request()
+      .post('/api/v1/orders')
+      .set(customerHeaders())
+      .set('idempotency-key', makeIdempotencyKey())
+      .send(createPickupOrderPayload())
+      .expect(201);
+    const future = new Date(Date.now() + 45 * 60_000).toISOString();
+
+    await request()
+      .patch(`/api/v1/orders/${String(created.body.id)}/estimated-delivery`)
+      .set(otherMerchantHeaders())
+      .send({ estimatedDeliveryAt: future, expectedVersion: created.body.version })
+      .expect(403);
+
+    await request()
+      .patch(`/api/v1/orders/${String(created.body.id)}/estimated-delivery`)
+      .set(merchantHeaders())
+      .send({ estimatedDeliveryAt: 'en 30 minutos', expectedVersion: created.body.version })
+      .expect(400);
+
+    await request()
+      .patch(`/api/v1/orders/${String(created.body.id)}/estimated-delivery`)
+      .set(merchantHeaders())
+      .send({
+        estimatedDeliveryAt: new Date(Date.now() - 60_000).toISOString(),
+        expectedVersion: created.body.version,
+      })
+      .expect(400);
+
+    await expect(
+      (await getPrisma()).orderEstimatedDeliveryHistory.count({
+        where: { orderId: created.body.id as number },
+      }),
+    ).resolves.toBe(0);
+  });
+
+  it('rejects estimate changes after delivery or cancellation', async () => {
+    const createFinalOrder = async (finalStatus: OrderStatus) => {
+      const created = await request()
+        .post('/api/v1/orders')
+        .set(customerHeaders())
+        .set('idempotency-key', makeIdempotencyKey())
+        .send(createPickupOrderPayload())
+        .expect(201);
+      let current = created;
+      if (finalStatus === OrderStatus.DELIVERED) {
+        current = await request()
+          .patch(`/api/v1/orders/${String(created.body.id)}/status`)
+          .set(adminHeaders())
+          .send({ toStatus: OrderStatus.CONFIRMED, expectedVersion: created.body.version })
+          .expect(200);
+      }
+      return request()
+        .patch(`/api/v1/orders/${String(created.body.id)}/status`)
+        .set(adminHeaders())
+        .send({ toStatus: finalStatus, expectedVersion: current.body.version })
+        .expect(200);
+    };
+
+    for (const status of [OrderStatus.DELIVERED, OrderStatus.CANCELED]) {
+      const finalized = await createFinalOrder(status);
+      await request()
+        .patch(`/api/v1/orders/${String(finalized.body.id)}/estimated-delivery`)
+        .set(adminHeaders())
+        .send({
+          estimatedDeliveryAt: new Date(Date.now() + 45 * 60_000).toISOString(),
+          expectedVersion: finalized.body.version,
+        })
+        .expect(409);
+    }
+  });
+
   it('includes the backend courier availability in the existing dashboard response', async () => {
     const response = await request()
       .get('/api/v1/orders?roleScope=courier')
@@ -326,9 +542,7 @@ describe('Orders API', () => {
         courier: null,
       },
     });
-    expect(Date.parse(first.offer.expiresAt)).toBeGreaterThan(
-      Date.parse(first.offer.offeredAt),
-    );
+    expect(Date.parse(first.offer.expiresAt)).toBeGreaterThan(Date.parse(first.offer.offeredAt));
 
     const otherToken =
       first.token === makeCourierToken() ? makeOtherCourierToken() : makeCourierToken();

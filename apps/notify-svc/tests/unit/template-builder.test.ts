@@ -40,6 +40,72 @@ describe('order notification templates', () => {
     expect(jobs[0]?.body).toContain('350000 PYG');
   });
 
+  it('notifies only the customer when the estimated delivery changes', () => {
+    const previousEstimatedDeliveryAt = '2026-09-10T18:00:00.000Z';
+    const estimatedDeliveryAt = '2026-09-10T18:30:00.000Z';
+    const updatedAt = '2026-09-10T17:00:00.000Z';
+    const jobs = buildNotificationsForEvent({
+      id: 'event-estimated-delivery',
+      type: 'orders.order.estimated_delivery_updated',
+      payload: {
+        orderId: '101',
+        customerId: 201,
+        merchantId: 101,
+        courierId: 501,
+        previousEstimatedDeliveryAt,
+        estimatedDeliveryAt,
+        updatedBy: 301,
+        updatedByRole: 'MERCHANT',
+        updatedAt,
+      },
+    });
+
+    expect(jobs).toEqual([
+      {
+        userId: 201,
+        template: 'order.estimated_delivery_updated.customer',
+        channel: 'push',
+        title: 'Cambió la hora estimada',
+        body: 'La hora estimada de tu pedido fue actualizada. Toca para ver los detalles.',
+        data: {
+          orderId: '101',
+          previousEstimatedDeliveryAt,
+          estimatedDeliveryAt,
+          updatedAt,
+        },
+      },
+    ]);
+  });
+
+  it('ignores estimated delivery events without a valid customer or order', () => {
+    const payload = {
+      orderId: '101',
+      customerId: 'invalid',
+      merchantId: 101,
+      courierId: null,
+      previousEstimatedDeliveryAt: '2026-09-10T18:00:00.000Z',
+      estimatedDeliveryAt: '2026-09-10T18:30:00.000Z',
+      updatedBy: 301,
+      updatedByRole: 'MERCHANT',
+      updatedAt: '2026-09-10T17:00:00.000Z',
+    };
+
+    expect(
+      buildNotificationsForEvent({
+        id: 'event-invalid-customer',
+        type: 'orders.order.estimated_delivery_updated',
+        payload,
+      }),
+    ).toEqual([]);
+    expect(
+      buildNotificationsForEvent({
+        id: 'event-invalid-order',
+        type: 'orders.order.estimated_delivery_updated',
+        payload: { ...payload, customerId: 201, orderId: ' ' },
+      }),
+    ).toEqual([]);
+  });
+
   it('targets the courier user instead of the courier profile', () => {
     const jobs = buildNotificationsForEvent({
       id: 'event-3',

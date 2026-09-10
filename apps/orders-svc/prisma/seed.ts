@@ -7,9 +7,9 @@ const seed = async (): Promise<void> => {
     where: {
       customerId: 201,
       merchantId: 1,
-      notes: 'Seeded order'
+      notes: 'Seeded order',
     },
-    select: { id: true }
+    select: { id: true },
   });
 
   if (existingDemoOrder) {
@@ -28,21 +28,22 @@ const seed = async (): Promise<void> => {
           sku: 'SKU-123',
           name: 'Demo Item',
           quantity: 2,
-          unitPrice: 19.95
-        }
+          unitPrice: 19.95,
+        },
       ],
       total: new Prisma.Decimal(39.9),
       currency: 'PYG',
       address: '123 Main St, Springfield',
       notes: 'Seeded order',
+      estimatedDeliveryAt: new Date(Date.now() + 30 * 60_000),
       statusHistory: {
         create: {
           fromStatus: null,
           toStatus: OrderStatus.PLACED,
-          changedBy: 1
-        }
-      }
-    }
+          changedBy: 1,
+        },
+      },
+    },
   });
 };
 

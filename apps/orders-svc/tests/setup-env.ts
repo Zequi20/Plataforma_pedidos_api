@@ -51,11 +51,22 @@ const defaultResponses = new Map<string, unknown>([
         'orders:read',
         'orders:assign',
         'orders:update-items',
+        'orders:update-estimate',
         'orders:update-status',
         'orders:manage',
         'products:read',
       ],
       merchantId: 101,
+    },
+  ],
+  [
+    'other-merchant-token',
+    {
+      active: true,
+      sub: 302,
+      roles: ['MERCHANT'],
+      perms: ['orders:read', 'orders:update-estimate', 'orders:update-status'],
+      merchantId: 102,
     },
   ],
   [
@@ -73,7 +84,7 @@ const defaultResponses = new Map<string, unknown>([
       active: true,
       sub: 401,
       roles: ['COURIER'],
-      perms: ['orders:read', 'orders:update-status'],
+      perms: ['orders:read', 'orders:update-estimate', 'orders:update-status'],
       courierId: 501,
     },
   ],
@@ -83,7 +94,7 @@ const defaultResponses = new Map<string, unknown>([
       active: true,
       sub: 402,
       roles: ['COURIER'],
-      perms: ['orders:read', 'orders:update-status'],
+      perms: ['orders:read', 'orders:update-estimate', 'orders:update-status'],
       courierId: 502,
     },
   ],
@@ -97,6 +108,7 @@ const defaultResponses = new Map<string, unknown>([
         'orders:manage',
         'orders:read',
         'orders:update-items',
+        'orders:update-estimate',
         'orders:update-status',
         'orders:assign',
       ],
@@ -323,6 +335,7 @@ vi.stubGlobal('fetch', async (input: FetchInput, init?: RequestInit) => {
 export const makeCustomerToken = () => 'customer-token';
 export const makeOtherCustomerToken = () => 'other-customer-token';
 export const makeMerchantToken = () => 'merchant-token';
+export const makeOtherMerchantToken = () => 'other-merchant-token';
 export const makeCourierToken = () => 'courier-token';
 export const makeOtherCourierToken = () => 'other-courier-token';
 export const makeAdminToken = () => 'admin-token';

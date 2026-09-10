@@ -1,4 +1,5 @@
 import { NOTIFICATION_CHANNEL, type NotificationChannel } from './notification-service';
+import type { OrderEstimatedDeliveryUpdatedPayload } from '@apipedidos/shared';
 import {
   getOrderStatusNotificationCopy,
   type OrderNotificationAudience,
@@ -100,11 +101,41 @@ const buildOrderNotifications = (event: StreamEvent): NotificationJob[] => {
       return buildOrderOfferCreated(event as StreamEvent<OrderOfferCreatedPayload>);
     case 'orders.order.status_changed':
       return buildOrderStatusChanged(event as StreamEvent<OrderStatusChangedPayload>);
+    case 'orders.order.estimated_delivery_updated':
+      return buildOrderEstimatedDeliveryUpdated(
+        event as StreamEvent<OrderEstimatedDeliveryUpdatedPayload>,
+      );
     case 'orders.order.price_confirmed':
       return buildOrderPriceConfirmed(event as StreamEvent<OrderPriceConfirmedPayload>);
     default:
       return [];
   }
+};
+
+const buildOrderEstimatedDeliveryUpdated = ({
+  payload,
+}: StreamEvent<OrderEstimatedDeliveryUpdatedPayload>): NotificationJob[] => {
+  const customerId = Number(payload.customerId);
+  const orderId = typeof payload.orderId === 'string' ? payload.orderId.trim() : '';
+  if (!Number.isFinite(customerId) || !orderId) {
+    return [];
+  }
+
+  return [
+    {
+      userId: customerId,
+      template: 'order.estimated_delivery_updated.customer',
+      channel: NOTIFICATION_CHANNEL.push,
+      title: 'Cambió la hora estimada',
+      body: 'La hora estimada de tu pedido fue actualizada. Toca para ver los detalles.',
+      data: {
+        orderId,
+        previousEstimatedDeliveryAt: payload.previousEstimatedDeliveryAt,
+        estimatedDeliveryAt: payload.estimatedDeliveryAt,
+        updatedAt: payload.updatedAt,
+      },
+    },
+  ];
 };
 
 const buildOrderOfferCreated = ({
@@ -149,9 +180,9 @@ const buildAuthNotifications = (event: StreamEvent): NotificationJob[] => {
         body: 'Solicitaste un enlace para restablecer tu contraseña. Úsalo antes de que expire.',
         data: {
           resetToken: payload.resetToken,
-          expiresAt: payload.expiresAt
-        }
-      }
+          expiresAt: payload.expiresAt,
+        },
+      },
     ];
   }
 
@@ -212,7 +243,7 @@ const buildOrderCreated = ({ payload }: StreamEvent<OrderCreatedPayload>): Notif
 };
 
 const buildOrderPriceConfirmed = ({
-  payload
+  payload,
 }: StreamEvent<OrderPriceConfirmedPayload>): NotificationJob[] => {
   const customerId = Number(payload.customerId);
   if (!Number.isFinite(customerId)) {
@@ -229,9 +260,9 @@ const buildOrderPriceConfirmed = ({
       data: {
         orderId: payload.orderId,
         total: payload.total,
-        currency: payload.currency
-      }
-    }
+        currency: payload.currency,
+      },
+    },
   ];
 };
 

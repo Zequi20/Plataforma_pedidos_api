@@ -78,6 +78,7 @@ Swagger disponible en `/docs`.
 - `orders.order.offer_created`: avisa al repartidor elegido e incluye `offerId` y `expiresAt`.
 - `orders.order.assigned`: avisa a repartidor y cliente.
 - `orders.order.status_changed`: avisa a todos los participantes.
+- `orders.order.estimated_delivery_updated`: avisa al cliente e incluye el pedido y ambas estimaciones.
 - `auth.user.password_reset_requested`: notifica al usuario.
 
 ## WebSocket bridge
@@ -100,6 +101,6 @@ Incluyen:
 
 1. Registro, eliminación y aislamiento de dispositivos por usuario.
 2. Clasificación de errores FCM y envíos multicast en lotes.
-3. Consumo de evento `orders.order.assigned` con deduplicación y encolado de push.
+3. Consumo de eventos de asignación y cambio de estimación con deduplicación y encolado de push.
 
 > Requieren PostgreSQL y Redis (mock) según `tests/setup-env.ts`.
