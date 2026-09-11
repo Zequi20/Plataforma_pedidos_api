@@ -141,7 +141,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
                 type: 'string',
                 format: 'date-time',
                 description:
-                  'Instant when the complete order is expected to be available for delivery or pickup',
+                  'UTC instant when the complete order is expected to be available for delivery or pickup',
               },
               priceStatus: {
                 type: 'string',
@@ -295,7 +295,8 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               estimatedDeliveryAt: {
                 type: 'string',
                 format: 'date-time',
-                description: 'Must include a UTC offset and be later than the current time',
+                description:
+                  'Must include a UTC offset and be later than the current time; responses use UTC with a Z suffix',
               },
               expectedVersion: { type: 'integer', minimum: 0 },
             },

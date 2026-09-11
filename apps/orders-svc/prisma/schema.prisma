@@ -63,12 +63,12 @@ model Order {
   notes                        String?
   customRequest                Json?
   estimatedDeliveryCost        Decimal?             @db.Decimal(12, 2)
-  estimatedDeliveryAt          DateTime
+  estimatedDeliveryAt          DateTime             @db.Timestamptz(3)
   priceStatus                  PriceStatus          @default(CONFIRMED)
   automaticConfirmationEnabled Boolean?
   version                      Int                  @default(0)
-  createdAt                    DateTime             @default(now())
-  updatedAt                    DateTime             @updatedAt
+  createdAt                    DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt                    DateTime             @updatedAt @db.Timestamptz(3)
 
   statusHistory            OrderStatusHistory[]
   estimatedDeliveryHistory OrderEstimatedDeliveryHistory[]
@@ -85,14 +85,14 @@ model Order {
 model AutomaticAssignmentJob {
   orderId       Int       @id
   changedBy     Int
-  nextAttemptAt DateTime
+  nextAttemptAt DateTime  @db.Timestamptz(3)
   round         Int       @default(1)
   attempts      Int       @default(0)
-  lockedAt      DateTime?
+  lockedAt      DateTime? @db.Timestamptz(3)
   lockToken     String?
   lastError     String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @db.Timestamptz(3)
 
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
@@ -108,11 +108,11 @@ model CourierOffer {
   sequence         Int
   merchantFavorite Boolean            @default(false)
   status           CourierOfferStatus @default(PENDING)
-  offeredAt        DateTime           @default(now())
-  expiresAt        DateTime
-  respondedAt      DateTime?
-  createdAt        DateTime           @default(now())
-  updatedAt        DateTime           @updatedAt
+  offeredAt        DateTime           @default(now()) @db.Timestamptz(3)
+  expiresAt        DateTime           @db.Timestamptz(3)
+  respondedAt      DateTime?          @db.Timestamptz(3)
+  createdAt        DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime           @updatedAt @db.Timestamptz(3)
 
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
@@ -127,9 +127,9 @@ model OrderStatusHistory {
   fromStatus OrderStatus?
   toStatus   OrderStatus
   changedBy  Int
-  changedAt  DateTime     @default(now())
-  createdAt  DateTime     @default(now())
-  updatedAt  DateTime     @updatedAt
+  changedAt  DateTime     @default(now()) @db.Timestamptz(3)
+  createdAt  DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime     @updatedAt @db.Timestamptz(3)
   metadata   Json?
 
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
@@ -140,11 +140,11 @@ model OrderStatusHistory {
 model OrderEstimatedDeliveryHistory {
   id                          Int      @id @default(autoincrement())
   orderId                     Int
-  previousEstimatedDeliveryAt DateTime
-  estimatedDeliveryAt         DateTime
+  previousEstimatedDeliveryAt DateTime @db.Timestamptz(3)
+  estimatedDeliveryAt         DateTime @db.Timestamptz(3)
   changedBy                   Int
   changedByRole               String
-  changedAt                   DateTime @default(now())
+  changedAt                   DateTime @default(now()) @db.Timestamptz(3)
 
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
@@ -157,9 +157,9 @@ model OutboxEvent {
   type        String
   payload     Json
   status      OutboxStatus @default(PENDING)
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
-  processedAt DateTime?
+  createdAt   DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime     @updatedAt @db.Timestamptz(3)
+  processedAt DateTime?    @db.Timestamptz(3)
   retries     Int          @default(0)
   error       String?
 
@@ -174,7 +174,7 @@ model IdempotencyKey {
   responseHeaders Json?
   isBase64Encoded Boolean   @default(false)
   statusCode      Int
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
-  expiresAt       DateTime?
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
+  expiresAt       DateTime? @db.Timestamptz(3)
 }

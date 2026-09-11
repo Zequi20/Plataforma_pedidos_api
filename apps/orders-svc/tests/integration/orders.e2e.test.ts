@@ -381,6 +381,15 @@ describe('Orders API', () => {
       .patch(`/api/v1/orders/${String(created.body.id)}/estimated-delivery`)
       .set(merchantHeaders())
       .send({
+        estimatedDeliveryAt: '2099-09-10T14:00:00.000',
+        expectedVersion: created.body.version,
+      })
+      .expect(400);
+
+    await request()
+      .patch(`/api/v1/orders/${String(created.body.id)}/estimated-delivery`)
+      .set(merchantHeaders())
+      .send({
         estimatedDeliveryAt: new Date(Date.now() - 60_000).toISOString(),
         expectedVersion: created.body.version,
       })
