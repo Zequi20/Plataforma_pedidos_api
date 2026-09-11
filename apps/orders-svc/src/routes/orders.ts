@@ -2,7 +2,13 @@ import { createHash } from 'node:crypto';
 
 import type { Express, Request, RequestHandler } from 'express';
 import { Router } from 'express';
-import { OrderFulfillmentType, OrderStatus, OrderType, type PrismaClient } from '#prisma/client';
+import {
+  OperationalMessageType,
+  OrderFulfillmentType,
+  OrderStatus,
+  OrderType,
+  type PrismaClient,
+} from '#prisma/client';
 import type { Redis } from 'ioredis';
 import {
   orderStatusContractPayload,
@@ -37,6 +43,7 @@ import {
   type ListOrdersFilters,
   type OrderItemInput,
   type OrderWithHistory,
+  type SendOperationalMessageInput,
   type UpdateEstimatedDeliveryInput,
   type UpdateStatusInput,
 } from '../modules/orders/order-service';
@@ -58,6 +65,7 @@ import {
 } from '../modules/products/products-client';
 import { CourierLocationService } from '../modules/tracking/courier-location-service';
 import type { OrdersGateway } from '../ws/orders-gateway';
+import { presentOperationalMessage } from '../modules/orders/operational-message-presenter';
 
 interface OrdersDependencies {
   logger: Logger;
@@ -158,6 +166,29 @@ const courierLocationSchema = z.object({
     .transform(value => new Date(value)),
 });
 
+const operationalMessageSchema = z
+  .object({
+    type: z.nativeEnum(OperationalMessageType),
+    text: z.string().trim().max(300).optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.type === OperationalMessageType.OTHER && !value.text) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['text'],
+        message: 'Text is required for OTHER messages',
+      });
+    }
+
+    if (value.type !== OperationalMessageType.OTHER && value.text !== undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['text'],
+        message: 'Text is only allowed for OTHER messages',
+      });
+    }
+  });
+
 const listOrdersQuerySchema = z.object({
   status: z
     .union([z.string(), z.array(z.string())])
@@ -206,6 +237,7 @@ const parseOrderExpand = (value: unknown): Set<OrderExpandField> => {
 type OrderItemRequest = z.infer<typeof orderItemSchema>;
 type CreateOrderBody = z.infer<typeof createOrderSchema>;
 type CreateCustomOrderBody = z.infer<typeof createCustomOrderSchema>;
+type OperationalMessageBody = z.infer<typeof operationalMessageSchema>;
 
 type AsyncRequestHandler = (...args: Parameters<RequestHandler>) => Promise<void>;
 
@@ -714,6 +746,34 @@ const toUpdateStatusInput = (
   courierId: actor.courierId,
 });
 
+const OPERATIONAL_MESSAGE_TEXT: Record<OperationalMessageType, string> = {
+  [OperationalMessageType.ARRIVING]: 'Estoy llegando.',
+  [OperationalMessageType.ADDRESS_NOT_FOUND]: 'No encuentro la dirección.',
+  [OperationalMessageType.TRAFFIC_DELAY]: 'Hay mucho tráfico, voy a demorarme.',
+  [OperationalMessageType.DELIVERY_ISSUE]: 'Tengo un inconveniente con la entrega.',
+  [OperationalMessageType.OTHER]: '',
+};
+
+const toSendOperationalMessageInput = (
+  orderId: number,
+  body: OperationalMessageBody,
+  actor: AuthenticatedUser,
+): SendOperationalMessageInput => {
+  const courierId = requireCourierId(actor);
+  const text =
+    body.type === OperationalMessageType.OTHER
+      ? (body.text ?? '')
+      : OPERATIONAL_MESSAGE_TEXT[body.type];
+
+  return {
+    orderId,
+    senderId: actor.id,
+    courierId,
+    type: body.type,
+    text,
+  };
+};
+
 const toUpdateEstimatedDeliveryInput = (
   orderId: number,
   body: z.infer<typeof updateEstimatedDeliverySchema>,
@@ -1042,6 +1102,23 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
         toAssignCourierInput(orderId, body, actor, courierUserId),
       );
       res.status(200).json(presentOrder(order));
+    }),
+  );
+
+  router.post(
+    '/orders/:orderId/messages',
+    deps.authenticate,
+    ensurePermission('orders:update-status'),
+    mutateOrderLimiter,
+    wrapAsync(async (req, res) => {
+      const actor = requireActor(req);
+      const orderId = requireOrderId(req.params);
+      const body = operationalMessageSchema.parse(req.body);
+      const message = await orderService.sendOperationalMessage(
+        toSendOperationalMessageInput(orderId, body, actor),
+      );
+
+      res.status(201).json({ data: presentOperationalMessage(message) });
     }),
   );
 

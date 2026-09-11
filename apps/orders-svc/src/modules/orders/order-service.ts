@@ -9,6 +9,7 @@ import {
   Prisma,
   type PrismaClient,
 } from '#prisma/client';
+import type { OperationalMessageType } from '#prisma/client';
 import type { Logger } from '@apipedidos/shared';
 
 import {
@@ -313,6 +314,14 @@ export interface CourierOfferResponseInput {
   offerId: number;
   actorId: number;
   courierId: number;
+}
+
+export interface SendOperationalMessageInput {
+  orderId: number;
+  senderId: number;
+  courierId: number;
+  type: OperationalMessageType;
+  text: string;
 }
 
 export interface ListOrdersFilters {
@@ -905,6 +914,62 @@ export class OrderService {
       orderBy: { offeredAt: 'desc' },
       include: courierOfferWithOrderArgs.include,
     });
+  }
+
+  async sendOperationalMessage(
+    input: SendOperationalMessageInput,
+  ): Promise<Prisma.OrderOperationalMessageGetPayload<Prisma.OrderOperationalMessageDefaultArgs>> {
+    const order = await this.repository.findById(input.orderId);
+    if (!order) {
+      throw new HttpError(404, {
+        title: 'Order not found',
+        detail: 'Order does not exist',
+      });
+    }
+
+    if (order.courierId !== input.courierId) {
+      throw new HttpError(403, {
+        title: 'Forbidden',
+        detail: 'Only the courier assigned to the order can send messages',
+      });
+    }
+
+    if (![OrderStatus.ASSIGNED, OrderStatus.PICKED_UP].includes(order.status)) {
+      throw new HttpError(409, {
+        title: 'Message cannot be sent',
+        detail: 'Operational messages can only be sent for active deliveries',
+      });
+    }
+
+    const text = input.text.trim();
+    if (!text || text.length > 300) {
+      throw new HttpError(400, {
+        title: 'Invalid message',
+        detail: 'Message text must contain between 1 and 300 characters',
+      });
+    }
+
+    const message = await this.prisma.orderOperationalMessage.create({
+      data: {
+        orderId: input.orderId,
+        senderId: input.senderId,
+        courierId: input.courierId,
+        type: input.type,
+        text,
+      },
+    });
+
+    this.logger.info(
+      {
+        orderId: input.orderId,
+        messageId: message.id,
+        courierId: input.courierId,
+        type: input.type,
+      },
+      'Operational order message created',
+    );
+
+    return message;
   }
 
   async acceptCourierOffer(input: CourierOfferResponseInput): Promise<OrderWithHistory> {

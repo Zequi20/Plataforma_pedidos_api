@@ -1,6 +1,12 @@
 import { describe, beforeAll, afterAll, beforeEach, it, expect } from 'vitest';
 
-import { OrderFulfillmentType, OrderStatus, OrderType, PriceStatus } from '#prisma/client';
+import {
+  OperationalMessageType,
+  OrderFulfillmentType,
+  OrderStatus,
+  OrderType,
+  PriceStatus,
+} from '#prisma/client';
 
 import type { Redis } from 'ioredis';
 
@@ -1199,5 +1205,68 @@ describe('Orders API', () => {
       .expect(200);
 
     expect(await redis.exists(key)).toBe(0);
+  });
+
+  it('allows the assigned courier to send a predefined operational message', async () => {
+    const order = await createAssignedOrder();
+
+    const response = await request()
+      .post(`/api/v1/orders/${String(order.id)}/messages`)
+      .set(courierHeaders(order.courierToken))
+      .send({ type: OperationalMessageType.ARRIVING })
+      .expect(201);
+
+    expect(response.body.data).toMatchObject({
+      orderId: order.id,
+      senderId: order.courierId === 501 ? 401 : 402,
+      courierId: order.courierId,
+      type: OperationalMessageType.ARRIVING,
+      text: 'Estoy llegando.',
+    });
+
+    const stored = await (
+      await getPrisma()
+    ).orderOperationalMessage.findUnique({
+      where: { id: response.body.data.id as number },
+    });
+    expect(stored).toMatchObject({
+      orderId: order.id,
+      courierId: order.courierId,
+      type: OperationalMessageType.ARRIVING,
+      text: 'Estoy llegando.',
+    });
+  });
+
+  it('validates custom operational messages and only accepts up to 300 characters', async () => {
+    const order = await createAssignedOrder();
+    const customText = 'x'.repeat(300);
+
+    await request()
+      .post(`/api/v1/orders/${String(order.id)}/messages`)
+      .set(courierHeaders(order.courierToken))
+      .send({ type: OperationalMessageType.OTHER, text: customText })
+      .expect(201);
+
+    await request()
+      .post(`/api/v1/orders/${String(order.id)}/messages`)
+      .set(courierHeaders(order.courierToken))
+      .send({ type: OperationalMessageType.OTHER, text: 'x'.repeat(301) })
+      .expect(400);
+
+    await request()
+      .post(`/api/v1/orders/${String(order.id)}/messages`)
+      .set(courierHeaders(order.courierToken))
+      .send({ type: OperationalMessageType.OTHER })
+      .expect(400);
+  });
+
+  it('rejects messages from a courier who is not assigned to the order', async () => {
+    const order = await createAssignedOrder();
+
+    await request()
+      .post(`/api/v1/orders/${String(order.id)}/messages`)
+      .set(courierHeaders(order.otherCourierToken))
+      .send({ type: OperationalMessageType.TRAFFIC_DELAY })
+      .expect(403);
   });
 });

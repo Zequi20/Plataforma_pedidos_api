@@ -48,6 +48,14 @@ enum CourierOfferStatus {
   CANCELLED
 }
 
+enum OperationalMessageType {
+  ARRIVING
+  ADDRESS_NOT_FOUND
+  TRAFFIC_DELAY
+  DELIVERY_ISSUE
+  OTHER
+}
+
 model Order {
   id                           Int                  @id @default(autoincrement())
   customerId                   Int
@@ -74,12 +82,29 @@ model Order {
   estimatedDeliveryHistory OrderEstimatedDeliveryHistory[]
   automaticAssignmentJob   AutomaticAssignmentJob?
   courierOffers            CourierOffer[]
+  operationalMessages      OrderOperationalMessage[]
 
   @@unique([id, version])
   @@index([customerId])
   @@index([merchantId])
   @@index([courierId])
   @@index([status])
+}
+
+model OrderOperationalMessage {
+  id        Int                    @id @default(autoincrement())
+  orderId   Int
+  senderId  Int
+  courierId Int
+  type      OperationalMessageType
+  text      String                 @db.VarChar(300)
+  createdAt DateTime               @default(now()) @db.Timestamptz(3)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, createdAt])
+  @@index([senderId])
+  @@index([courierId])
 }
 
 model AutomaticAssignmentJob {

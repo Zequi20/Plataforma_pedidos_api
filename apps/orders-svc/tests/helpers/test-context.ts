@@ -136,6 +136,7 @@ export const resetState = async () => {
   const prismaClient = await getPrisma();
   await prismaClient.automaticAssignmentJob.deleteMany();
   await prismaClient.courierOffer.deleteMany();
+  await prismaClient.orderOperationalMessage.deleteMany();
   await prismaClient.orderEstimatedDeliveryHistory.deleteMany();
   await prismaClient.orderStatusHistory.deleteMany();
   await prismaClient.outboxEvent.deleteMany();

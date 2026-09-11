@@ -279,6 +279,45 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
             },
             required: ['data', 'serverNow'],
           },
+          OperationalMessage: {
+            type: 'object',
+            properties: {
+              id: { type: 'integer', format: 'int32' },
+              orderId: { type: 'integer', format: 'int32' },
+              senderId: { type: 'integer', format: 'int32' },
+              courierId: { type: 'integer', format: 'int32' },
+              type: {
+                type: 'string',
+                enum: ['ARRIVING', 'ADDRESS_NOT_FOUND', 'TRAFFIC_DELAY', 'DELIVERY_ISSUE', 'OTHER'],
+              },
+              text: { type: 'string', minLength: 1, maxLength: 300 },
+              createdAt: { type: 'string', format: 'date-time' },
+            },
+            required: ['id', 'orderId', 'senderId', 'courierId', 'type', 'text', 'createdAt'],
+          },
+          SendOperationalMessageRequest: {
+            type: 'object',
+            properties: {
+              type: {
+                type: 'string',
+                enum: ['ARRIVING', 'ADDRESS_NOT_FOUND', 'TRAFFIC_DELAY', 'DELIVERY_ISSUE', 'OTHER'],
+              },
+              text: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 300,
+                description: 'Required only when type is OTHER',
+              },
+            },
+            required: ['type'],
+          },
+          OperationalMessageResponse: {
+            type: 'object',
+            properties: {
+              data: { $ref: '#/components/schemas/OperationalMessage' },
+            },
+            required: ['data'],
+          },
           CreateOrderRequest: {
             type: 'object',
             properties: {
@@ -719,6 +758,45 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               '409': {
                 description: 'Version conflict',
               },
+            },
+          },
+        },
+        '/orders/{orderId}/messages': {
+          post: {
+            summary: 'Send an operational message to the customer',
+            description:
+              'Only the courier assigned to the order can send messages while the order is ASSIGNED or PICKED_UP. Customers cannot reply in this version.',
+            security: [{ bearerAuth: [] }],
+            tags: ['Orders'],
+            parameters: [
+              {
+                name: 'orderId',
+                in: 'path',
+                required: true,
+                schema: { type: 'integer', format: 'int32' },
+              },
+            ],
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/SendOperationalMessageRequest' },
+                },
+              },
+            },
+            responses: {
+              '201': {
+                description: 'Operational message stored',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/OperationalMessageResponse' },
+                  },
+                },
+              },
+              '400': { description: 'Invalid message type or text' },
+              '403': { description: 'Courier is not assigned to the order' },
+              '404': { description: 'Order not found' },
+              '409': { description: 'Order is not an active delivery' },
             },
           },
         },
