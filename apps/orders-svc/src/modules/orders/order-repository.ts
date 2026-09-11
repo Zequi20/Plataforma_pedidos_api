@@ -1,5 +1,6 @@
-import { OrderStatus, Prisma } from '#prisma/client';
-import type { PrismaClient } from '#prisma/client';
+import { Prisma } from '#prisma/client';
+import type { OrderStatus, PrismaClient } from '#prisma/client';
+import { ORDER_STATUS_COURIER_TRACKING_VALUES } from '@apipedidos/shared';
 
 export type TransactionClient = PrismaClient | Prisma.TransactionClient;
 
@@ -65,7 +66,7 @@ export class OrderRepository {
       by: ['courierId'],
       where: {
         courierId: { in: courierIds },
-        status: { in: [OrderStatus.ASSIGNED, OrderStatus.PICKED_UP] }
+        status: { in: [...(ORDER_STATUS_COURIER_TRACKING_VALUES as readonly OrderStatus[])] }
       },
       _count: { _all: true }
     });

@@ -15,6 +15,8 @@
     "migrate:render": "bash ./migrate-render.sh",
     "db:seed": "pnpm run -r --filter \"./apps/*\" db:seed",
     "db:seed:external": "bash ./seed-external.sh",
+    "contract:generate": "node ./scripts/sync-order-status-contract.mjs",
+    "contract:check": "node ./scripts/sync-order-status-contract.mjs --check",
     "format": "pnpm exec prettier --write \"**/*.{ts,tsx,js,json,md}\""
   },
   "devDependencies": {

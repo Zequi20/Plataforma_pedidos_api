@@ -1,5 +1,5 @@
 import swaggerJsdoc from 'swagger-jsdoc';
-import { applyRfc9457ToOpenApi } from '@apipedidos/shared';
+import { applyRfc9457ToOpenApi, ORDER_STATUS_VALUES } from '@apipedidos/shared';
 
 import { env } from './env';
 
@@ -78,7 +78,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               fromStatus: { type: 'string', nullable: true },
               toStatus: {
                 type: 'string',
-                enum: ['PLACED', 'CONFIRMED', 'ASSIGNED', 'PICKED_UP', 'DELIVERED', 'CANCELED'],
+                enum: [...ORDER_STATUS_VALUES],
               },
               changedBy: { $ref: '#/components/schemas/EntityReference' },
               changedAt: { type: 'string', format: 'date-time' },
@@ -122,7 +122,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               },
               status: {
                 type: 'string',
-                enum: ['PLACED', 'CONFIRMED', 'ASSIGNED', 'PICKED_UP', 'DELIVERED', 'CANCELED'],
+                enum: [...ORDER_STATUS_VALUES],
               },
               items: {
                 type: 'array',
@@ -174,6 +174,60 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               'createdAt',
               'updatedAt',
               'history',
+            ],
+          },
+          OrderStatusContract: {
+            type: 'object',
+            description:
+              'Versioned order status contract shared by the customer, merchant and courier clients',
+            properties: {
+              schemaVersion: { type: 'integer', minimum: 1 },
+              canonicalStatuses: {
+                type: 'array',
+                items: { type: 'string', enum: [...ORDER_STATUS_VALUES] },
+              },
+              fulfillmentTypes: {
+                type: 'array',
+                items: { type: 'string', enum: ['DELIVERY', 'PICKUP'] },
+              },
+              aliases: {
+                type: 'object',
+                additionalProperties: { type: 'string', enum: [...ORDER_STATUS_VALUES] },
+              },
+              workflows: {
+                type: 'object',
+                additionalProperties: {
+                  type: 'array',
+                  items: { type: 'string', enum: [...ORDER_STATUS_VALUES] },
+                },
+              },
+              visualTimelines: {
+                type: 'object',
+                additionalProperties: true,
+              },
+              terminalStatuses: {
+                type: 'array',
+                items: { type: 'string', enum: [...ORDER_STATUS_VALUES] },
+              },
+              courierTrackingStatuses: {
+                type: 'array',
+                items: { type: 'string', enum: [...ORDER_STATUS_VALUES] },
+              },
+              labels: {
+                type: 'object',
+                additionalProperties: true,
+              },
+            },
+            required: [
+              'schemaVersion',
+              'canonicalStatuses',
+              'fulfillmentTypes',
+              'aliases',
+              'workflows',
+              'visualTimelines',
+              'terminalStatuses',
+              'courierTrackingStatuses',
+              'labels',
             ],
           },
           CourierOffer: {
@@ -283,7 +337,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
             properties: {
               toStatus: {
                 type: 'string',
-                enum: ['PLACED', 'CONFIRMED', 'ASSIGNED', 'PICKED_UP', 'DELIVERED', 'CANCELED'],
+                enum: [...ORDER_STATUS_VALUES],
               },
               expectedVersion: { type: 'integer' },
             },
@@ -388,6 +442,24 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
         },
       },
       paths: {
+        '/orders/status-contract': {
+          get: {
+            summary: 'Get the versioned order status contract',
+            security: [{ bearerAuth: [] }],
+            tags: ['Orders'],
+            responses: {
+              '200': {
+                description: 'Canonical statuses, workflows, visual timelines and localized labels',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/OrderStatusContract' },
+                  },
+                },
+              },
+              '403': { description: 'Missing orders:read permission' },
+            },
+          },
+        },
         '/courier-offers/current': {
           get: {
             summary: 'Get the authenticated courier current pending offer',

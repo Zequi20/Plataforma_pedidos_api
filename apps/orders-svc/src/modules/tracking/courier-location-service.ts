@@ -1,11 +1,15 @@
-import { OrderStatus, type PrismaClient } from '#prisma/client';
-import { HttpError, type AuthenticatedUser } from '@apipedidos/shared';
+import type { OrderStatus, PrismaClient } from '#prisma/client';
+import {
+  HttpError,
+  ORDER_STATUS_COURIER_TRACKING_VALUES,
+  type AuthenticatedUser,
+} from '@apipedidos/shared';
 import type { Redis } from 'ioredis';
 
 import { env } from '../../env';
 import type { CourierLocationRealtimePayload, OrdersGateway } from '../../ws/orders-gateway';
 
-const ACTIVE_TRACKING_STATUSES: OrderStatus[] = [OrderStatus.ASSIGNED, OrderStatus.PICKED_UP];
+const ACTIVE_TRACKING_STATUSES = ORDER_STATUS_COURIER_TRACKING_VALUES as readonly OrderStatus[];
 const MAX_LOCATION_AGE_MS = 5 * 60 * 1000;
 const MAX_FUTURE_SKEW_MS = 60 * 1000;
 

@@ -1,8 +1,11 @@
-import { OrderStatus } from '#prisma/client';
+import type { OrderStatus } from '#prisma/client';
+import { ORDER_STATUS_TERMINAL_VALUES } from '@apipedidos/shared';
 
 export const DEFAULT_ESTIMATED_DELIVERY_MINUTES = 30;
 
-const FINAL_ORDER_STATUSES = new Set<OrderStatus>([OrderStatus.DELIVERED, OrderStatus.CANCELED]);
+const FINAL_ORDER_STATUSES = new Set<OrderStatus>(
+  ORDER_STATUS_TERMINAL_VALUES as readonly OrderStatus[],
+);
 
 export const initialEstimatedDeliveryAt = (
   createdAt: Date,

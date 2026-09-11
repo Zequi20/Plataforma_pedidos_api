@@ -30,6 +30,15 @@ describe('order status notification copy', () => {
     }
   });
 
+  it('keeps the ready-for-pickup copy distinct from confirmation', () => {
+    expect(
+      getOrderStatusNotificationCopy('READY_FOR_PICKUP', 'customer', 'PICKUP'),
+    ).toEqual({
+      title: '¡Tu pedido está listo para retirar!',
+      body: 'Ya puedes acercarte al comercio para retirar tu pedido.',
+    });
+  });
+
   it('uses a neutral completion message when fulfillment context is absent', () => {
     expect(getOrderStatusNotificationCopy('DELIVERED', 'customer')).toEqual({
       title: '¡Pedido completado!',

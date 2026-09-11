@@ -1,3 +1,5 @@
+import { normalizeOrderStatus } from '@apipedidos/shared';
+
 export type OrderNotificationAudience = 'customer' | 'merchant' | 'courier';
 
 export interface OrderStatusNotificationCopy {
@@ -13,29 +15,21 @@ const normalizeStatus = (rawStatus: string): string => {
     .toUpperCase()
     .replace(/[\s-]+/g, '_');
 
+  // These aliases represent intermediate UI copy and are intentionally kept
+  // outside the persisted contract. The shared normalizer handles all
+  // canonical and unambiguous legacy values below.
   switch (normalized) {
     case 'PENDING':
     case 'ORDER_CREATED':
       return 'PLACED';
     case 'READY':
     case 'AVAILABLE':
+    case 'READY_FOR_PICKUP':
+    case 'READY_FOR_DELIVERY':
       return 'READY_FOR_PICKUP';
-    case 'ACCEPTED':
-    case 'ORDER_ACCEPTED':
-      return 'ASSIGNED';
-    case 'PICKEDUP':
-    case 'IN_TRANSIT':
-    case 'ON_THE_WAY':
-    case 'OUT_FOR_DELIVERY':
-    case 'HEADING_TO_CUSTOMER':
-      return 'PICKED_UP';
-    case 'COMPLETED':
-      return 'DELIVERED';
-    case 'CANCELLED':
-    case 'REJECTED':
-      return 'CANCELED';
-    default:
-      return normalized;
+    default: {
+      return normalizeOrderStatus(normalized) ?? normalized;
+    }
   }
 };
 

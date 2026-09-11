@@ -14,6 +14,8 @@ import type { Logger } from '@apipedidos/shared';
 import {
   HttpError,
   ORDER_EVENT_TYPES,
+  ORDER_STATUS_VALUES,
+  ORDER_STATUS_WORKFLOWS,
   createOutboxEvent,
   type OrderEstimatedDeliveryUpdatedPayload,
   type OrderEstimatedDeliveryUpdaterRole,
@@ -31,35 +33,53 @@ import { initialEstimatedDeliveryAt, isFinalOrderStatus } from './estimated-deli
 import { requiresAutomaticCourierAssignment } from './order-fulfillment';
 import { OrderRepository } from './order-repository';
 
-const DELIVERY_ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
-  PLACED: [OrderStatus.CONFIRMED, OrderStatus.CANCELED],
-  CONFIRMED: [OrderStatus.CANCELED],
-  ASSIGNED: [OrderStatus.PICKED_UP, OrderStatus.CANCELED],
-  PICKED_UP: [OrderStatus.DELIVERED],
-  DELIVERED: [],
-  CANCELED: [],
+const canonicalOrderStatuses = ORDER_STATUS_VALUES as readonly OrderStatus[];
+const deliveryWorkflow = ORDER_STATUS_WORKFLOWS.DELIVERY as readonly OrderStatus[];
+const pickupWorkflow = ORDER_STATUS_WORKFLOWS.PICKUP as readonly OrderStatus[];
+
+const buildWorkflowTransitions = (
+  workflow: readonly OrderStatus[],
+  cancelableStatuses: readonly OrderStatus[],
+  blockedSequentialStatuses: readonly OrderStatus[] = [],
+): Record<OrderStatus, OrderStatus[]> => {
+  const transitions = {} as Record<OrderStatus, OrderStatus[]>;
+  const cancelable = new Set(cancelableStatuses);
+  const blockedSequential = new Set(blockedSequentialStatuses);
+
+  for (const status of canonicalOrderStatuses) {
+    transitions[status] = [];
+  }
+
+  workflow.forEach((status, index) => {
+    const nextStatus = workflow[index + 1];
+    if (nextStatus && !blockedSequential.has(status)) {
+      transitions[status].push(nextStatus);
+    }
+    if (cancelable.has(status)) {
+      transitions[status].push(OrderStatus.CANCELED);
+    }
+  });
+
+  return transitions;
 };
 
-const PICKUP_ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
-  PLACED: [OrderStatus.CONFIRMED, OrderStatus.CANCELED],
-  CONFIRMED: [OrderStatus.DELIVERED, OrderStatus.CANCELED],
-  ASSIGNED: [],
-  PICKED_UP: [],
-  DELIVERED: [],
-  CANCELED: [],
-};
+const DELIVERY_ORDER_TRANSITIONS = buildWorkflowTransitions(
+  deliveryWorkflow,
+  deliveryWorkflow.slice(0, 3),
+  deliveryWorkflow.slice(1, 2),
+);
+const PICKUP_ORDER_TRANSITIONS = buildWorkflowTransitions(
+  pickupWorkflow,
+  pickupWorkflow.slice(0, 2),
+);
+const CUSTOM_ORDER_TRANSITIONS = buildWorkflowTransitions(
+  deliveryWorkflow,
+  deliveryWorkflow.slice(0, 3),
+  deliveryWorkflow.slice(0, 2),
+);
 
-const CUSTOM_ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
-  PLACED: [OrderStatus.CANCELED],
-  CONFIRMED: [OrderStatus.CANCELED],
-  ASSIGNED: [OrderStatus.PICKED_UP, OrderStatus.CANCELED],
-  PICKED_UP: [OrderStatus.DELIVERED],
-  DELIVERED: [],
-  CANCELED: [],
-};
-
-const ASSIGNMENT_ALLOWED_STATUSES: OrderStatus[] = [OrderStatus.CONFIRMED];
-const ITEMS_UPDATE_ALLOWED_STATUSES: OrderStatus[] = [OrderStatus.PLACED, OrderStatus.CONFIRMED];
+const ASSIGNMENT_ALLOWED_STATUSES: OrderStatus[] = [deliveryWorkflow[1]];
+const ITEMS_UPDATE_ALLOWED_STATUSES: OrderStatus[] = [deliveryWorkflow[0], deliveryWorkflow[1]];
 const AUTO_ASSIGNMENT_LOCK_KEY = 'order-auto-assignment';
 const DEFAULT_AUTO_CONFIRMATION_DELAY_MS = 1_000;
 const DEFAULT_AUTO_ASSIGNMENT_DELAY_MS = 2_000;

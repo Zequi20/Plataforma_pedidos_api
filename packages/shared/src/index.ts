@@ -12,3 +12,4 @@ export * from './idempotency/redis-store';
 export * from './rbac/roles';
 export * from './events/outbox';
 export * from './couriers/presence';
+export * from './order-status-contract';

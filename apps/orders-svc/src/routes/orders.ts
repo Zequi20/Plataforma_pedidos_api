@@ -4,7 +4,11 @@ import type { Express, Request, RequestHandler } from 'express';
 import { Router } from 'express';
 import { OrderFulfillmentType, OrderStatus, OrderType, type PrismaClient } from '#prisma/client';
 import type { Redis } from 'ioredis';
-import type { Logger } from '@apipedidos/shared';
+import {
+  orderStatusContractPayload,
+  ORDER_STATUS_CONTRACT_VERSION,
+  type Logger,
+} from '@apipedidos/shared';
 import { z } from 'zod';
 
 import { HttpError, type AuthenticatedUser } from '@apipedidos/shared';
@@ -867,6 +871,17 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
       limit: 120,
       windowMs: 60_000,
     }),
+  );
+
+  router.get(
+    '/orders/status-contract',
+    deps.authenticate,
+    ensurePermission('orders:read'),
+    (_req, res) => {
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.setHeader('X-Order-Status-Contract-Version', String(ORDER_STATUS_CONTRACT_VERSION));
+      res.status(200).json(orderStatusContractPayload());
+    },
   );
 
   router.get(

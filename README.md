@@ -326,6 +326,24 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
 - Helpers de RBAC (`listPermissionsForRole`, `assertPermission`)
 - Tipos y helpers de eventos outbox usados en los servicios
 
+### Contrato compartido de estados de pedidos
+
+La fuente canónica está en
+`packages/shared/src/order-status-contract.json`. Define los valores persistidos,
+alias compatibles, flujos por modalidad, estados de tracking y etiquetas por
+audiencia. El endpoint autenticado `GET /api/v1/orders/status-contract` permite
+consultarlo desde integraciones externas.
+
+Las apps cliente, comercio y repartidor consumen artefactos generados desde esa
+fuente. Después de modificar el JSON ejecuta:
+
+```bash
+pnpm contract:generate
+pnpm contract:check
+```
+
+Los archivos generados no deben editarse manualmente.
+
 ## Notas de desarrollo
 
 - ESLint usa referencias de proyecto (`tsconfig.eslint.json`) para linting con tipos
