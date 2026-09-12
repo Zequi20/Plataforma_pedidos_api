@@ -288,7 +288,7 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
       -H 'Content-Type: application/json' \
       -d '{ "userId": 7, "title": "Hola", "body": "Notificación de prueba" }'
      ```
-4. **Consumo de eventos:** el worker escucha `orders.events` y `auth.events` en Redis. Puedes inspeccionar lo enviado con `XREAD STREAMS orders.events 0`. El bridge Socket.IO expone `notifications.push` para clientes web (`path /ws`).
+4. **Consumo de eventos:** el worker escucha `orders.events` y `auth.events` en Redis. Puedes inspeccionar lo enviado con `XREAD STREAMS orders.events 0`. El bridge Socket.IO exige Bearer durante el handshake, crea la sala privada del usuario y expone `notifications.push` para clientes (`path /ws`). Para mensajes operativos, el cliente usa `orderId`/`messageId` de `data`; en background o app cerrada FCM entrega la notificación equivalente.
 
 ## Aspectos destacados de los servicios
 

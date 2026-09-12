@@ -84,13 +84,22 @@ Swagger disponible en `/docs`.
 
 ## WebSocket bridge
 
-Los clientes web se suscriben con:
+El bridge Socket.IO usa `SOCKET_PATH` (por defecto `/ws`). Cada conexión debe
+enviar un Bearer token válido en `auth.token`, `Authorization` o `query.token`.
+El servicio consulta Auth durante el handshake y crea únicamente la sala privada
+del usuario autenticado; no es posible unirse a la sala de otro usuario.
+
+El cliente puede confirmar su sala (el servidor ya la crea automáticamente) con:
 
 ```
-socket.emit('notifications.join', { userId: 7 });
+socket.emit('notifications.join', { userId: 7 }, console.log);
 ```
 
-Eventos emitidos: `notifications.push` con `template`, `title`, `body`, `data`.
+El evento `notifications.push` contiene `template`, `source`, `title`, `body` y
+`data`. Para `orders.order.operational_message_created`, `data` incluye
+`orderId`, `messageId`, `messageType` y `createdAt`. El worker emite el evento
+después de persistir y encolar FCM, manteniendo el flujo:
+`Driver → orders-svc → outbox → notify-svc → Socket/FCM → Cliente`.
 
 ## Tests
 

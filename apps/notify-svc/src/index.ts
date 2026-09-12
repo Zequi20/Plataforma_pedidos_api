@@ -20,8 +20,8 @@ const logger = createLogger({ serviceName: env.SERVICE_NAME });
 const bootstrap = async (): Promise<void> => {
   const prisma = getPrismaClient();
   const redis = getRedisClient();
-  const gateway = new NotifyGateway(logger);
   const authClient = new AuthClient(logger);
+  const gateway = new NotifyGateway(logger, authClient);
   const authenticate = createAuthenticate(authClient);
   const notificationService = new NotificationService(prisma);
   const deviceService = new DeviceService(prisma);
