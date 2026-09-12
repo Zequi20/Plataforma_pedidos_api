@@ -7,6 +7,7 @@ import {
   OrderType,
   PriceStatus,
   Prisma,
+  type OrderOperationalMessage,
   type PrismaClient,
 } from '#prisma/client';
 import type { OperationalMessageType } from '#prisma/client';
@@ -322,6 +323,19 @@ export interface SendOperationalMessageInput {
   courierId: number;
   type: OperationalMessageType;
   text: string;
+}
+
+export interface ListOperationalMessagesInput {
+  orderId: number;
+  actorId: number;
+  actorRoles: RoleName[];
+  limit?: number;
+  cursor?: number;
+}
+
+export interface OperationalMessagePage {
+  messages: OrderOperationalMessage[];
+  cursor: number | null;
 }
 
 export interface ListOrdersFilters {
@@ -919,28 +933,6 @@ export class OrderService {
   async sendOperationalMessage(
     input: SendOperationalMessageInput,
   ): Promise<Prisma.OrderOperationalMessageGetPayload<Prisma.OrderOperationalMessageDefaultArgs>> {
-    const order = await this.repository.findById(input.orderId);
-    if (!order) {
-      throw new HttpError(404, {
-        title: 'Order not found',
-        detail: 'Order does not exist',
-      });
-    }
-
-    if (order.courierId !== input.courierId) {
-      throw new HttpError(403, {
-        title: 'Forbidden',
-        detail: 'Only the courier assigned to the order can send messages',
-      });
-    }
-
-    if (![OrderStatus.ASSIGNED, OrderStatus.PICKED_UP].includes(order.status)) {
-      throw new HttpError(409, {
-        title: 'Message cannot be sent',
-        detail: 'Operational messages can only be sent for active deliveries',
-      });
-    }
-
     const text = input.text.trim();
     if (!text || text.length > 300) {
       throw new HttpError(400, {
@@ -949,15 +941,62 @@ export class OrderService {
       });
     }
 
-    const message = await this.prisma.orderOperationalMessage.create({
-      data: {
-        orderId: input.orderId,
-        senderId: input.senderId,
-        courierId: input.courierId,
-        type: input.type,
-        text,
+    const message = await this.prisma.$transaction(
+      async tx => {
+        const order = await this.repository.findById(input.orderId, tx);
+        if (!order) {
+          throw new HttpError(404, {
+            title: 'Order not found',
+            detail: 'Order does not exist',
+          });
+        }
+
+        if (order.courierId !== input.courierId) {
+          throw new HttpError(403, {
+            title: 'Forbidden',
+            detail: 'Only the courier assigned to the order can send messages',
+          });
+        }
+
+        if (![OrderStatus.ASSIGNED, OrderStatus.PICKED_UP].includes(order.status)) {
+          throw new HttpError(409, {
+            title: 'Message cannot be sent',
+            detail: 'Operational messages can only be sent for active deliveries',
+          });
+        }
+
+        const message = await tx.orderOperationalMessage.create({
+          data: {
+            orderId: input.orderId,
+            senderId: input.senderId,
+            courierId: input.courierId,
+            type: input.type,
+            text,
+          },
+        });
+
+        const outbox = createOutboxEvent<Prisma.InputJsonValue>(
+          ORDER_EVENT_TYPES.ORDER_OPERATIONAL_MESSAGE_CREATED,
+          formatOrderId(order.id),
+          {
+            orderId: formatOrderId(order.id),
+            messageId: message.id,
+            customerId: order.customerId,
+            courierId: input.courierId,
+            senderId: input.senderId,
+            messageType: input.type,
+            text: message.text,
+            createdAt: message.createdAt.toISOString(),
+          },
+        );
+        await this.persistOutboxEvent(tx, outbox);
+
+        return message;
       },
-    });
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+      },
+    );
 
     this.logger.info(
       {
@@ -970,6 +1009,53 @@ export class OrderService {
     );
 
     return message;
+  }
+
+  async listOperationalMessages(
+    input: ListOperationalMessagesInput,
+  ): Promise<OperationalMessagePage> {
+    const order = await this.repository.findById(input.orderId);
+    if (!order) {
+      throw new HttpError(404, {
+        title: 'Order not found',
+        detail: 'Order does not exist',
+      });
+    }
+
+    if (!input.actorRoles.includes('CUSTOMER') || order.customerId !== input.actorId) {
+      throw new HttpError(403, {
+        title: 'Forbidden',
+        detail: 'Only the customer who owns the order can view its messages',
+      });
+    }
+
+    const limit = Math.min(Math.max(input.limit ?? 50, 1), 100);
+    if (input.cursor !== undefined) {
+      const cursorMessage = await this.repository.findOperationalMessageById(
+        input.orderId,
+        input.cursor,
+      );
+      if (!cursorMessage) {
+        throw new HttpError(400, {
+          title: 'Invalid cursor',
+          detail: 'Message cursor does not belong to this order',
+        });
+      }
+    }
+
+    const messages = await this.repository.listOperationalMessages(input.orderId, {
+      // Fetch one extra row so the response can expose a cursor only when another page exists.
+      take: limit + 1,
+      cursor: input.cursor,
+    });
+    const hasNextPage = messages.length > limit;
+    const page = hasNextPage ? messages.slice(0, limit) : messages;
+    const nextCursor = hasNextPage ? (page[page.length - 1]?.id ?? null) : null;
+
+    return {
+      messages: page,
+      cursor: nextCursor,
+    };
   }
 
   async acceptCourierOffer(input: CourierOfferResponseInput): Promise<OrderWithHistory> {

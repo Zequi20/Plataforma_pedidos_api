@@ -318,6 +318,21 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
             },
             required: ['data'],
           },
+          OperationalMessagesListResponse: {
+            type: 'object',
+            properties: {
+              data: {
+                type: 'array',
+                items: { $ref: '#/components/schemas/OperationalMessage' },
+              },
+              cursor: {
+                type: ['integer', 'null'],
+                format: 'int32',
+                description: 'ID of the last message when another page is available',
+              },
+            },
+            required: ['data', 'cursor'],
+          },
           CreateOrderRequest: {
             type: 'object',
             properties: {
@@ -762,6 +777,46 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
           },
         },
         '/orders/{orderId}/messages': {
+          get: {
+            summary: 'List operational messages for the order customer',
+            description:
+              'Only the customer who owns the order can read this chronological, read-only history. Use cursor and limit for pagination.',
+            security: [{ bearerAuth: [] }],
+            tags: ['Orders'],
+            parameters: [
+              {
+                name: 'orderId',
+                in: 'path',
+                required: true,
+                schema: { type: 'integer', format: 'int32' },
+              },
+              {
+                name: 'limit',
+                in: 'query',
+                required: false,
+                schema: { type: 'integer', minimum: 1, maximum: 100, default: 50 },
+              },
+              {
+                name: 'cursor',
+                in: 'query',
+                required: false,
+                schema: { type: 'integer', format: 'int32', minimum: 1 },
+              },
+            ],
+            responses: {
+              '200': {
+                description: 'Chronological operational message history',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/OperationalMessagesListResponse' },
+                  },
+                },
+              },
+              '400': { description: 'Invalid or unrelated cursor' },
+              '403': { description: 'Only the order customer can read messages' },
+              '404': { description: 'Order not found' },
+            },
+          },
           post: {
             summary: 'Send an operational message to the customer',
             description:

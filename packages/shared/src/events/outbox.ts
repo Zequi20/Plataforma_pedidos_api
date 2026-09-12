@@ -35,6 +35,7 @@ export const ORDER_EVENT_TYPES = {
   ORDER_ESTIMATED_DELIVERY_UPDATED: 'orders.order.estimated_delivery_updated',
   ORDER_PRICE_CONFIRMED: 'orders.order.price_confirmed',
   ORDER_STATUS_CHANGED: 'orders.order.status_changed',
+  ORDER_OPERATIONAL_MESSAGE_CREATED: 'orders.order.operational_message_created',
 } as const;
 
 export type AuthEventType = (typeof AUTH_EVENT_TYPES)[keyof typeof AUTH_EVENT_TYPES];
@@ -52,6 +53,17 @@ export type OrderEstimatedDeliveryUpdatedPayload = {
   updatedBy: number;
   updatedByRole: OrderEstimatedDeliveryUpdaterRole;
   updatedAt: string;
+};
+
+export type OrderOperationalMessageCreatedPayload = {
+  orderId: string;
+  messageId: number;
+  customerId: number;
+  courierId: number;
+  senderId: number;
+  messageType: string;
+  text: string;
+  createdAt: string;
 };
 
 export const createOutboxEvent = <TPayload>(

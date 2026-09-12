@@ -55,9 +55,17 @@ describe('OrderService operational messages', () => {
       text: 'Estoy en la entrada',
       createdAt,
     });
-    const prisma = {
+    const outboxCreate = vi.fn().mockResolvedValue({ id: 1 });
+    const transaction = {
       order: { findUnique: vi.fn().mockResolvedValue(order) },
       orderOperationalMessage: { create: createMessage },
+      outboxEvent: { create: outboxCreate },
+    };
+    const prisma = {
+      ...transaction,
+      $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) =>
+        callback(transaction),
+      ),
     } as unknown as PrismaClient;
     const service = new OrderService(prisma, logger, makeGateway());
 
@@ -79,14 +87,36 @@ describe('OrderService operational messages', () => {
       },
     });
     expect(result.text).toBe('Estoy en la entrada');
+    expect(outboxCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        aggregateId: String(order.id),
+        type: 'orders.order.operational_message_created',
+        payload: expect.objectContaining({
+          orderId: String(order.id),
+          messageId: 1,
+          customerId: order.customerId,
+          courierId: order.courierId,
+          senderId: 401,
+          messageType: OperationalMessageType.OTHER,
+          text: 'Estoy en la entrada',
+        }),
+      }),
+    });
   });
 
   it('rejects a courier who is not assigned to the order', async () => {
     const order = makeOrder();
     const createMessage = vi.fn();
-    const prisma = {
+    const transaction = {
       order: { findUnique: vi.fn().mockResolvedValue(order) },
       orderOperationalMessage: { create: createMessage },
+      outboxEvent: { create: vi.fn() },
+    };
+    const prisma = {
+      ...transaction,
+      $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) =>
+        callback(transaction),
+      ),
     } as unknown as PrismaClient;
     const service = new OrderService(prisma, logger, makeGateway());
 
@@ -106,9 +136,16 @@ describe('OrderService operational messages', () => {
   it('rejects messages after delivery is complete', async () => {
     const order = makeOrder({ status: OrderStatus.DELIVERED });
     const createMessage = vi.fn();
-    const prisma = {
+    const transaction = {
       order: { findUnique: vi.fn().mockResolvedValue(order) },
       orderOperationalMessage: { create: createMessage },
+      outboxEvent: { create: vi.fn() },
+    };
+    const prisma = {
+      ...transaction,
+      $transaction: vi.fn(async (callback: (tx: typeof transaction) => Promise<unknown>) =>
+        callback(transaction),
+      ),
     } as unknown as PrismaClient;
     const service = new OrderService(prisma, logger, makeGateway());
 
@@ -123,5 +160,80 @@ describe('OrderService operational messages', () => {
     ).rejects.toMatchObject({ status: 409 });
 
     expect(createMessage).not.toHaveBeenCalled();
+  });
+
+  it('returns customer history with a cursor when another page exists', async () => {
+    const order = makeOrder();
+    const messages = [
+      {
+        id: 11,
+        orderId: order.id,
+        senderId: 401,
+        courierId: 501,
+        type: OperationalMessageType.ARRIVING,
+        text: 'Estoy llegando.',
+        createdAt: new Date('2026-09-11T12:05:00.000Z'),
+      },
+      {
+        id: 12,
+        orderId: order.id,
+        senderId: 401,
+        courierId: 501,
+        type: OperationalMessageType.TRAFFIC_DELAY,
+        text: 'Hay mucho tráfico, voy a demorarme.',
+        createdAt: new Date('2026-09-11T12:06:00.000Z'),
+      },
+    ];
+    const listMessages = vi.fn().mockResolvedValue(messages);
+    const prisma = {
+      order: { findUnique: vi.fn().mockResolvedValue(order) },
+      orderOperationalMessage: { findMany: listMessages },
+    } as unknown as PrismaClient;
+    const service = new OrderService(prisma, logger, makeGateway());
+
+    const result = await service.listOperationalMessages({
+      orderId: order.id,
+      actorId: order.customerId,
+      actorRoles: ['CUSTOMER'],
+      limit: 1,
+    });
+
+    expect(listMessages).toHaveBeenCalledWith({
+      where: { orderId: order.id },
+      take: 2,
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    expect(result.messages).toEqual([messages[0]]);
+    expect(result.cursor).toBe(messages[0]?.id);
+  });
+
+  it('does not expose history to a non-owner or accept a cursor from another order', async () => {
+    const order = makeOrder();
+    const listMessages = vi.fn().mockResolvedValue([]);
+    const findCursor = vi.fn().mockResolvedValue(null);
+    const prisma = {
+      order: { findUnique: vi.fn().mockResolvedValue(order) },
+      orderOperationalMessage: { findMany: listMessages, findFirst: findCursor },
+    } as unknown as PrismaClient;
+    const service = new OrderService(prisma, logger, makeGateway());
+
+    await expect(
+      service.listOperationalMessages({
+        orderId: order.id,
+        actorId: 401,
+        actorRoles: ['COURIER'],
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(listMessages).not.toHaveBeenCalled();
+
+    await expect(
+      service.listOperationalMessages({
+        orderId: order.id,
+        actorId: order.customerId,
+        actorRoles: ['CUSTOMER'],
+        cursor: 99,
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(listMessages).not.toHaveBeenCalled();
   });
 });

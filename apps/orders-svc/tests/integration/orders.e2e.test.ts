@@ -1235,6 +1235,24 @@ describe('Orders API', () => {
       type: OperationalMessageType.ARRIVING,
       text: 'Estoy llegando.',
     });
+
+    const event = await (
+      await getPrisma()
+    ).outboxEvent.findFirst({
+      where: {
+        aggregateId: String(order.id),
+        type: 'orders.order.operational_message_created',
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(event?.payload).toMatchObject({
+      orderId: String(order.id),
+      messageId: response.body.data.id,
+      customerId: 201,
+      courierId: order.courierId,
+      messageType: OperationalMessageType.ARRIVING,
+      text: 'Estoy llegando.',
+    });
   });
 
   it('validates custom operational messages and only accepts up to 300 characters', async () => {
@@ -1267,6 +1285,78 @@ describe('Orders API', () => {
       .post(`/api/v1/orders/${String(order.id)}/messages`)
       .set(courierHeaders(order.otherCourierToken))
       .send({ type: OperationalMessageType.TRAFFIC_DELAY })
+      .expect(403);
+  });
+
+  it('returns the customer message history in chronological pages', async () => {
+    const order = await createAssignedOrder();
+
+    const firstMessage = await request()
+      .post(`/api/v1/orders/${String(order.id)}/messages`)
+      .set(courierHeaders(order.courierToken))
+      .send({ type: OperationalMessageType.ARRIVING })
+      .expect(201);
+    const secondMessage = await request()
+      .post(`/api/v1/orders/${String(order.id)}/messages`)
+      .set(courierHeaders(order.courierToken))
+      .send({
+        type: OperationalMessageType.OTHER,
+        text: '  Estoy en la entrada lateral.  ',
+      })
+      .expect(201);
+
+    const firstPage = await request()
+      .get(`/api/v1/orders/${String(order.id)}/messages`)
+      .query({ limit: 1 })
+      .set(customerHeaders())
+      .expect(200);
+    expect(firstPage.body.data).toHaveLength(1);
+    expect(firstPage.body.data[0]).toMatchObject({
+      id: firstMessage.body.data.id,
+      type: OperationalMessageType.ARRIVING,
+      text: 'Estoy llegando.',
+    });
+    expect(firstPage.body.cursor).toBe(firstMessage.body.data.id);
+
+    const secondPage = await request()
+      .get(`/api/v1/orders/${String(order.id)}/messages`)
+      .query({ limit: 1, cursor: firstPage.body.cursor })
+      .set(customerHeaders())
+      .expect(200);
+    expect(secondPage.body.data).toHaveLength(1);
+    expect(secondPage.body.data[0]).toMatchObject({
+      id: secondMessage.body.data.id,
+      type: OperationalMessageType.OTHER,
+      text: 'Estoy en la entrada lateral.',
+    });
+    expect(secondPage.body.cursor).toBeNull();
+  });
+
+  it('restricts history to the customer who owns the order and does not allow customer replies', async () => {
+    const order = await createAssignedOrder();
+
+    await request()
+      .post(`/api/v1/orders/${String(order.id)}/messages`)
+      .set(courierHeaders(order.courierToken))
+      .send({ type: OperationalMessageType.ADDRESS_NOT_FOUND })
+      .expect(201);
+
+    await request()
+      .get(`/api/v1/orders/${String(order.id)}/messages`)
+      .set(otherCustomerHeaders())
+      .expect(403);
+    await request()
+      .get(`/api/v1/orders/${String(order.id)}/messages`)
+      .set(courierHeaders(order.courierToken))
+      .expect(403);
+    await request()
+      .get(`/api/v1/orders/${String(order.id)}/messages`)
+      .set(adminHeaders())
+      .expect(403);
+    await request()
+      .post(`/api/v1/orders/${String(order.id)}/messages`)
+      .set(customerHeaders())
+      .send({ type: OperationalMessageType.OTHER, text: '¿Dónde estás?' })
       .expect(403);
   });
 });

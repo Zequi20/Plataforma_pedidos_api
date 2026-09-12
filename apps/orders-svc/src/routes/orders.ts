@@ -40,6 +40,7 @@ import {
   type CourierOfferResponseInput,
   type CreateCustomOrderInput,
   type CreateOrderInput,
+  type ListOperationalMessagesInput,
   type ListOrdersFilters,
   type OrderItemInput,
   type OrderWithHistory,
@@ -189,6 +190,11 @@ const operationalMessageSchema = z
     }
   });
 
+const listOperationalMessagesQuerySchema = z.object({
+  limit: z.coerce.number().int().positive().max(100).optional(),
+  cursor: numericIdSchema.optional(),
+});
+
 const listOrdersQuerySchema = z.object({
   status: z
     .union([z.string(), z.array(z.string())])
@@ -238,6 +244,7 @@ type OrderItemRequest = z.infer<typeof orderItemSchema>;
 type CreateOrderBody = z.infer<typeof createOrderSchema>;
 type CreateCustomOrderBody = z.infer<typeof createCustomOrderSchema>;
 type OperationalMessageBody = z.infer<typeof operationalMessageSchema>;
+type ListOperationalMessagesQuery = z.infer<typeof listOperationalMessagesQuerySchema>;
 
 type AsyncRequestHandler = (...args: Parameters<RequestHandler>) => Promise<void>;
 
@@ -774,6 +781,18 @@ const toSendOperationalMessageInput = (
   };
 };
 
+const toListOperationalMessagesInput = (
+  orderId: number,
+  query: ListOperationalMessagesQuery,
+  actor: AuthenticatedUser,
+): ListOperationalMessagesInput => ({
+  orderId,
+  actorId: actor.id,
+  actorRoles: actor.roles,
+  limit: query.limit,
+  cursor: query.cursor,
+});
+
 const toUpdateEstimatedDeliveryInput = (
   orderId: number,
   body: z.infer<typeof updateEstimatedDeliverySchema>,
@@ -1119,6 +1138,25 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
       );
 
       res.status(201).json({ data: presentOperationalMessage(message) });
+    }),
+  );
+
+  router.get(
+    '/orders/:orderId/messages',
+    deps.authenticate,
+    ensurePermission('orders:read'),
+    wrapAsync(async (req, res) => {
+      const actor = requireActor(req);
+      const orderId = requireOrderId(req.params);
+      const query = listOperationalMessagesQuerySchema.parse(req.query);
+      const page = await orderService.listOperationalMessages(
+        toListOperationalMessagesInput(orderId, query, actor),
+      );
+
+      res.status(200).json({
+        data: page.messages.map(presentOperationalMessage),
+        cursor: page.cursor,
+      });
     }),
   );
 

@@ -16,6 +16,7 @@ Servicio responsable de la gestión completa del ciclo de vida de pedidos en Api
   ronda si nadie acepta, incluso después de reinicios del servicio.
 - Pedidos `PICKUP` sin asignación de repartidor y con flujo de retiro en el local.
 - Historial de cambios y publicación de eventos en Outbox + Redis Stream `orders.events`.
+- Mensajería operativa unidireccional Driver → Cliente, persistida por pedido y publicada en Outbox.
 - Consultas filtradas por rol (cliente, comercio, repartidor, administrador).
 - Última ubicación del repartidor en Redis con expiración automática, sin historial persistente.
 - WebSockets (Socket.IO) para rooms por `orderId` o `userId`.
@@ -114,6 +115,34 @@ curl -X POST http://localhost:3002/api/v1/orders \
 ```
 
 `address` es obligatorio para `DELIVERY` y opcional para `PICKUP`.
+
+### Mensajería operativa Driver → Cliente
+
+El Driver asignado puede enviar un mensaje durante los estados `ASSIGNED` o `PICKED_UP`:
+
+```
+curl -X POST http://localhost:3002/api/v1/orders/123/messages \
+  -H 'Authorization: Bearer <courier-token>' \
+  -H 'Content-Type: application/json' \
+  -d '{"type":"TRAFFIC_DELAY"}'
+```
+
+Para texto libre se utiliza `OTHER` con un máximo de 300 caracteres:
+
+```
+{"type":"OTHER","text":"Estoy en la entrada lateral."}
+```
+
+El cliente propietario puede consultar el historial de forma cronológica. La respuesta admite
+paginación con `limit` (1–100) y `cursor`:
+
+```
+curl 'http://localhost:3002/api/v1/orders/123/messages?limit=20&cursor=45' \
+  -H 'Authorization: Bearer <customer-token>'
+```
+
+El campo `cursor` de la respuesta es `null` en la última página. Otros clientes, Drivers,
+comercios y administradores no pueden leer este historial, y el cliente no puede responder.
 
 ### Crear pedido libre
 
@@ -298,3 +327,7 @@ XREAD STREAMS orders.events 0
 
 Los consumidores (notify-svc) procesan también `orders.order.offer_created` para avisar únicamente
 al usuario asociado al perfil del repartidor seleccionado.
+
+Los mensajes operativos generan `orders.order.operational_message_created`. `notify-svc` los
+convierte en una notificación push y en el evento WebSocket `notifications.push` dirigido al
+cliente del pedido.

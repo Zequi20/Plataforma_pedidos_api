@@ -40,6 +40,55 @@ describe('order notification templates', () => {
     expect(jobs[0]?.body).toContain('350000 PYG');
   });
 
+  it('notifies only the customer when a courier sends an operational message', () => {
+    const jobs = buildNotificationsForEvent({
+      id: 'event-operational-message',
+      type: 'orders.order.operational_message_created',
+      payload: {
+        orderId: '101',
+        messageId: 17,
+        customerId: 201,
+        courierId: 501,
+        senderId: 401,
+        messageType: 'TRAFFIC_DELAY',
+        text: 'Hay mucho tráfico, voy a demorarme.',
+        createdAt: '2026-09-11T21:00:00.000Z',
+      },
+    });
+
+    expect(jobs).toEqual([
+      {
+        userId: 201,
+        template: 'order.operational_message.customer',
+        channel: 'push',
+        title: 'Mensaje del repartidor',
+        body: 'Hay mucho tráfico, voy a demorarme.',
+        data: {
+          orderId: '101',
+          messageId: '17',
+          messageType: 'TRAFFIC_DELAY',
+          createdAt: '2026-09-11T21:00:00.000Z',
+        },
+      },
+    ]);
+  });
+
+  it('ignores malformed operational message events', () => {
+    expect(
+      buildNotificationsForEvent({
+        id: 'event-invalid-operational-message',
+        type: 'orders.order.operational_message_created',
+        payload: {
+          orderId: '101',
+          messageId: 'invalid',
+          customerId: 201,
+          messageType: 'OTHER',
+          text: 'Mensaje',
+        },
+      }),
+    ).toEqual([]);
+  });
+
   it('notifies only the customer when the estimated delivery changes', () => {
     const previousEstimatedDeliveryAt = '2026-09-10T18:00:00.000Z';
     const estimatedDeliveryAt = '2026-09-10T18:30:00.000Z';

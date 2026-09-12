@@ -79,6 +79,7 @@ Swagger disponible en `/docs`.
 - `orders.order.assigned`: avisa a repartidor y cliente.
 - `orders.order.status_changed`: avisa a todos los participantes.
 - `orders.order.estimated_delivery_updated`: avisa al cliente e incluye el pedido y ambas estimaciones.
+- `orders.order.operational_message_created`: envía al cliente el texto operativo del repartidor y el identificador del pedido.
 - `auth.user.password_reset_requested`: notifica al usuario.
 
 ## WebSocket bridge

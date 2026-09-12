@@ -141,5 +141,65 @@ describe('StreamConsumer', () => {
       },
       source: 'orders.order.estimated_delivery_updated',
     });
+
+    const operationalMessageEntry = {
+      id: '3-0',
+      values: {
+        id: 'evt-operational-message',
+        type: 'orders.order.operational_message_created',
+        payload: JSON.stringify({
+          orderId: 'order-1',
+          messageId: 17,
+          customerId: 201,
+          courierId: 501,
+          senderId: 401,
+          messageType: 'TRAFFIC_DELAY',
+          text: 'Hay mucho tráfico, voy a demorarme.',
+          createdAt: '2026-09-10T18:00:00.000Z',
+        }),
+      },
+    };
+
+    await (
+      consumer as unknown as {
+        handleEvent: (stream: string, entry: any) => Promise<void>;
+      }
+    ).handleEvent('orders.events', operationalMessageEntry);
+    await (
+      consumer as unknown as {
+        handleEvent: (stream: string, entry: any) => Promise<void>;
+      }
+    ).handleEvent('orders.events', operationalMessageEntry);
+
+    expect(enqueue).toHaveBeenCalledTimes(5);
+    expect(enqueue).toHaveBeenCalledWith({
+      jobId: 'evt-operational-message:201',
+      userId: 201,
+      template: 'order.operational_message.customer',
+      payload: {
+        title: 'Mensaje del repartidor',
+        body: 'Hay mucho tráfico, voy a demorarme.',
+        data: {
+          orderId: 'order-1',
+          messageId: '17',
+          messageType: 'TRAFFIC_DELAY',
+          createdAt: '2026-09-10T18:00:00.000Z',
+          template: 'order.operational_message.customer',
+          source: 'orders.order.operational_message_created',
+        },
+      },
+    });
+    expect(emitToUser).toHaveBeenCalledWith(201, 'notifications.push', {
+      template: 'order.operational_message.customer',
+      title: 'Mensaje del repartidor',
+      body: 'Hay mucho tráfico, voy a demorarme.',
+      data: {
+        orderId: 'order-1',
+        messageId: '17',
+        messageType: 'TRAFFIC_DELAY',
+        createdAt: '2026-09-10T18:00:00.000Z',
+      },
+      source: 'orders.order.operational_message_created',
+    });
   });
 });

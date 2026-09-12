@@ -1,5 +1,9 @@
 import { NOTIFICATION_CHANNEL, type NotificationChannel } from './notification-service';
-import type { OrderEstimatedDeliveryUpdatedPayload } from '@apipedidos/shared';
+import {
+  ORDER_EVENT_TYPES,
+  type OrderEstimatedDeliveryUpdatedPayload,
+  type OrderOperationalMessageCreatedPayload,
+} from '@apipedidos/shared';
 import {
   getOrderStatusNotificationCopy,
   type OrderNotificationAudience,
@@ -105,11 +109,55 @@ const buildOrderNotifications = (event: StreamEvent): NotificationJob[] => {
       return buildOrderEstimatedDeliveryUpdated(
         event as StreamEvent<OrderEstimatedDeliveryUpdatedPayload>,
       );
+    case ORDER_EVENT_TYPES.ORDER_OPERATIONAL_MESSAGE_CREATED:
+      return buildOrderOperationalMessageCreated(
+        event as StreamEvent<OrderOperationalMessageCreatedPayload>,
+      );
     case 'orders.order.price_confirmed':
       return buildOrderPriceConfirmed(event as StreamEvent<OrderPriceConfirmedPayload>);
     default:
       return [];
   }
+};
+
+const buildOrderOperationalMessageCreated = ({
+  payload,
+}: StreamEvent<OrderOperationalMessageCreatedPayload>): NotificationJob[] => {
+  const customerId = Number(payload.customerId);
+  const messageId = Number(payload.messageId);
+  const orderId = typeof payload.orderId === 'string' ? payload.orderId.trim() : '';
+  const messageType = typeof payload.messageType === 'string' ? payload.messageType.trim() : '';
+  const text = typeof payload.text === 'string' ? payload.text.trim() : '';
+  const createdAt = typeof payload.createdAt === 'string' ? payload.createdAt.trim() : '';
+
+  if (
+    !Number.isInteger(customerId) ||
+    customerId <= 0 ||
+    !Number.isInteger(messageId) ||
+    messageId <= 0 ||
+    !orderId ||
+    !messageType ||
+    !text ||
+    !createdAt
+  ) {
+    return [];
+  }
+
+  return [
+    {
+      userId: customerId,
+      template: 'order.operational_message.customer',
+      channel: NOTIFICATION_CHANNEL.push,
+      title: 'Mensaje del repartidor',
+      body: text,
+      data: {
+        orderId,
+        messageId: String(messageId),
+        messageType,
+        createdAt,
+      },
+    },
+  ];
 };
 
 const buildOrderEstimatedDeliveryUpdated = ({
