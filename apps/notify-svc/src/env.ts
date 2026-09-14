@@ -35,6 +35,10 @@ const envSchema = z
     ORDERS_STREAM: z.string().min(1).default('orders.events'),
     AUTH_STREAM: z.string().min(1).default('auth.events'),
     PUSH_QUEUE_NAME: z.string().min(1).default('push-send'),
+    STREAM_PENDING_CLAIM_INTERVAL_MS: z.coerce.number().int().positive().default(15000),
+    STREAM_PENDING_MIN_IDLE_MS: z.coerce.number().int().positive().default(30000),
+    STREAM_MAX_PROCESSING_ATTEMPTS: z.coerce.number().int().positive().default(5),
+    STREAM_DEAD_LETTER_SUFFIX: z.string().min(1).default('.dead-letter'),
     SOCKET_PATH: z.string().min(1).default('/ws'),
     SOCKET_CORS_ORIGIN: z.string().optional(),
   })

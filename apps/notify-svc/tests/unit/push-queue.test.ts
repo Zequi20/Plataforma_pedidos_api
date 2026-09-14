@@ -20,6 +20,26 @@ const makeJobData = (): PushJobData => ({
 });
 
 describe('processPushJob', () => {
+  it('retries when no token is registered yet', async () => {
+    const log = vi.fn(async () => undefined);
+    const dependencies = {
+      deviceService: { findTokensByUser: vi.fn(async () => []) },
+      notificationService: { log },
+      pushProvider: { sendToDevices: vi.fn() },
+      logger,
+    } as unknown as PushProcessorDependencies;
+    const job = {
+      data: makeJobData(),
+      attemptsMade: 0,
+      updateData: vi.fn(async () => undefined),
+    } as unknown as Parameters<typeof processPushJob>[0];
+
+    await expect(processPushJob(job, dependencies)).rejects.toThrow('No device tokens registered');
+    expect(log).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'FAILED', error: 'No device tokens registered' }),
+    );
+  });
+
   it('deletes only invalid tokens and retries only transient failures', async () => {
     const updateData = vi.fn(async () => undefined);
     const removeTokens = vi.fn(async () => undefined);

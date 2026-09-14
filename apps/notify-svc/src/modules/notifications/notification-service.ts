@@ -2,25 +2,19 @@ import type { PrismaClient } from '#prisma/client';
 
 export const NOTIFICATION_CHANNEL = {
   push: 'push',
-  ws: 'ws'
+  ws: 'ws',
 } as const;
 
 export type NotificationChannel = (typeof NOTIFICATION_CHANNEL)[keyof typeof NOTIFICATION_CHANNEL];
 
 export const NOTIFICATION_STATUS = {
   SENT: 'SENT',
-  FAILED: 'FAILED'
+  FAILED: 'FAILED',
 } as const;
 
 export type NotificationStatus = (typeof NOTIFICATION_STATUS)[keyof typeof NOTIFICATION_STATUS];
 
-export type JsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | JsonObject
-  | JsonArray;
+export type JsonValue = string | number | boolean | null | JsonObject | JsonArray;
 
 export interface JsonObject {
   [key: string]: JsonValue;
@@ -57,6 +51,9 @@ interface NotificationLog {
 }
 
 interface NotificationDedupDelegate {
+  findUnique(args: {
+    where: { eventId_userId: { eventId: string; userId: number } };
+  }): Promise<NotificationDedup | null>;
   create(args: { data: { eventId: string; userId: number } }): Promise<NotificationDedup>;
 }
 
@@ -89,13 +86,20 @@ export class NotificationService {
     this.notificationLog = client.notificationLog;
   }
 
-  async ensureDedup(eventId: string, userId: number): Promise<boolean> {
+  async isDeduplicated(eventId: string, userId: number): Promise<boolean> {
+    const existing = await this.notificationDedup.findUnique({
+      where: { eventId_userId: { eventId, userId } },
+    });
+    return existing !== null;
+  }
+
+  async markDeduplicated(eventId: string, userId: number): Promise<boolean> {
     try {
       await this.notificationDedup.create({
         data: {
           eventId,
-          userId
-        }
+          userId,
+        },
       });
       return true;
     } catch (error) {
@@ -104,6 +108,11 @@ export class NotificationService {
       }
       throw error;
     }
+  }
+
+  /** @deprecated Use isDeduplicated + markDeduplicated around the queue enqueue. */
+  async ensureDedup(eventId: string, userId: number): Promise<boolean> {
+    return this.markDeduplicated(eventId, userId);
   }
 
   log(input: NotificationLogInput): Promise<NotificationLog> {
@@ -115,8 +124,8 @@ export class NotificationService {
         payload: input.payload,
         status: input.status,
         error: input.error ?? null,
-        retryCount: input.retryCount ?? 0
-      }
+        retryCount: input.retryCount ?? 0,
+      },
     });
   }
 }

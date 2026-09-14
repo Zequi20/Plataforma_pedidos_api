@@ -29,6 +29,8 @@ const envSchema = z.object({
   PRODUCTS_SVC_BASE_URL: z.string().url(),
   PRODUCTS_SVC_TIMEOUT_MS: z.coerce.number().int().positive().default(2000),
   OUTBOX_DISPATCH_INTERVAL_MS: z.coerce.number().int().positive().default(5000),
+  OUTBOX_MAX_RETRIES: z.coerce.number().int().positive().default(8),
+  OUTBOX_PROCESSING_TIMEOUT_MS: z.coerce.number().int().positive().default(60000),
   AUTO_ASSIGNMENT_CONFIRMATION_DELAY_MS: z.coerce.number().int().positive().default(1000),
   AUTO_ASSIGNMENT_DELAY_MS: z.coerce.number().int().positive().default(2000),
   COURIER_OFFER_TIMEOUT_MS: z.coerce.number().int().positive().default(20000),

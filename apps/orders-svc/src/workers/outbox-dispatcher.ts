@@ -19,129 +19,169 @@ interface OutboxDispatcherOptions {
   logger: Logger;
   redis: Redis;
   intervalMs: number;
+  maxRetries?: number;
+  processingTimeoutMs?: number;
   streamName?: string;
 }
 
-export const startOutboxDispatcher = ({ prisma, logger, redis, intervalMs, streamName = 'orders.events' }: OutboxDispatcherOptions): { stop: () => void } => {
+type OutboxBatchOptions = Omit<OutboxDispatcherOptions, 'intervalMs'>;
+
+const serializeEvent = (event: PrismaOutboxEvent, attempt: number): SerializedOutboxEvent => ({
+  id: String(event.id),
+  aggregateId: event.aggregateId,
+  type: event.type,
+  payload: event.payload,
+  status: 'PROCESSING',
+  retries: attempt,
+  eventType: event.type,
+  createdAt: event.createdAt.toISOString(),
+  processedAt: event.processedAt?.toISOString() ?? null,
+});
+
+export const dispatchOutboxBatch = async ({
+  prisma,
+  logger,
+  redis,
+  maxRetries = 8,
+  processingTimeoutMs = 60_000,
+  streamName = 'orders.events',
+}: OutboxBatchOptions): Promise<number> => {
+  const staleBefore = new Date(Date.now() - processingTimeoutMs);
+  const retryableWhere: Prisma.OutboxEventWhereInput = {
+    retries: { lt: maxRetries },
+    OR: [
+      { status: 'PENDING' },
+      { status: 'FAILED' },
+      { status: 'PROCESSING', updatedAt: { lt: staleBefore } },
+    ],
+  };
+
+  const events = await prisma.$transaction(
+    async tx => {
+      await tx.outboxEvent.updateMany({
+        where: {
+          status: 'PROCESSING',
+          retries: { gte: maxRetries },
+          updatedAt: { lt: staleBefore },
+        },
+        data: {
+          status: 'FAILED',
+          error: `Processing lease expired after ${maxRetries} attempts`,
+        },
+      });
+
+      const candidates = await tx.outboxEvent.findMany({
+        where: retryableWhere,
+        orderBy: { createdAt: 'asc' },
+        take: 10,
+      });
+      const claimed: SerializedOutboxEvent[] = [];
+
+      for (const event of candidates) {
+        const result = await tx.outboxEvent.updateMany({
+          where: { id: event.id, ...retryableWhere },
+          data: {
+            status: 'PROCESSING',
+            retries: { increment: 1 },
+          },
+        });
+        if (result.count === 1) {
+          claimed.push(serializeEvent(event, event.retries + 1));
+        }
+      }
+
+      return claimed;
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  );
+
+  for (const event of events) {
+    try {
+      logger.info(
+        { eventId: event.id, eventType: event.type, attempt: event.retries, maxRetries },
+        'Dispatching outbox event',
+      );
+
+      await redis.xadd(
+        streamName,
+        '*',
+        'id',
+        event.id,
+        'type',
+        event.type,
+        'aggregateId',
+        event.aggregateId,
+        'payload',
+        JSON.stringify(event.payload),
+        'createdAt',
+        event.createdAt,
+      );
+
+      await prisma.outboxEvent.update({
+        where: { id: Number(event.id) },
+        data: {
+          status: 'PROCESSED',
+          processedAt: new Date(),
+          error: null,
+        },
+      });
+      logger.info(
+        { eventId: event.id, eventType: event.type, attempt: event.retries },
+        'Outbox event dispatched',
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      const terminal = event.retries >= maxRetries;
+      logger.error(
+        {
+          error,
+          eventId: event.id,
+          eventType: event.type,
+          attempt: event.retries,
+          maxRetries,
+          terminal,
+        },
+        terminal
+          ? 'Outbox event exhausted dispatch attempts'
+          : 'Outbox event dispatch failed; it will be retried',
+      );
+      await prisma.outboxEvent.update({
+        where: { id: Number(event.id) },
+        data: {
+          status: 'FAILED',
+          error: terminal ? `Retry limit reached: ${message}` : message,
+        },
+      });
+    }
+  }
+
+  return events.length;
+};
+
+export const startOutboxDispatcher = (options: OutboxDispatcherOptions): { stop: () => void } => {
   let timer: NodeJS.Timeout | undefined;
   let stopped = false;
 
   const tick = async (): Promise<void> => {
-    if (stopped) {
-      return;
-    }
+    if (stopped) return;
 
     try {
-      const events = await prisma.$transaction(async tx => {
-        const pending = await tx.outboxEvent.findMany({
-          where: { status: 'PENDING' },
-          orderBy: { createdAt: 'asc' },
-          take: 10
-        });
-
-        if (pending.length === 0) {
-          return [] as SerializedOutboxEvent[];
-        }
-
-        const ids = pending.map(event => event.id);
-        const claimed = await tx.outboxEvent.updateMany({
-          where: {
-            id: { in: ids },
-            status: 'PENDING'
-          },
-          data: {
-            status: 'PROCESSING'
-          }
-        });
-
-        if (claimed.count === 0) {
-          return [] as SerializedOutboxEvent[];
-        }
-
-        const locked = await tx.outboxEvent.findMany({
-          where: {
-            id: { in: ids },
-            status: 'PROCESSING'
-          }
-        });
-
-        return locked.map(
-          (event): SerializedOutboxEvent => ({
-            id: String(event.id),
-            aggregateId: event.aggregateId,
-            type: event.type,
-            payload: event.payload,
-            status: event.status,
-            retries: event.retries,
-            eventType: event.type,
-            createdAt: event.createdAt.toISOString(),
-            processedAt: event.processedAt?.toISOString() ?? null
-          })
-        );
-      }, {
-        isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead
-      });
-
-      for (const event of events) {
-        try {
-          logger.info({ event }, 'Dispatching outbox event');
-
-          await redis.xadd(
-            streamName,
-            '*',
-            'id',
-            event.id,
-            'type',
-            event.type,
-            'aggregateId',
-            event.aggregateId,
-            'payload',
-            JSON.stringify(event.payload),
-            'createdAt',
-            event.createdAt
-          );
-
-          await prisma.outboxEvent.update({
-            where: { id: Number(event.id) },
-            data: {
-              status: 'PROCESSED',
-              processedAt: new Date(),
-              error: null
-            }
-          });
-        } catch (error) {
-          logger.error({ error, eventId: event.id }, 'Failed to dispatch outbox event');
-          await prisma.outboxEvent.update({
-            where: { id: Number(event.id) },
-            data: {
-              status: 'FAILED',
-              retries: { increment: 1 },
-              error: error instanceof Error ? error.message : 'Unknown error'
-            }
-          });
-        }
-      }
+      await dispatchOutboxBatch(options);
     } catch (error) {
-      logger.error({ error }, 'Outbox dispatcher tick failed');
+      options.logger.error({ error }, 'Outbox dispatcher tick failed');
     } finally {
       if (!stopped) {
-        timer = setTimeout(() => {
-          void tick();
-        }, intervalMs);
+        timer = setTimeout(() => void tick(), options.intervalMs);
       }
     }
   };
 
-  timer = setTimeout(() => {
-    void tick();
-  }, intervalMs);
+  timer = setTimeout(() => void tick(), options.intervalMs);
 
-  const stop = (): void => {
-    stopped = true;
-    if (timer) {
-      clearTimeout(timer);
-    }
+  return {
+    stop: () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    },
   };
-
-  return { stop };
 };

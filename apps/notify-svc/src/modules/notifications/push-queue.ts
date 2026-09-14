@@ -27,13 +27,19 @@ export interface PushProcessorDependencies {
   logger: Logger;
 }
 
-type PushJob = Pick<Job<PushJobData>, 'data' | 'attemptsMade' | 'updateData'>;
+type PushJob = Pick<Job<PushJobData>, 'data' | 'attemptsMade' | 'updateData' | 'opts'>;
 
 export const processPushJob = async (
   job: PushJob,
   { deviceService, notificationService, pushProvider, logger }: PushProcessorDependencies,
 ): Promise<void> => {
   const { userId, template, payload } = job.data;
+  const attempt = job.attemptsMade + 1;
+  const maxAttempts = job.opts?.attempts ?? 5;
+  logger.info(
+    { jobId: job.data.jobId, userId, template, attempt, maxAttempts },
+    'Processing push notification attempt',
+  );
 
   const registeredTokens = await deviceService.findTokensByUser(userId);
   const targetTokenSet = job.data.targetTokens ? new Set(job.data.targetTokens) : undefined;
@@ -47,6 +53,7 @@ export const processPushJob = async (
   };
 
   if (tokens.length === 0) {
+    const error = 'No device tokens registered';
     await notificationService.log({
       userId,
       template,
@@ -54,10 +61,12 @@ export const processPushJob = async (
       payload: payloadForLog,
       status: NOTIFICATION_STATUS.FAILED,
       retryCount: job.attemptsMade,
-      error: 'No device tokens registered',
+      error,
     });
     logger.warn({ userId, template }, 'Skipping push notification: no tokens');
-    return;
+    // A token may be registered just after login while this job is running.
+    // Let BullMQ retry instead of turning that race into a permanent loss.
+    throw new Error(error);
   }
 
   let result;
@@ -142,16 +151,25 @@ export class PushQueue {
   }
 
   async enqueue(data: PushJobData, options?: JobsOptions): Promise<void> {
-    await this.queue.add(data.jobId, data, {
-      attempts: 5,
-      backoff: {
-        type: 'exponential',
-        delay: 5_000,
+    // BullMQ reserves ':' in custom job IDs. Normalize IDs from callers while
+    // retaining their deterministic identity for replay-safe enqueueing.
+    const queueJobId = data.jobId.replaceAll(':', '-');
+    await this.queue.add(
+      queueJobId,
+      { ...data, jobId: queueJobId },
+      {
+        attempts: 5,
+        backoff: {
+          type: 'exponential',
+          delay: 5_000,
+        },
+        ...options,
+        // Retain deterministic job IDs long enough for stream replays to find
+        // the already-enqueued job and avoid sending a duplicate notification.
+        removeOnComplete: { age: 7 * 24 * 60 * 60, count: 100_000 },
+        removeOnFail: { age: 30 * 24 * 60 * 60, count: 100_000 },
       },
-      removeOnComplete: true,
-      removeOnFail: false,
-      ...options,
-    });
+    );
   }
 
   start(): void {

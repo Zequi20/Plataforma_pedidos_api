@@ -23,6 +23,7 @@ const RECIPIENT_EVENTS = new Set([
   'orders.order.offer_created',
   'orders.order.offer_closed',
 ]);
+const STREAM_BATCH_SIZE = 20;
 
 interface RawEntry {
   id: string;
@@ -75,6 +76,12 @@ export class StreamConsumer {
       ),
     );
 
+    try {
+      await this.recoverPendingMessages();
+    } catch (error) {
+      this.logger.error({ error }, 'Initial pending stream recovery failed');
+    }
+
     this.loop().catch((error: unknown) => {
       this.logger.error({ error }, 'Stream consumer loop failed');
     });
@@ -85,44 +92,155 @@ export class StreamConsumer {
   }
 
   private async loop(): Promise<void> {
+    let nextRecoveryAt = 0;
     while (!this.stopped) {
-      const rawResult = await this.redis.xreadgroup(
-        'GROUP',
-        STREAM_GROUP,
-        CONSUMER_NAME,
-        'COUNT',
-        20,
-        'BLOCK',
-        5000,
-        'STREAMS',
-        ...this.streams,
-        ...this.streams.map(() => '>'),
-      );
-
-      if (!rawResult) {
-        continue;
-      }
-
-      const result = this.parseReadGroupResult(rawResult);
-
-      if (result.length === 0) {
-        continue;
-      }
-
-      for (const [stream, entries] of result) {
-        for (const entry of entries) {
-          const [id, keyValues] = entry;
-          const values = this.parseEntry(keyValues);
-
+      try {
+        if (Date.now() >= nextRecoveryAt) {
           try {
-            await this.handleEvent(stream, { id, values });
-            await this.redis.xack(stream, STREAM_GROUP, id);
-          } catch (error: unknown) {
-            this.logger.error({ error, stream, entryId: id }, 'Failed processing stream event');
+            await this.recoverPendingMessages();
+          } finally {
+            nextRecoveryAt = Date.now() + env.STREAM_PENDING_CLAIM_INTERVAL_MS;
           }
         }
+
+        const rawResult = await this.redis.xreadgroup(
+          'GROUP',
+          STREAM_GROUP,
+          CONSUMER_NAME,
+          'COUNT',
+          STREAM_BATCH_SIZE,
+          'BLOCK',
+          5000,
+          'STREAMS',
+          ...this.streams,
+          ...this.streams.map(() => '>'),
+        );
+
+        if (!rawResult) continue;
+
+        const result = this.parseReadGroupResult(rawResult);
+
+        for (const [stream, entries] of result) {
+          for (const entry of entries) {
+            await this.processEntry(stream, entry);
+          }
+        }
+      } catch (error: unknown) {
+        this.logger.error({ error }, 'Stream consumer iteration failed; retrying');
+        await new Promise(resolve => setTimeout(resolve, 1000));
       }
     }
+  }
+
+  private async processEntry(stream: string, entry: StreamEntryTuple): Promise<void> {
+    const [id, keyValues] = entry;
+    const values = this.parseEntry(keyValues);
+
+    try {
+      await this.handleEvent(stream, { id, values });
+      await this.redis.xack(stream, STREAM_GROUP, id);
+      try {
+        await this.redis.del(this.streamRetryKey(stream, id));
+      } catch (error) {
+        this.logger.warn({ error, stream, entryId: id }, 'Could not clear stream retry counter');
+      }
+      this.logger.info({ stream, entryId: id }, 'Processed stream event');
+    } catch (error: unknown) {
+      const attempts = await this.recordStreamFailure(stream, id);
+      const terminal = attempts >= env.STREAM_MAX_PROCESSING_ATTEMPTS;
+      if (terminal) {
+        try {
+          await this.redis.xadd(
+            this.deadLetterStream(stream),
+            '*',
+            'originalStream',
+            stream,
+            'originalEntryId',
+            id,
+            'attempts',
+            String(attempts),
+            'error',
+            error instanceof Error ? error.message : String(error),
+            'values',
+            JSON.stringify(values),
+          );
+          await this.redis.xack(stream, STREAM_GROUP, id);
+          await this.redis.del(this.streamRetryKey(stream, id));
+          this.logger.error(
+            { error, stream, entryId: id, attempts },
+            'Stream event moved to dead-letter after retry limit',
+          );
+        } catch (deadLetterError) {
+          this.logger.error(
+            { error, deadLetterError, stream, entryId: id, attempts },
+            'Could not move failed stream event to dead-letter; leaving it pending',
+          );
+        }
+        return;
+      }
+
+      this.logger.error(
+        { error, stream, entryId: id, attempts, maxAttempts: env.STREAM_MAX_PROCESSING_ATTEMPTS },
+        'Failed processing stream event; it will be retried',
+      );
+    }
+  }
+
+  private async recoverPendingMessages(): Promise<void> {
+    for (const stream of this.streams) {
+      let cursor = '0-0';
+      do {
+        const result = await this.autoClaim(stream, cursor);
+        cursor = result.nextId;
+        for (const entry of result.entries) {
+          await this.processEntry(stream, entry);
+        }
+        if (result.entries.length === 0) break;
+      } while (cursor !== '0-0');
+    }
+  }
+
+  private async autoClaim(
+    stream: string,
+    cursor: string,
+  ): Promise<{ nextId: string; entries: StreamEntryTuple[] }> {
+    const redisWithAutoClaim = this.redis as unknown as {
+      xautoclaim: (...args: unknown[]) => Promise<unknown>;
+    };
+    const raw = await redisWithAutoClaim.xautoclaim(
+      stream,
+      STREAM_GROUP,
+      CONSUMER_NAME,
+      env.STREAM_PENDING_MIN_IDLE_MS,
+      cursor,
+      'COUNT',
+      STREAM_BATCH_SIZE,
+    );
+    if (!Array.isArray(raw) || typeof raw[0] !== 'string' || !Array.isArray(raw[1])) {
+      return { nextId: '0-0', entries: [] };
+    }
+    return {
+      nextId: raw[0],
+      entries: raw[1].filter(isStreamEntry),
+    };
+  }
+
+  private async recordStreamFailure(stream: string, id: string): Promise<number> {
+    const key = this.streamRetryKey(stream, id);
+    const attempts = await this.redis.incr(key);
+    await this.redis.expire(
+      key,
+      Math.max(60, Math.ceil(env.STREAM_PENDING_MIN_IDLE_MS / 1000) * 4),
+    );
+    return attempts;
+  }
+
+  private streamRetryKey(stream: string, id: string): string {
+    return `${env.SERVICE_NAME}:stream-retries:${stream}:${id}`;
+  }
+
+  private deadLetterStream(stream: string): string {
+    return `${stream}${env.STREAM_DEAD_LETTER_SUFFIX}`;
   }
 
   private parseEntry(keyValues: string[]): Record<string, string> {
@@ -140,8 +258,7 @@ export class StreamConsumer {
     const payloadRaw = entry.values.payload;
 
     if (!type || !payloadRaw) {
-      this.logger.warn({ entry }, 'Skipping malformed stream event');
-      return;
+      throw new Error('Malformed stream event: missing type or payload');
     }
 
     const payload = JSON.parse(payloadRaw) as unknown;
@@ -157,14 +274,14 @@ export class StreamConsumer {
 
     for (const job of jobs) {
       const dedupKey = `${enrichedEvent.id}:${job.userId}`;
-      const shouldNotify = await this.notificationService.ensureDedup(enrichedEvent.id, job.userId);
-      if (!shouldNotify) {
+      if (await this.notificationService.isDeduplicated(enrichedEvent.id, job.userId)) {
         this.logger.debug({ dedupKey }, 'Skipping duplicate notification');
         continue;
       }
 
       await this.pushQueue.enqueue({
-        jobId: dedupKey,
+        // Keep the BullMQ id deterministic so a replay cannot create a second job.
+        jobId: `${enrichedEvent.id}-${job.userId}`,
         userId: job.userId,
         template: job.template,
         payload: {
@@ -177,6 +294,7 @@ export class StreamConsumer {
           },
         },
       });
+      await this.notificationService.markDeduplicated(enrichedEvent.id, job.userId);
 
       if (job.channel === NOTIFICATION_CHANNEL.push) {
         this.gateway.emitToUser(job.userId, 'notifications.push', {
