@@ -29,6 +29,7 @@ interface OrderCreatedPayload {
   orderId: string;
   customerId: number | string;
   merchantId?: number | string | null;
+  merchantUserId?: number | string | null;
   orderType?: 'CATALOG' | 'CUSTOM';
   fulfillmentType?: string;
   status: string;
@@ -43,6 +44,7 @@ interface OrderAssignedPayload {
   courierUserId?: number | string;
   customerId?: number | string;
   merchantId?: number | string | null;
+  merchantUserId?: number | string | null;
   fulfillmentType?: string;
   assignedBy: number | string;
   assignedAt: string;
@@ -61,6 +63,8 @@ interface OrderStatusChangedPayload {
   customerId?: number | string;
   merchantId?: number | string | null;
   courierId?: number | string | null;
+  merchantUserId?: number | string | null;
+  courierUserId?: number | string | null;
   fulfillmentType?: string;
   fromStatus: string;
   toStatus: string;
@@ -252,16 +256,16 @@ const buildOrderCreated = ({ payload }: StreamEvent<OrderCreatedPayload>): Notif
     payload.orderType === 'CUSTOM'
       ? 'Tu pedido libre fue registrado. El precio final está pendiente de confirmación.'
       : customerCopy.body;
-  const merchantId =
-    payload.merchantId === null || payload.merchantId === undefined
+  const merchantUserId =
+    payload.merchantUserId === null || payload.merchantUserId === undefined
       ? null
-      : Number(payload.merchantId);
+      : Number(payload.merchantUserId);
   const customerId = Number(payload.customerId);
 
   return [
-    merchantId !== null && Number.isFinite(merchantId)
+    merchantUserId !== null && Number.isFinite(merchantUserId)
       ? {
-          userId: merchantId,
+          userId: merchantUserId,
           template: 'order.created.merchant',
           channel: NOTIFICATION_CHANNEL.push,
           title: merchantCopy.title,
@@ -366,11 +370,11 @@ const buildOrderAssigned = ({ payload }: StreamEvent<OrderAssignedPayload>): Not
     }
   }
 
-  if (payload.merchantId) {
-    const merchantId = Number(payload.merchantId);
-    if (Number.isFinite(merchantId)) {
+  if (payload.merchantUserId) {
+    const merchantUserId = Number(payload.merchantUserId);
+    if (Number.isFinite(merchantUserId)) {
       jobs.push({
-        userId: merchantId,
+        userId: merchantUserId,
         template: 'order.assigned.merchant',
         channel: NOTIFICATION_CHANNEL.push,
         title: merchantCopy.title,
@@ -401,8 +405,8 @@ const buildOrderStatusChanged = ({
     value: number | string | null | undefined;
   }> = [
     { audience: 'customer', value: payload.customerId },
-    { audience: 'merchant', value: payload.merchantId },
-    { audience: 'courier', value: payload.courierId },
+    { audience: 'merchant', value: payload.merchantUserId },
+    { audience: 'courier', value: payload.courierUserId },
   ];
 
   for (const target of targets) {

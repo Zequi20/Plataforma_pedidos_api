@@ -35,12 +35,19 @@ const bootstrap = async (): Promise<void> => {
     authenticate: (req, res, next) => {
       void authenticate(req, res, next);
     },
-    pushQueue
+    pushQueue,
   });
   const httpServer = createServer(app);
   gateway.initialize(httpServer);
 
-  const consumer = new StreamConsumer(redis, notificationService, pushQueue, gateway, logger);
+  const consumer = new StreamConsumer(
+    redis,
+    notificationService,
+    pushQueue,
+    gateway,
+    logger,
+    authClient,
+  );
   await consumer.start();
 
   const server = httpServer.listen(env.PORT, '0.0.0.0', () => {

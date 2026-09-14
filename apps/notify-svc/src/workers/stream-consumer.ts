@@ -4,14 +4,25 @@ import type { Logger } from 'pino';
 import { env } from '../env';
 import {
   NOTIFICATION_CHANNEL,
-  type NotificationService
+  type NotificationService,
 } from '../modules/notifications/notification-service';
 import type { PushQueue } from '../modules/notifications/push-queue';
-import { buildNotificationsForEvent, type StreamEvent } from '../modules/notifications/template-builder';
+import {
+  buildNotificationsForEvent,
+  type StreamEvent,
+} from '../modules/notifications/template-builder';
 import type { NotifyGateway } from '../ws/notify-gateway';
+import type { AuthClient } from '../modules/auth/auth-client';
 
 const STREAM_GROUP = `${env.SERVICE_NAME}:cg`;
 const CONSUMER_NAME = `${env.SERVICE_NAME}:consumer:${process.pid}`;
+const RECIPIENT_EVENTS = new Set([
+  'orders.order.created',
+  'orders.order.assigned',
+  'orders.order.status_changed',
+  'orders.order.offer_created',
+  'orders.order.offer_closed',
+]);
 
 interface RawEntry {
   id: string;
@@ -25,10 +36,17 @@ const isStringArray = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every(item => typeof item === 'string');
 
 const isStreamEntry = (value: unknown): value is StreamEntryTuple =>
-  Array.isArray(value) && value.length === 2 && typeof value[0] === 'string' && isStringArray(value[1]);
+  Array.isArray(value) &&
+  value.length === 2 &&
+  typeof value[0] === 'string' &&
+  isStringArray(value[1]);
 
 const isStreamRecord = (value: unknown): value is StreamRecord =>
-  Array.isArray(value) && value.length === 2 && typeof value[0] === 'string' && Array.isArray(value[1]) && value[1].every(isStreamEntry);
+  Array.isArray(value) &&
+  value.length === 2 &&
+  typeof value[0] === 'string' &&
+  Array.isArray(value[1]) &&
+  value[1].every(isStreamEntry);
 
 export class StreamConsumer {
   private stopped = false;
@@ -39,19 +57,22 @@ export class StreamConsumer {
     private readonly notificationService: NotificationService,
     private readonly pushQueue: PushQueue,
     private readonly gateway: NotifyGateway,
-    private readonly logger: Logger
+    private readonly logger: Logger,
+    private readonly authClient?: AuthClient,
   ) {}
 
   async start(): Promise<void> {
     await Promise.all(
       this.streams.map(stream =>
-        this.redis.xgroup('CREATE', stream, STREAM_GROUP, '0-0', 'MKSTREAM').catch((error: unknown) => {
-          const message = error instanceof Error ? error.message : String(error);
-          if (!message.includes('BUSYGROUP')) {
-            throw error;
-          }
-        })
-      )
+        this.redis
+          .xgroup('CREATE', stream, STREAM_GROUP, '0-0', 'MKSTREAM')
+          .catch((error: unknown) => {
+            const message = error instanceof Error ? error.message : String(error);
+            if (!message.includes('BUSYGROUP')) {
+              throw error;
+            }
+          }),
+      ),
     );
 
     this.loop().catch((error: unknown) => {
@@ -75,7 +96,7 @@ export class StreamConsumer {
         5000,
         'STREAMS',
         ...this.streams,
-        ...this.streams.map(() => '>')
+        ...this.streams.map(() => '>'),
       );
 
       if (!rawResult) {
@@ -128,14 +149,15 @@ export class StreamConsumer {
       id: entry.values.id ?? entry.id,
       type,
       payload,
-      createdAt: entry.values.createdAt
+      createdAt: entry.values.createdAt,
     };
 
-    const jobs = buildNotificationsForEvent(event);
+    const enrichedEvent = await this.resolveRecipientUsers(event);
+    const jobs = buildNotificationsForEvent(enrichedEvent);
 
     for (const job of jobs) {
-      const dedupKey = `${event.id}:${job.userId}`;
-      const shouldNotify = await this.notificationService.ensureDedup(event.id, job.userId);
+      const dedupKey = `${enrichedEvent.id}:${job.userId}`;
+      const shouldNotify = await this.notificationService.ensureDedup(enrichedEvent.id, job.userId);
       if (!shouldNotify) {
         this.logger.debug({ dedupKey }, 'Skipping duplicate notification');
         continue;
@@ -151,9 +173,9 @@ export class StreamConsumer {
           data: {
             ...job.data,
             template: job.template,
-            source: event.type
-          }
-        }
+            source: enrichedEvent.type,
+          },
+        },
       });
 
       if (job.channel === NOTIFICATION_CHANNEL.push) {
@@ -162,15 +184,65 @@ export class StreamConsumer {
           title: job.title,
           body: job.body,
           data: job.data,
-          source: event.type
+          source: enrichedEvent.type,
         });
       }
     }
   }
 
-  private parseReadGroupResult(
-    result: unknown
-  ): StreamRecord[] {
+  /** Resolve profile IDs to auth user IDs once before templates create push jobs. */
+  private async resolveRecipientUsers(event: StreamEvent): Promise<StreamEvent> {
+    if (
+      !this.authClient ||
+      !RECIPIENT_EVENTS.has(event.type) ||
+      !event.payload ||
+      typeof event.payload !== 'object'
+    ) {
+      return event;
+    }
+
+    const payload = event.payload as Record<string, unknown>;
+    if (
+      event.type === 'orders.order.status_changed' &&
+      payload.automatic === true &&
+      typeof payload.toStatus === 'string' &&
+      payload.toStatus.trim().toUpperCase() === 'CONFIRMED'
+    ) {
+      return event;
+    }
+    const merchantId = this.toPositiveInt(payload.merchantId);
+    const courierId = this.toPositiveInt(payload.courierId);
+    const merchantUserId = this.toPositiveInt(payload.merchantUserId);
+    const courierUserId = this.toPositiveInt(payload.courierUserId);
+    const merchantIds = merchantId && !merchantUserId ? [merchantId] : undefined;
+    const courierIds = courierId && !courierUserId ? [courierId] : undefined;
+
+    if (!merchantIds && !courierIds) {
+      return event;
+    }
+
+    const references = await this.authClient.lookupReferences({ merchantIds, courierIds });
+    const merchant = merchantId
+      ? references.merchants.find(reference => reference.id === merchantId)
+      : undefined;
+    const courier = courierId
+      ? references.couriers.find(reference => reference.id === courierId)
+      : undefined;
+    const resolvedPayload = {
+      ...payload,
+      ...(merchantUserId || !merchant?.userId ? {} : { merchantUserId: merchant.userId }),
+      ...(courierUserId || !courier?.user?.id ? {} : { courierUserId: courier.user.id }),
+    };
+
+    return { ...event, payload: resolvedPayload };
+  }
+
+  private toPositiveInt(value: unknown): number | undefined {
+    const number = typeof value === 'number' ? value : Number(value);
+    return Number.isInteger(number) && number > 0 ? number : undefined;
+  }
+
+  private parseReadGroupResult(result: unknown): StreamRecord[] {
     if (!Array.isArray(result)) {
       return [];
     }

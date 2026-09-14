@@ -34,6 +34,7 @@ describe('LookupService', () => {
         isOpen: true,
         autoConfirmOrders: false,
         metadata: null,
+        members: [{ userId: 301 }],
       },
     ]);
     const prisma = {
@@ -49,7 +50,7 @@ describe('LookupService', () => {
       }),
     );
     expect(result.merchants).toEqual([
-      expect.objectContaining({ id: 101, autoConfirmOrders: false }),
+      expect.objectContaining({ id: 101, autoConfirmOrders: false, userId: 301 }),
     ]);
   });
 

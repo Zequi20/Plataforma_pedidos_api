@@ -229,6 +229,7 @@ export interface OrderItemInput {
 
 export interface CreateOrderInput {
   merchantId: number;
+  merchantUserId?: number;
   customerId: number;
   autoConfirmOrders: boolean;
   fulfillmentType: OrderFulfillmentType;
@@ -280,6 +281,7 @@ export interface AssignCourierInput {
   actorRoles: RoleName[];
   merchantId?: number | null;
   actorId: number;
+  merchantUserId?: number;
 }
 
 export interface UpdateStatusInput {
@@ -290,6 +292,8 @@ export interface UpdateStatusInput {
   actorRoles: RoleName[];
   merchantId?: number | null;
   courierId?: number | null;
+  merchantUserId?: number;
+  courierUserId?: number;
 }
 
 export interface UpdateEstimatedDeliveryInput {
@@ -1446,6 +1450,7 @@ export class OrderService {
             orderId: formatOrderId(order.id),
             customerId: order.customerId,
             merchantId: order.merchantId,
+            ...(input.merchantUserId ? { merchantUserId: input.merchantUserId } : {}),
             status: order.status,
             fulfillmentType: order.fulfillmentType,
             items: serializedItems,
@@ -1651,6 +1656,7 @@ export class OrderService {
             courierUserId: input.courierUserId,
             customerId: order.customerId,
             merchantId: order.merchantId,
+            ...(input.merchantUserId ? { merchantUserId: input.merchantUserId } : {}),
             fulfillmentType: order.fulfillmentType,
             items: order.items as Prisma.InputJsonValue,
             total: formatOrderTotal(order.total),
@@ -1763,6 +1769,8 @@ export class OrderService {
             customerId: order.customerId,
             merchantId: order.merchantId,
             courierId: order.courierId,
+            ...(input.merchantUserId ? { merchantUserId: input.merchantUserId } : {}),
+            ...(input.courierUserId ? { courierUserId: input.courierUserId } : {}),
             fulfillmentType: order.fulfillmentType,
             items: order.items as Prisma.InputJsonValue,
             total: formatOrderTotal(order.total),

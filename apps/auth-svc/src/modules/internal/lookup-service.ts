@@ -14,6 +14,8 @@ export interface EntityReference {
 
 export interface MerchantReference {
   id: number;
+  /** User that owns/represents the merchant profile for notifications. */
+  userId?: number;
   name: string;
   contactEmail: string | null;
   deliveryCost: number;
@@ -95,6 +97,11 @@ export class LookupService {
               isOpen: true,
               autoConfirmOrders: true,
               metadata: true,
+              members: {
+                orderBy: [{ role: 'asc' }, { joinedAt: 'asc' }],
+                take: 1,
+                select: { userId: true },
+              },
             },
           })
         : Promise.resolve([]),
@@ -156,6 +163,7 @@ export class LookupService {
       })),
       merchants: merchants.map(merchant => ({
         id: merchant.id,
+        userId: merchant.members?.[0]?.userId,
         name: merchant.name,
         contactEmail: merchant.contactEmail ?? null,
         deliveryCost: Number(merchant.deliveryCost),

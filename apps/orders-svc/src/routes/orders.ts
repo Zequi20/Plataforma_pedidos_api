@@ -677,8 +677,10 @@ const toCreateOrderInput = (
   items: OrderItemInput[],
   currency: string,
   autoConfirmOrders: boolean,
+  merchantUserId?: number,
 ): CreateOrderInput => ({
   merchantId: body.merchantId,
+  ...(merchantUserId ? { merchantUserId } : {}),
   customerId: actor.id,
   autoConfirmOrders,
   fulfillmentType: body.fulfillmentType,
@@ -720,6 +722,7 @@ const toAssignCourierInput = (
   actorRoles: actor.roles,
   merchantId: actor.merchantId,
   actorId: actor.id,
+  ...(actor.roles.includes('MERCHANT') && actor.merchantId ? { merchantUserId: actor.id } : {}),
 });
 
 const loadCourierDashboardSummary = async (
@@ -751,6 +754,8 @@ const toUpdateStatusInput = (
   actorRoles: actor.roles,
   merchantId: actor.merchantId,
   courierId: actor.courierId,
+  ...(actor.roles.includes('MERCHANT') ? { merchantUserId: actor.id } : {}),
+  ...(actor.roles.includes('COURIER') ? { courierUserId: actor.id } : {}),
 });
 
 const OPERATIONAL_MESSAGE_TEXT: Record<OperationalMessageType, string> = {
@@ -1048,7 +1053,7 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
 
       const automaticAssignmentContext = requiresAutomaticCourierAssignment(body.fulfillmentType)
         ? await loadCatalogAutomaticAssignmentContext(deps.authClient, body.merchantId)
-        : { autoConfirmOrders: false };
+        : { autoConfirmOrders: false, merchantUserId: undefined };
 
       const order = await orderService.createOrder(
         toCreateOrderInput(
@@ -1057,6 +1062,7 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
           validated.items,
           validated.currency,
           automaticAssignmentContext.autoConfirmOrders,
+          automaticAssignmentContext.merchantUserId,
         ),
       );
       const response = presentOrder(order);

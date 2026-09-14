@@ -37,6 +37,7 @@ describe('StreamConsumer', () => {
       courierUserId: 401,
       customerId: 201,
       merchantId: 101,
+      merchantUserId: 301,
       fulfillmentType: 'DELIVERY',
       assignedBy: 101,
       assignedAt: new Date().toISOString(),

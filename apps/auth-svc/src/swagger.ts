@@ -77,6 +77,11 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
           type: 'object',
           properties: {
             id: { type: 'integer', format: 'int32' },
+            userId: {
+              type: 'integer',
+              format: 'int32',
+              description: 'User ID associated with the merchant profile for notifications',
+            },
             name: { type: 'string' },
             contactEmail: { type: 'string', format: 'email', nullable: true },
             deliveryCost: { type: 'number', minimum: 0 },

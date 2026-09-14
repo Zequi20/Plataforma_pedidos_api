@@ -34,6 +34,17 @@ export interface EntityReference {
   metadata?: Record<string, unknown> | null;
 }
 
+export interface MerchantReference {
+  id: number;
+  userId?: number;
+  name?: string;
+  contactEmail?: string | null;
+  deliveryCost?: number;
+  isOpen?: boolean;
+  autoConfirmOrders?: boolean;
+  metadata?: Record<string, unknown> | null;
+}
+
 export interface CourierReference {
   id: number;
   name?: string;
@@ -45,7 +56,7 @@ export interface CourierReference {
 
 interface LookupResponse {
   users: EntityReference[];
-  merchants: EntityReference[];
+  merchants: MerchantReference[];
   couriers: CourierReference[];
 }
 

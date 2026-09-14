@@ -3,6 +3,26 @@ import { describe, expect, it } from 'vitest';
 import { buildNotificationsForEvent } from '../../src/modules/notifications/template-builder';
 
 describe('order notification templates', () => {
+  it('uses merchantUserId instead of merchant profile ID', () => {
+    const jobs = buildNotificationsForEvent({
+      id: 'event-created-merchant',
+      type: 'orders.order.created',
+      payload: {
+        orderId: '100',
+        orderType: 'CATALOG',
+        customerId: 201,
+        merchantId: 901,
+        merchantUserId: 301,
+        status: 'PLACED',
+        total: '50000',
+        currency: 'PYG',
+      },
+    });
+
+    expect(jobs.map(job => job.userId)).toEqual(expect.arrayContaining([201, 301]));
+    expect(jobs.map(job => job.userId)).not.toContain(901);
+  });
+
   it('notifies only the customer when a custom order has no merchant', () => {
     const jobs = buildNotificationsForEvent({
       id: 'event-1',
@@ -165,6 +185,7 @@ describe('order notification templates', () => {
         courierUserId: 401,
         customerId: 201,
         merchantId: 101,
+        merchantUserId: 301,
         fulfillmentType: 'DELIVERY',
         assignedBy: 301,
         assignedAt: new Date().toISOString(),
@@ -184,6 +205,9 @@ describe('order notification templates', () => {
       }),
     );
     expect(jobs.some(job => job.userId === 501 && job.template === 'order.assigned.courier')).toBe(
+      false,
+    );
+    expect(jobs.some(job => job.userId === 101 && job.template === 'order.assigned.merchant')).toBe(
       false,
     );
   });
@@ -227,6 +251,7 @@ describe('order notification templates', () => {
         orderId: '101',
         customerId: 201,
         merchantId: 101,
+        merchantUserId: 302,
         courierId: null,
         fulfillmentType: 'DELIVERY',
         fromStatus: 'PLACED',
@@ -248,6 +273,7 @@ describe('order notification templates', () => {
         orderId: '102',
         customerId: 202,
         merchantId: 102,
+        merchantUserId: 302,
         courierId: null,
         fulfillmentType: 'DELIVERY',
         fromStatus: 'PLACED',
@@ -266,7 +292,7 @@ describe('order notification templates', () => {
           body: 'El comercio ya está preparando tu pedido.',
         }),
         expect.objectContaining({
-          userId: 102,
+          userId: 302,
           title: 'Pedido confirmado',
           body: 'El pedido ya puede comenzar a prepararse.',
         }),
@@ -283,6 +309,8 @@ describe('order notification templates', () => {
         customerId: 201,
         merchantId: 101,
         courierId: 401,
+        merchantUserId: 301,
+        courierUserId: 404,
         fulfillmentType: 'DELIVERY',
         fromStatus: 'ASSIGNED',
         toStatus: 'PICKED_UP',
@@ -299,12 +327,12 @@ describe('order notification templates', () => {
           body: 'El repartidor ya lo retiró y va hacia la dirección de entrega.',
         }),
         expect.objectContaining({
-          userId: 101,
+          userId: 301,
           title: 'Pedido retirado por el repartidor',
           body: 'El repartidor ya retiró el pedido y va hacia el cliente.',
         }),
         expect.objectContaining({
-          userId: 401,
+          userId: 404,
           title: 'Entrega en curso',
           body: 'El pedido ya fue retirado. Continúa hacia la dirección de entrega.',
         }),
@@ -323,6 +351,7 @@ describe('order notification templates', () => {
         orderId: '102',
         customerId: 202,
         merchantId: 102,
+        merchantUserId: 302,
         courierId: null,
         fulfillmentType: 'PICKUP',
         fromStatus: 'CONFIRMED',
@@ -341,7 +370,7 @@ describe('order notification templates', () => {
     );
     expect(jobs).toContainEqual(
       expect.objectContaining({
-        userId: 102,
+        userId: 302,
         title: 'Pedido retirado',
         body: 'El cliente retiró el pedido correctamente.',
       }),
@@ -358,6 +387,8 @@ describe('order notification templates', () => {
         customerId: 203,
         merchantId: 103,
         courierId: 403,
+        merchantUserId: 303,
+        courierUserId: 404,
         fulfillmentType: 'DELIVERY',
         fromStatus: 'PLACED',
         toStatus: 'WAITING_FOR_DRONE',

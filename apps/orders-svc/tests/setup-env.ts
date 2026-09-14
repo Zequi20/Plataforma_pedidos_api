@@ -280,6 +280,7 @@ vi.stubGlobal('fetch', async (input: FetchInput, init?: RequestInit) => {
         users: (body.userIds ?? []).map(id => ({ id })),
         merchants: (body.merchantIds ?? []).map(id => ({
           id,
+          userId: id + 200,
           autoConfirmOrders: id === 101,
         })),
         couriers: (body.allCouriers
