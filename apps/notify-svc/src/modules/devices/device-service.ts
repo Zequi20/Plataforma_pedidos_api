@@ -28,7 +28,7 @@ interface DeviceTokenDelegate {
   deleteMany(args: {
     where: {
       userId?: number;
-      fcmToken: string | { in: string[] };
+      fcmToken?: string | { in: string[] };
     };
   }): Promise<{ count: number }>;
 }
@@ -81,6 +81,14 @@ export class DeviceService {
     return this.deviceToken.findMany({
       where: { userId },
     });
+  }
+
+  async removeAllForUser(userId: number): Promise<number> {
+    const result = await this.deviceToken.deleteMany({
+      where: { userId },
+    });
+
+    return result.count;
   }
 
   async removeTokens(tokens: string[]): Promise<void> {

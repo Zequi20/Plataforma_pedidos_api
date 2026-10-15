@@ -29,3 +29,16 @@ export const estimateCustomDeliveryCost = (origin: GeoPoint, destination: GeoPoi
   const distanceKm = calculateStraightLineDistanceKm(origin, destination);
   return Math.round(env.CUSTOM_DELIVERY_BASE_COST + distanceKm * env.CUSTOM_DELIVERY_COST_PER_KM);
 };
+
+export interface CustomDeliveryQuote {
+  distanceKm: number;
+  estimatedDeliveryCost: number;
+}
+
+export const quoteCustomDelivery = (
+  origin: GeoPoint,
+  destination: GeoPoint,
+): CustomDeliveryQuote => ({
+  distanceKm: Math.round(calculateStraightLineDistanceKm(origin, destination) * 10) / 10,
+  estimatedDeliveryCost: estimateCustomDeliveryCost(origin, destination),
+});

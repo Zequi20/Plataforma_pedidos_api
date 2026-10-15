@@ -61,6 +61,25 @@ const presentMerchant = (merchant: MerchantProfile): MerchantResponse => ({
   updatedAt: merchant.updatedAt.toISOString(),
 });
 
+type PublicMerchantResponse = Pick<
+  MerchantResponse,
+  'id' | 'name' | 'deliveryCost' | 'isOpen' | 'metadata'
+>;
+
+// Guests browsing the catalog only see what the storefront shows.
+const presentPublicMerchant = (merchant: MerchantProfile): PublicMerchantResponse => ({
+  id: merchant.id,
+  name: merchant.name,
+  deliveryCost: merchant.deliveryCost,
+  isOpen: merchant.isOpen,
+  metadata: merchant.metadata ?? null,
+});
+
+const presenterFor = (
+  req: Request,
+): ((merchant: MerchantProfile) => MerchantResponse | PublicMerchantResponse) =>
+  req.user ? presentMerchant : presentPublicMerchant;
+
 export class MerchantController {
   constructor(private readonly merchantService: MerchantService) {}
 
@@ -105,7 +124,7 @@ export class MerchantController {
     });
 
     res.status(200).json({
-      data: merchants.map(presentMerchant),
+      data: merchants.map(presenterFor(req)),
       cursor: merchants.length > 0 ? merchants[merchants.length - 1].id : null,
     });
   };
@@ -121,7 +140,7 @@ export class MerchantController {
       });
     }
 
-    res.status(200).json(presentMerchant(merchant));
+    res.status(200).json(presenterFor(req)(merchant));
   };
 
   remove = async (req: Request, res: Response): Promise<void> => {

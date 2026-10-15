@@ -10,6 +10,8 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   SERVICE_NAME: z.string().min(1).default('products-svc'),
   PORT: z.coerce.number().int().positive().default(3004),
+  // Proxy hops in front of the service (Render/Railway = 1); rate limits need the client IP.
+  TRUST_PROXY_HOPS: z.coerce.number().int().nonnegative().optional(),
   DATABASE_URL: z
     .string()
     .min(1)

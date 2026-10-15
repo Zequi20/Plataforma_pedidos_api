@@ -53,6 +53,7 @@ cp .env.example .env
 | `CUSTOM_DELIVERY_BASE_COST`              | Tarifa base para pedidos libres (default: 5000).                       |
 | `CUSTOM_DELIVERY_COST_PER_KM`            | Tarifa por km en línea recta para pedidos libres (default: 2500).      |
 | `SOCKET_PATH` / `SOCKET_CORS_ORIGIN`     | Configuración de Socket.IO.                                            |
+| `TRUST_PROXY_HOPS`                       | Proxies delante del servicio (default: 1 en producción, 0 en dev).     |
 
 ## Migraciones y seed
 
@@ -87,6 +88,12 @@ curl -X POST http://localhost:3002/api/v1/orders \
     "merchantId": 101,
     "fulfillmentType": "DELIVERY",
     "address": "742 Evergreen Terrace",
+    "addressReference": "Portón negro, piso 2",
+    "deliveryLocation": { "latitude": -25.2867, "longitude": -57.647 },
+    "contactPhone": "0981123456",
+    "deliveryFee": 7000,
+    "paymentMethod": "CASH",
+    "cashAmount": 100000,
     "currency": "PYG",
     "items": [
       { "productId": 1001, "quantity": 2 }
@@ -96,6 +103,14 @@ curl -X POST http://localhost:3002/api/v1/orders \
 ```
 
 `productId` y `quantity` son obligatorios; `productId` referencia un ítem de catálogo (`PRODUCT` o `SERVICE`). `sku`, `name` y `unitPrice` se validan contra el catálogo y se sobrescriben con los datos oficiales.
+
+- **Envío:** el backend toma `deliveryCost` del comercio (0 en `PICKUP`) y lo suma a `total`. La
+  respuesta separa `subtotal`, `deliveryFee` y `total`. Si la app envía `deliveryFee` y no coincide,
+  responde 409 `Delivery fee changed` con el valor vigente en `deliveryFee`.
+- **Pago:** `paymentMethod` es `CASH` o `TRANSFER`. `cashAmount` ("pago con") solo con `CASH` y debe
+  cubrir el total con envío (400 `Cash amount too low`); la respuesta incluye `changeDue` (vuelto).
+- **Entrega:** `address` sigue siendo el texto legible; `addressReference`, `deliveryLocation` y
+  `contactPhone` son opcionales y llegan al comercio y al repartidor en el pedido.
 
 ### Crear pedido pickup (cliente)
 
@@ -143,6 +158,21 @@ curl 'http://localhost:3002/api/v1/orders/123/messages?limit=20&cursor=45' \
 
 El campo `cursor` de la respuesta es `null` en la última página. Otros clientes, Drivers,
 comercios y administradores no pueden leer este historial, y el cliente no puede responder.
+
+### Cotizar un pedido libre
+
+Devuelve el mismo costo de envío que se guardará al crear el pedido libre:
+
+```
+curl -X POST http://localhost:3002/api/v1/orders/custom/quote \
+  -H 'Authorization: Bearer <customer-token>' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "origin": { "latitude": -25.2867, "longitude": -57.647 },
+    "destination": { "latitude": -25.31, "longitude": -57.58 }
+  }'
+# { "distanceKm": 7.2, "estimatedDeliveryCost": 23042, "currency": "PYG" }
+```
 
 ### Crear pedido libre
 

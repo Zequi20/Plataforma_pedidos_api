@@ -18,6 +18,9 @@ Servicio responsable de enviar notificaciones push y entregar eventos en tiempo 
 - `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY` (requeridas solo si `PUSH_PROVIDER=firebase`)
 - `ORDERS_STREAM`, `AUTH_STREAM`, `PUSH_QUEUE_NAME`
 - `SOCKET_PATH`, `SOCKET_CORS_ORIGIN`
+- `EMAIL_PROVIDER` (`noop` por defecto o `smtp`), `SMTP_URL` (`smtps://usuario:clave@host:465`) y
+  `EMAIL_FROM` (`"El Ponce <no-reply@dominio>"`). Con `smtp` se envía por email el código de
+  recuperación de contraseña. Sirve cualquier proveedor SMTP (Resend, Brevo, SendGrid, Gmail).
 
 ## Configuración de Firebase
 
@@ -80,7 +83,8 @@ Swagger disponible en `/docs`.
 - `orders.order.status_changed`: avisa a todos los participantes.
 - `orders.order.estimated_delivery_updated`: avisa al cliente e incluye el pedido y ambas estimaciones.
 - `orders.order.operational_message_created`: envía al cliente el texto operativo del repartidor y el identificador del pedido.
-- `auth.user.password_reset_requested`: notifica al usuario.
+- `auth.user.password_reset_requested`: envía por email el código de 6 dígitos (si `EMAIL_PROVIDER=smtp`) y avisa por push.
+- `auth.user.deleted`: borra los tokens FCM del usuario eliminado.
 
 ## WebSocket bridge
 

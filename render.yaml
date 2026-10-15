@@ -76,6 +76,8 @@ services:
         value: '5000'
       - key: AUTH_SVC_API_KEY
         generateValue: true
+      - key: GOOGLE_CLIENT_IDS
+        sync: false
       - key: SEED_ADMIN_EMAIL
         sync: false
       - key: SEED_ADMIN_PASSWORD

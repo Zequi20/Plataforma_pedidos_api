@@ -4,7 +4,8 @@ export type TransactionClient = PrismaClient | Prisma.TransactionClient;
 
 interface CreateUserData {
   email: string;
-  passwordHash: string;
+  passwordHash: string | null;
+  googleSub?: string | null;
   nickname?: string | null;
   phone?: string | null;
   isActive?: boolean;
@@ -42,6 +43,7 @@ export class UserRepository {
       data: {
         email: data.email.toLowerCase(),
         passwordHash: data.passwordHash,
+        googleSub: data.googleSub ?? null,
         nickname: data.nickname ?? null,
         phone: data.phone ?? null,
         isActive: data.isActive ?? true,
@@ -86,6 +88,31 @@ export class UserRepository {
 
     return db.user.findUnique({
       where: { email: email.toLowerCase() },
+      include: {
+        roles: {
+          include: {
+            role: true,
+          },
+          orderBy: { assignedAt: 'asc' },
+        },
+        merchantMemberships: {
+          include: {
+            merchant: true,
+          },
+        },
+        courierProfile: true,
+      },
+    });
+  }
+
+  findWithRolesByGoogleSub(
+    googleSub: string,
+    client?: TransactionClient,
+  ): Promise<UserWithRoles | null> {
+    const db = this.getClient(client);
+
+    return db.user.findUnique({
+      where: { googleSub },
       include: {
         roles: {
           include: {
@@ -239,6 +266,47 @@ export class UserRepository {
     return db.user.update({
       where: { id: userId },
       data: { isActive: true },
+    });
+  }
+
+  linkGoogleAccount(
+    userId: number,
+    data: { googleSub: string; nickname?: string },
+    client?: TransactionClient,
+  ): Promise<User> {
+    const db = this.getClient(client);
+
+    return db.user.update({
+      where: { id: userId },
+      data: {
+        googleSub: data.googleSub,
+        ...(data.nickname ? { nickname: data.nickname } : {}),
+      },
+    });
+  }
+
+  /**
+   * Removes personal data and disables the account. The row is kept so that
+   * orders and history in other services still resolve to a (now anonymous) user id.
+   */
+  anonymizeAndDeactivate(
+    userId: number,
+    deletedAt: Date,
+    client?: TransactionClient,
+  ): Promise<User> {
+    const db = this.getClient(client);
+
+    return db.user.update({
+      where: { id: userId },
+      data: {
+        email: `deleted-${userId}@deleted.invalid`,
+        nickname: null,
+        phone: null,
+        passwordHash: null,
+        googleSub: null,
+        isActive: false,
+        deletedAt,
+      },
     });
   }
 

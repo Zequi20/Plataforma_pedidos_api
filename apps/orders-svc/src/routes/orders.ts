@@ -7,6 +7,7 @@ import {
   OrderFulfillmentType,
   OrderStatus,
   OrderType,
+  PaymentMethod,
   type PrismaClient,
 } from '#prisma/client';
 import type { Redis } from 'ioredis';
@@ -43,6 +44,7 @@ import {
   type ListOperationalMessagesInput,
   type ListOrdersFilters,
   type OrderItemInput,
+  type OrderPaymentInput,
   type OrderWithHistory,
   type SendOperationalMessageInput,
   type UpdateEstimatedDeliveryInput,
@@ -53,7 +55,10 @@ import {
   loadOperationalCourierCandidates,
 } from '../modules/orders/automatic-assignment-context';
 import type { AuthClient } from '../modules/auth/auth-client';
-import { estimateCustomDeliveryCost } from '../modules/orders/custom-delivery-pricing';
+import {
+  estimateCustomDeliveryCost,
+  quoteCustomDelivery,
+} from '../modules/orders/custom-delivery-pricing';
 import { unavailableCatalogItemsError } from '../modules/orders/order-errors';
 import {
   assertOrderFulfillmentCompatibility,
@@ -87,6 +92,24 @@ const orderItemSchema = z.object({
   unitPrice: z.coerce.number().positive().optional(),
 });
 
+const paymentFields = {
+  paymentMethod: z.nativeEnum(PaymentMethod).optional(),
+  cashAmount: z.coerce.number().positive().optional(),
+};
+
+const refinePayment = (
+  value: { paymentMethod?: PaymentMethod; cashAmount?: number },
+  ctx: z.RefinementCtx,
+): void => {
+  if (value.cashAmount !== undefined && value.paymentMethod !== PaymentMethod.CASH) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['cashAmount'],
+      message: 'cashAmount is only allowed for CASH payments',
+    });
+  }
+};
+
 const numericIdSchema = z
   .union([z.coerce.number().int().positive(), z.string().regex(/^\d+$/)])
   .transform(value => Number(value));
@@ -96,7 +119,18 @@ const createOrderSchema = z
     merchantId: numericIdSchema,
     fulfillmentType: z.nativeEnum(OrderFulfillmentType).default(OrderFulfillmentType.DELIVERY),
     address: z.string().max(1024).optional(),
+    addressReference: z.string().trim().min(1).max(255).optional(),
+    deliveryLocation: z
+      .object({
+        latitude: z.coerce.number().min(-90).max(90),
+        longitude: z.coerce.number().min(-180).max(180),
+      })
+      .optional(),
+    contactPhone: z.string().trim().min(6).max(30).optional(),
+    ...paymentFields,
     items: z.array(orderItemSchema).min(1),
+    // Fee the app showed to the customer; a mismatch is rejected so the total never surprises.
+    deliveryFee: z.coerce.number().nonnegative().optional(),
     currency: z.string().length(3).optional(),
     notes: z.string().max(1000).optional(),
   })
@@ -108,6 +142,8 @@ const createOrderSchema = z
         message: 'Address is required for delivery orders',
       });
     }
+
+    refinePayment(value, ctx);
   });
 
 const customLocationSchema = z.object({
@@ -116,15 +152,23 @@ const customLocationSchema = z.object({
   longitude: z.coerce.number().min(-180).max(180),
 });
 
-const createCustomOrderSchema = z.object({
-  origin: customLocationSchema.extend({
-    label: z.string().trim().min(1).max(255),
-  }),
-  productDescription: z.string().trim().min(1).max(2000),
+const createCustomOrderSchema = z
+  .object({
+    origin: customLocationSchema.extend({
+      label: z.string().trim().min(1).max(255),
+    }),
+    productDescription: z.string().trim().min(1).max(2000),
+    destination: customLocationSchema,
+    notes: z.string().trim().max(1000).optional(),
+    contactPhone: z.string().trim().min(6).max(30),
+    currency: z.string().length(3).optional(),
+    ...paymentFields,
+  })
+  .superRefine(refinePayment);
+
+const quoteCustomOrderSchema = z.object({
+  origin: customLocationSchema,
   destination: customLocationSchema,
-  notes: z.string().trim().max(1000).optional(),
-  contactPhone: z.string().trim().min(6).max(30),
-  currency: z.string().length(3).optional(),
 });
 
 const assignCourierSchema = z.object({
@@ -134,6 +178,10 @@ const assignCourierSchema = z.object({
 
 const updateStatusSchema = z.object({
   toStatus: z.nativeEnum(OrderStatus),
+  expectedVersion: z.number().int().nonnegative(),
+});
+
+const cancelOrderSchema = z.object({
   expectedVersion: z.number().int().nonnegative(),
 });
 
@@ -671,12 +719,19 @@ const buildValidatedOrderItems = async (
   };
 };
 
+const toOrderPaymentInput = (body: {
+  paymentMethod?: PaymentMethod;
+  cashAmount?: number;
+}): OrderPaymentInput | null =>
+  body.paymentMethod ? { method: body.paymentMethod, cashAmount: body.cashAmount ?? null } : null;
+
 const toCreateOrderInput = (
   body: CreateOrderBody,
   actor: AuthenticatedUser,
   items: OrderItemInput[],
   currency: string,
   autoConfirmOrders: boolean,
+  deliveryFee: number,
   merchantUserId?: number,
 ): CreateOrderInput => ({
   merchantId: body.merchantId,
@@ -685,7 +740,13 @@ const toCreateOrderInput = (
   autoConfirmOrders,
   fulfillmentType: body.fulfillmentType,
   address: normalizeAddress(body.address),
+  addressReference: body.addressReference ?? null,
+  deliveryLocation:
+    body.fulfillmentType === OrderFulfillmentType.DELIVERY ? (body.deliveryLocation ?? null) : null,
+  contactPhone: body.contactPhone ?? null,
+  payment: toOrderPaymentInput(body),
   items,
+  deliveryFee,
   currency,
   notes: body.notes ?? null,
   createdBy: actor.id,
@@ -703,6 +764,7 @@ const toCreateCustomOrderInput = (
     contactPhone: body.contactPhone,
   },
   estimatedDeliveryCost: estimateCustomDeliveryCost(body.origin, body.destination),
+  payment: toOrderPaymentInput(body),
   currency: normalizeCurrency(body.currency),
   notes: body.notes ?? null,
   createdBy: actor.id,
@@ -1053,7 +1115,15 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
 
       const automaticAssignmentContext = requiresAutomaticCourierAssignment(body.fulfillmentType)
         ? await loadCatalogAutomaticAssignmentContext(deps.authClient, body.merchantId)
-        : { autoConfirmOrders: false, merchantUserId: undefined };
+        : { autoConfirmOrders: false, merchantUserId: undefined, deliveryCost: 0 };
+      const deliveryFee = automaticAssignmentContext.deliveryCost;
+      if (body.deliveryFee !== undefined && !pricesMatch(body.deliveryFee, deliveryFee)) {
+        throw new HttpError(409, {
+          title: 'Delivery fee changed',
+          detail: `The delivery fee for this order is ${deliveryFee}`,
+          extensions: { deliveryFee },
+        });
+      }
 
       const order = await orderService.createOrder(
         toCreateOrderInput(
@@ -1062,6 +1132,7 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
           validated.items,
           validated.currency,
           automaticAssignmentContext.autoConfirmOrders,
+          deliveryFee,
           automaticAssignmentContext.merchantUserId,
         ),
       );
@@ -1100,6 +1171,21 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
 
       res.status(201).json(response);
     }),
+  );
+
+  // Lets the app show the delivery cost while the customer is still choosing origin/destination.
+  router.post(
+    '/orders/custom/quote',
+    deps.authenticate,
+    ensurePermission('orders:create'),
+    mutateOrderLimiter,
+    (req, res) => {
+      const body = quoteCustomOrderSchema.parse(req.body);
+      res.status(200).json({
+        ...quoteCustomDelivery(body.origin, body.destination),
+        currency: 'PYG',
+      });
+    },
   );
 
   router.post(
@@ -1262,6 +1348,34 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
       if (order.status === OrderStatus.DELIVERED || order.status === OrderStatus.CANCELED) {
         await courierLocationService.clearLocation(orderId);
       }
+      res.status(200).json(presentOrder(order));
+    }),
+  );
+
+  router.post(
+    '/orders/:orderId/cancel',
+    deps.authenticate,
+    ensurePermission('orders:create'),
+    mutateOrderLimiter,
+    wrapAsync(async (req, res) => {
+      const actor = requireActor(req);
+      const orderId = requireOrderId(req.params);
+      const body = cancelOrderSchema.parse(req.body);
+      const existing = await orderService.getOrderByIdOrThrow(orderId);
+      if (existing.customerId !== actor.id && !actor.roles.includes('ADMIN')) {
+        throw new HttpError(403, {
+          title: 'Forbidden',
+          detail: 'Only the customer who placed the order can cancel it',
+        });
+      }
+      const order = await orderService.updateStatus(
+        toUpdateStatusInput(
+          orderId,
+          { toStatus: OrderStatus.CANCELED, expectedVersion: body.expectedVersion },
+          actor,
+        ),
+      );
+      await courierLocationService.clearLocation(orderId);
       res.status(200).json(presentOrder(order));
     }),
   );

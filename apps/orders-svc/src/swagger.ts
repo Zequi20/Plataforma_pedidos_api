@@ -128,9 +128,41 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
                 type: 'array',
                 items: { $ref: '#/components/schemas/OrderItem' },
               },
+              subtotal: {
+                type: 'string',
+                nullable: true,
+                description: 'Catalog orders: items only. Null for custom orders',
+              },
+              deliveryFee: {
+                type: 'string',
+                nullable: true,
+                description:
+                  'Catalog orders: merchant delivery cost (0 for pickup). Included in total',
+              },
               total: { type: 'string', nullable: true },
+              paymentMethod: { type: 'string', enum: ['CASH', 'TRANSFER'], nullable: true },
+              cashAmount: {
+                type: 'string',
+                nullable: true,
+                description: 'Cash the customer will pay with (CASH only)',
+              },
+              changeDue: {
+                type: 'string',
+                nullable: true,
+                description: 'cashAmount - total, when the total is known and covered',
+              },
               currency: { type: 'string' },
               address: { type: 'string', nullable: true },
+              addressReference: { type: 'string', nullable: true },
+              deliveryLocation: {
+                type: 'object',
+                nullable: true,
+                properties: {
+                  latitude: { type: 'number' },
+                  longitude: { type: 'number' },
+                },
+              },
+              contactPhone: { type: 'string', nullable: true },
               notes: { type: 'string', nullable: true },
               customRequest: {
                 $ref: '#/components/schemas/CustomOrderRequest',
@@ -345,7 +377,35 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               address: {
                 type: 'string',
                 nullable: true,
-                description: 'Required when fulfillmentType is DELIVERY',
+                description: 'Required when fulfillmentType is DELIVERY. Human-readable address',
+              },
+              addressReference: {
+                type: 'string',
+                maxLength: 255,
+                description: 'Floor, apartment, gate or landmark',
+              },
+              deliveryLocation: {
+                type: 'object',
+                description: 'Delivery pin; ignored for PICKUP',
+                properties: {
+                  latitude: { type: 'number', minimum: -90, maximum: 90 },
+                  longitude: { type: 'number', minimum: -180, maximum: 180 },
+                },
+                required: ['latitude', 'longitude'],
+              },
+              contactPhone: { type: 'string', minLength: 6, maxLength: 30 },
+              deliveryFee: {
+                type: 'number',
+                minimum: 0,
+                description:
+                  'Fee shown to the customer. If it differs from the merchant fee the request fails with 409 "Delivery fee changed" and `deliveryFee` holds the current value',
+              },
+              paymentMethod: { type: 'string', enum: ['CASH', 'TRANSFER'] },
+              cashAmount: {
+                type: 'number',
+                exclusiveMinimum: 0,
+                description:
+                  'Only with CASH. Must cover the total including delivery (400 "Cash amount too low")',
               },
               currency: { type: 'string', minLength: 3, maxLength: 3 },
               notes: { type: 'string' },
@@ -375,6 +435,12 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               notes: { type: 'string', maxLength: 1000 },
               contactPhone: { type: 'string', minLength: 6, maxLength: 30 },
               currency: { type: 'string', minLength: 3, maxLength: 3, default: 'PYG' },
+              paymentMethod: { type: 'string', enum: ['CASH', 'TRANSFER'] },
+              cashAmount: {
+                type: 'number',
+                exclusiveMinimum: 0,
+                description: 'Only with CASH. Not validated until the courier confirms the price',
+              },
             },
             required: ['origin', 'productDescription', 'destination', 'contactPhone'],
           },
@@ -772,6 +838,92 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               },
               '409': {
                 description: 'Version conflict',
+              },
+            },
+          },
+        },
+        '/orders/custom/quote': {
+          post: {
+            summary: 'Estimate the delivery cost of a custom (errand) order',
+            description:
+              'Returns the same estimate that POST /orders/custom stores as estimatedDeliveryCost (base cost + straight-line km). The final price is still confirmed by the courier.',
+            security: [{ bearerAuth: [] }],
+            tags: ['Orders'],
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      origin: { $ref: '#/components/schemas/CustomOrderLocation' },
+                      destination: { $ref: '#/components/schemas/CustomOrderLocation' },
+                    },
+                    required: ['origin', 'destination'],
+                  },
+                },
+              },
+            },
+            responses: {
+              '200': {
+                description: 'Estimate',
+                content: {
+                  'application/json': {
+                    schema: {
+                      type: 'object',
+                      properties: {
+                        estimatedDeliveryCost: { type: 'number', example: 23042 },
+                        distanceKm: { type: 'number', example: 7.2 },
+                        currency: { type: 'string', example: 'PYG' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        '/orders/{orderId}/cancel': {
+          post: {
+            summary: 'Cancel an order as its customer',
+            description:
+              'The customer who placed the order can cancel it while it is still PLACED (before the merchant confirms it).',
+            security: [{ bearerAuth: [] }],
+            tags: ['Orders'],
+            parameters: [
+              {
+                name: 'orderId',
+                in: 'path',
+                required: true,
+                schema: { type: 'integer', format: 'int32' },
+              },
+            ],
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: { expectedVersion: { type: 'integer', minimum: 0 } },
+                    required: ['expectedVersion'],
+                  },
+                },
+              },
+            },
+            responses: {
+              '200': {
+                description: 'Order canceled',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/Order' },
+                  },
+                },
+              },
+              '403': {
+                description: 'The caller is not the customer of the order',
+              },
+              '409': {
+                description: 'Order already confirmed by the merchant, or version conflict',
               },
             },
           },

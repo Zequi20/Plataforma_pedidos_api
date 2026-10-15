@@ -138,7 +138,7 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
         get: {
           summary: 'List products',
           description:
-            'CUSTOMER/COURIER reciben AVAILABLE, PAUSED y OUT_OF_STOCK; INACTIVE queda oculto. MERCHANT/ADMIN pueden consultar y filtrar todos los estados.',
+            'CUSTOMER/COURIER reciben AVAILABLE, PAUSED y OUT_OF_STOCK; INACTIVE queda oculto. MERCHANT/ADMIN pueden consultar y filtrar todos los estados. Sin token responde como invitado: vista de cliente, `expand` ignorado y límite de consultas por IP.',
           parameters: [
             { in: 'query', name: 'merchantId', schema: { type: 'string', pattern: '^\\d+$' } },
             { in: 'query', name: 'type', schema: { type: 'string', enum: ['PRODUCT', 'SERVICE'] } },
@@ -239,6 +239,7 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
       '/products/{productId}': {
         get: {
           summary: 'Get product by id',
+          description: 'Works without a token (guest catalog browsing, rate limited per IP).',
           parameters: [
             {
               in: 'path',

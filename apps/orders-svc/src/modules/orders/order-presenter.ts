@@ -1,4 +1,10 @@
-import type { OrderFulfillmentType, OrderStatus, OrderType, PriceStatus } from '#prisma/client';
+import type {
+  OrderFulfillmentType,
+  OrderStatus,
+  OrderType,
+  PaymentMethod,
+  PriceStatus,
+} from '#prisma/client';
 
 import type { OrderWithHistory } from './order-service';
 
@@ -52,9 +58,17 @@ export interface OrderResponse {
   fulfillmentType: OrderFulfillmentType;
   status: OrderStatus;
   items: OrderItemResponse[];
+  subtotal: string | null;
+  deliveryFee: string | null;
   total: string | null;
+  paymentMethod: PaymentMethod | null;
+  cashAmount: string | null;
+  changeDue: string | null;
   currency: string;
   address: string | null;
+  addressReference: string | null;
+  deliveryLocation: { latitude: number; longitude: number } | null;
+  contactPhone: string | null;
   notes: string | null;
   customRequest: Record<string, unknown> | null;
   estimatedDeliveryCost: string | null;
@@ -88,6 +102,38 @@ const resolveCourierReference = (
   return map?.[id] ?? { id };
 };
 
+// Catalog totals include the delivery fee; legacy orders stored without a fee count it as 0.
+const presentAmounts = (
+  order: OrderWithHistory,
+): Pick<OrderResponse, 'subtotal' | 'deliveryFee'> => {
+  if (order.orderType !== 'CATALOG' || order.total === null) {
+    return { subtotal: null, deliveryFee: null };
+  }
+
+  const deliveryFee = order.deliveryFee ?? 0;
+  return {
+    subtotal: order.total.sub(deliveryFee).toString(),
+    deliveryFee: deliveryFee.toString(),
+  };
+};
+
+// Change is only known once the total is final and covered by the cash the customer has.
+const presentPayment = (
+  order: OrderWithHistory,
+): Pick<OrderResponse, 'paymentMethod' | 'cashAmount' | 'changeDue'> => {
+  const cashAmount = order.cashAmount;
+  const changeDue =
+    cashAmount && order.total && cashAmount.greaterThanOrEqualTo(order.total)
+      ? cashAmount.sub(order.total).toString()
+      : null;
+
+  return {
+    paymentMethod: order.paymentMethod ?? null,
+    cashAmount: cashAmount?.toString() ?? null,
+    changeDue,
+  };
+};
+
 export const presentOrder = (
   order: OrderWithHistory,
   refs?: OrderReferenceLookup,
@@ -101,9 +147,17 @@ export const presentOrder = (
     fulfillmentType: order.fulfillmentType,
     status: order.status,
     items: (order.items as unknown as OrderItemResponse[]) ?? [],
+    ...presentAmounts(order),
     total: order.total?.toString() ?? null,
+    ...presentPayment(order),
     currency: order.currency,
     address: order.address ?? null,
+    addressReference: order.addressReference ?? null,
+    deliveryLocation:
+      order.deliveryLatitude !== null && order.deliveryLongitude !== null
+        ? { latitude: order.deliveryLatitude, longitude: order.deliveryLongitude }
+        : null,
+    contactPhone: order.contactPhone ?? null,
     notes: order.notes ?? null,
     customRequest: (order.customRequest as Record<string, unknown> | null) ?? null,
     estimatedDeliveryCost: order.estimatedDeliveryCost?.toString() ?? null,

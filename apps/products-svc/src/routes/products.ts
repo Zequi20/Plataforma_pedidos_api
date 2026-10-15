@@ -219,6 +219,18 @@ const isAuthenticatedUser = (value: unknown): value is AuthenticatedUser => {
   return typeof candidate.id === 'number' && Array.isArray(candidate.roles);
 };
 
+// Anonymous visitors browse the catalog with the same visibility as a customer.
+const GUEST_USER_ID = 0;
+
+const guestActor = (): AuthenticatedUser => ({
+  id: GUEST_USER_ID,
+  role: 'CUSTOMER',
+  roles: ['CUSTOMER'],
+  permissions: ['products:read'],
+});
+
+const isGuest = (actor: AuthenticatedUser): boolean => actor.id === GUEST_USER_ID;
+
 const requireActor = (req: RequestWithMaybeUser): AuthenticatedUser => {
   const actor = req.user;
   if (isAuthenticatedUser(actor)) {
@@ -359,6 +371,24 @@ export const registerProductRoutes = (app: Express, deps: ProductsDependencies):
     }),
   );
 
+  const guestLimiter = wrapAsync(
+    createRateLimiter(deps.redis, {
+      keyPrefix: `${env.SERVICE_NAME}:products:guest`,
+      limit: 120,
+      windowMs: 60_000,
+    }),
+  );
+
+  const authenticateOrGuest: RequestHandler = (req, res, next) => {
+    if (req.header('authorization')) {
+      deps.authenticate(req, res, next);
+      return;
+    }
+
+    req.user = guestActor();
+    guestLimiter(req, res, next);
+  };
+
   const mutateLimiter = wrapAsync(
     createRateLimiter(deps.redis, {
       keyPrefix: `${env.SERVICE_NAME}:products:update`,
@@ -455,12 +485,15 @@ export const registerProductRoutes = (app: Express, deps: ProductsDependencies):
 
   router.get(
     '/products',
-    deps.authenticate,
+    authenticateOrGuest,
     ensurePermission('products:read'),
     wrapAsync(async (req, res) => {
       const actor = requireActor(req);
       const query = listProductsQuerySchema.parse(req.query);
-      const expand = parseProductExpand(query.expand);
+      // Merchant references carry contact data, so guests do not get them expanded.
+      const expand = isGuest(actor)
+        ? new Set<ProductExpandField>()
+        : parseProductExpand(query.expand);
 
       if (actor.role !== 'ADMIN' && actor.merchantId && !query.merchantId) {
         query.merchantId = actor.merchantId;
@@ -485,7 +518,7 @@ export const registerProductRoutes = (app: Express, deps: ProductsDependencies):
 
   router.get(
     '/products/:productId',
-    deps.authenticate,
+    authenticateOrGuest,
     ensurePermission('products:read'),
     wrapAsync(async (req, res) => {
       const actor = requireActor(req);

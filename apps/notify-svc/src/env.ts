@@ -41,8 +41,31 @@ const envSchema = z
     STREAM_DEAD_LETTER_SUFFIX: z.string().min(1).default('.dead-letter'),
     SOCKET_PATH: z.string().min(1).default('/ws'),
     SOCKET_CORS_ORIGIN: z.string().optional(),
+    EMAIL_PROVIDER: z.enum(['smtp', 'noop']).default('noop'),
+    // e.g. smtps://user:password@smtp.example.com:465
+    SMTP_URL: z.string().min(1).optional(),
+    // e.g. "El Ponce <no-reply@example.com>"
+    EMAIL_FROM: z.string().min(1).optional(),
   })
   .superRefine((value, ctx) => {
+    if (value.EMAIL_PROVIDER === 'smtp') {
+      if (!value.SMTP_URL || !/^smtps?:\/\//.test(value.SMTP_URL)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['SMTP_URL'],
+          message: 'SMTP_URL must be an smtp:// or smtps:// URL when EMAIL_PROVIDER=smtp',
+        });
+      }
+
+      if (!value.EMAIL_FROM) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['EMAIL_FROM'],
+          message: 'EMAIL_FROM is required when EMAIL_PROVIDER=smtp',
+        });
+      }
+    }
+
     if (value.PUSH_PROVIDER !== 'firebase') {
       return;
     }

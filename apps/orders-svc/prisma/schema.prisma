@@ -28,6 +28,11 @@ enum OrderType {
   CUSTOM
 }
 
+enum PaymentMethod {
+  CASH
+  TRANSFER
+}
+
 enum PriceStatus {
   PENDING
   CONFIRMED
@@ -66,8 +71,15 @@ model Order {
   status                       OrderStatus          @default(PLACED)
   items                        Json
   total                        Decimal?             @db.Decimal(12, 2)
+  deliveryFee                  Decimal?             @db.Decimal(12, 2)
   currency                     String               @db.VarChar(3)
   address                      String?
+  addressReference             String?
+  deliveryLatitude             Float?
+  deliveryLongitude            Float?
+  contactPhone                 String?
+  paymentMethod                PaymentMethod?
+  cashAmount                   Decimal?             @db.Decimal(12, 2)
   notes                        String?
   customRequest                Json?
   estimatedDeliveryCost        Decimal?             @db.Decimal(12, 2)

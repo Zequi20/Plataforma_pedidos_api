@@ -188,7 +188,9 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
        -H 'Content-Type: application/json' \
        -d '{ "email": "alice@example.com", "password": "Sup3rS3cret!" }'
      ```
-   - Refrescar/invalidar tokens (`/auth/refresh`, `/auth/logout`), consultar perfil (`/auth/me`) y administrar roles (`/roles/assign`) utilizando el `accessToken` devuelto.
+   - Login con Google: `POST /auth/google` con `{ "idToken": "<google-id-token>" }` (requiere `GOOGLE_CLIENT_IDS`).
+   - Refrescar/invalidar tokens (`/auth/refresh`, `/auth/logout`), consultar o editar el perfil (`GET`/`PATCH /auth/me`), eliminar la cuenta (`DELETE /auth/me`) y administrar roles (`/roles/assign`) utilizando el `accessToken` devuelto.
+   - El registro público solo crea clientes; para registrar comercios, repartidores o admins hace falta un token de admin.
 4. **Integración:** otros servicios validan tokens mediante `POST /api/v1/introspect` enviando `{ "token": "<access-token>" }`.
 
 ### Servicio de Productos (`apps/products-svc`, puerto 3004)
@@ -257,6 +259,8 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
        -H 'Content-Type: application/json' \
        -d '{ "toStatus": "PICKED_UP", "expectedVersion": 2 }'
      ```
+   - El cliente puede cancelar su propio pedido mientras siga en `PLACED` (antes de que el comercio
+     lo confirme) con `POST /orders/{id}/cancel` y `{ "expectedVersion": <n> }`.
    - La asignación manual (`POST /orders/{id}/assign`) queda disponible para recuperar pedidos
      anteriores que todavía no tengan repartidor.
    - `productId` se mantiene por compatibilidad y referencia un ítem de catálogo (`PRODUCT` o `SERVICE`).

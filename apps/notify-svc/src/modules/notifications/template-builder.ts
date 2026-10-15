@@ -229,7 +229,7 @@ const buildAuthNotifications = (event: StreamEvent): NotificationJob[] => {
         template: 'auth.password_reset',
         channel: NOTIFICATION_CHANNEL.push,
         title: 'Restablecer contraseña',
-        body: 'Solicitaste un enlace para restablecer tu contraseña. Úsalo antes de que expire.',
+        body: 'Recibimos un pedido para restablecer tu contraseña. Si no fuiste tú, ignora este aviso.',
         data: {
           resetToken: payload.resetToken,
           expiresAt: payload.expiresAt,

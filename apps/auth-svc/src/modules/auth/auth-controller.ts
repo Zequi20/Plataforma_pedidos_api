@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { AUTH_EVENT_TYPES, createOutboxEvent, HttpError } from '@apipedidos/shared';
 import type { AuthenticatedUser, OutboxEvent, Permission, RoleName } from '@apipedidos/shared';
 
+import type { GoogleTokenVerifier } from './google-token-verifier.js';
 import type { TokenPair, TokenService } from './token-service.js';
 import type { PasswordResetService } from './password-reset-service.js';
 import type { UserService, UserProfile } from '../users/user-service.js';
@@ -75,10 +76,24 @@ const registerSchema = z.object({
   merchantId: z.coerce.number().int().positive().optional(),
 });
 
+// Password length rules apply when a password is created, not when it is checked.
 const loginSchema = z.object({
   email: z.string().email(),
-  password: z.string().min(8),
+  password: z.string().min(1),
 });
+
+const googleSignInSchema = z.object({
+  idToken: z.string().min(20),
+});
+
+const updateMeSchema = z
+  .object({
+    nickname: z.string().trim().min(1).max(255).optional().nullable(),
+    phone: z.string().trim().min(5).max(20).optional().nullable(),
+  })
+  .refine(data => data.nickname !== undefined || data.phone !== undefined, {
+    message: 'At least one field must be provided',
+  });
 
 const refreshSchema = z.object({
   refreshToken: z.string().min(10),
@@ -88,10 +103,24 @@ const passwordResetRequestSchema = z.object({
   email: z.string().email(),
 });
 
-const passwordResetConfirmSchema = z.object({
-  token: z.string().min(10),
-  newPassword: z.string().min(8),
-});
+// Confirm with the emailed 6-digit code (app flow) or with the raw token (legacy/push flow).
+const passwordResetConfirmSchema = z
+  .object({
+    token: z.string().min(10).optional(),
+    email: z.string().email().optional(),
+    code: z
+      .string()
+      .trim()
+      .regex(/^\d{6}$/)
+      .optional(),
+    newPassword: z.string().min(8),
+  })
+  .refine(
+    data => data.token !== undefined || (data.email !== undefined && data.code !== undefined),
+    {
+      message: 'Provide either token, or email and code',
+    },
+  );
 
 const introspectSchema = z.object({
   token: z.string().min(10),
@@ -102,6 +131,10 @@ type ResponseUser = UserResponse;
 type AuthTokensResponse = {
   user: ResponseUser;
   tokens: TokenPair;
+};
+
+type GoogleSignInResponse = AuthTokensResponse & {
+  isNewUser: boolean;
 };
 
 type PasswordResetAcceptedResponse = {
@@ -131,6 +164,8 @@ type RefreshBody = z.infer<typeof refreshSchema>;
 type PasswordResetRequestBody = z.infer<typeof passwordResetRequestSchema>;
 type PasswordResetConfirmBody = z.infer<typeof passwordResetConfirmSchema>;
 type IntrospectionBody = z.infer<typeof introspectSchema>;
+type GoogleSignInBody = z.infer<typeof googleSignInSchema>;
+type UpdateMeBody = z.infer<typeof updateMeSchema>;
 
 type RegisterRequest = HttpRequest<RegisterBody>;
 type RegisterResponse = HttpResponse<AuthTokensResponse>;
@@ -146,6 +181,11 @@ type PasswordResetConfirmRequest = HttpRequest<PasswordResetConfirmBody>;
 type PasswordResetConfirmResponse = HttpResponse<void>;
 type MeRequest = HttpRequest;
 type MeResponse = HttpResponse<ResponseUser>;
+type GoogleSignInRequest = HttpRequest<GoogleSignInBody>;
+type GoogleSignInHttpResponse = HttpResponse<GoogleSignInResponse>;
+type UpdateMeRequest = HttpRequest<UpdateMeBody>;
+type DeleteMeRequest = HttpRequest;
+type DeleteMeResponse = HttpResponse<void>;
 type IntrospectionRequest = HttpRequest<IntrospectionBody>;
 type IntrospectionResponseType = HttpResponse<IntrospectionResponse>;
 
@@ -180,6 +220,39 @@ const buildTokenContext = (req: HttpRequest): TokenContext => ({
   userAgent: req.get('user-agent'),
 });
 
+const requireSessionUser = (req: HttpRequest): AuthenticatedUser => {
+  const userContext = req.user;
+
+  if (!isAuthenticatedUser(userContext)) {
+    throw new HttpError(401, {
+      title: 'Unauthorized',
+      detail: 'User session not found',
+    });
+  }
+
+  return userContext;
+};
+
+const persistUserRegisteredEvent = async (
+  tx: Prisma.TransactionClient,
+  profile: UserProfile,
+  provider: 'password' | 'google',
+): Promise<void> => {
+  const payload: Prisma.InputJsonValue = {
+    userId: profile.id,
+    email: profile.email,
+    roles: profile.roles,
+    provider,
+  };
+  const event = createOutboxEvent<Prisma.InputJsonValue>(
+    AUTH_EVENT_TYPES.USER_REGISTERED,
+    String(profile.id),
+    payload,
+  );
+
+  await persistOutboxEvent(tx, event);
+};
+
 export class AuthController {
   constructor(
     private readonly prisma: PrismaClient,
@@ -187,26 +260,26 @@ export class AuthController {
     private readonly userService: UserService,
     private readonly tokenService: TokenService,
     private readonly passwordResetService: PasswordResetService,
+    private readonly googleTokenVerifier: GoogleTokenVerifier,
   ) {}
 
   register = async (req: RegisterRequest, res: RegisterResponse): Promise<void> => {
     const body = registerSchema.parse(req.body);
 
+    // Public sign-up only creates customers; staff accounts need an administrator session.
+    const requestsStaffAccount =
+      (body.role !== undefined && body.role !== 'CUSTOMER') || body.merchantId !== undefined;
+    if (requestsStaffAccount && !req.user?.permissions.includes('auth.users:manage')) {
+      throw new HttpError(403, {
+        title: 'Forbidden',
+        detail: 'Only administrators can register users with a role or merchant',
+      });
+    }
+
     const user = await this.prisma.$transaction(
       async (tx): Promise<UserProfile> => {
         const profile = await this.userService.registerUser(body, tx);
-        const payload: Prisma.InputJsonValue = {
-          userId: profile.id,
-          email: profile.email,
-          roles: profile.roles,
-        };
-        const event = createOutboxEvent<Prisma.InputJsonValue>(
-          AUTH_EVENT_TYPES.USER_REGISTERED,
-          String(profile.id),
-          payload,
-        );
-
-        await persistOutboxEvent(tx, event);
+        await persistUserRegisteredEvent(tx, profile, 'password');
         return profile;
       },
       {
@@ -230,6 +303,42 @@ export class AuthController {
     res.status(200).json({
       user: toResponseUser(user, new Set<UserExpandField>()),
       tokens,
+    });
+  };
+
+  googleSignIn = async (req: GoogleSignInRequest, res: GoogleSignInHttpResponse): Promise<void> => {
+    const { idToken } = googleSignInSchema.parse(req.body);
+    const identity = await this.googleTokenVerifier.verify(idToken);
+
+    const result = await this.prisma.$transaction(
+      async tx => {
+        const signIn = await this.userService.signInWithGoogle(
+          {
+            googleSub: identity.sub,
+            email: identity.email,
+            emailVerified: identity.emailVerified,
+            name: identity.name,
+          },
+          tx,
+        );
+
+        if (signIn.isNewUser) {
+          await persistUserRegisteredEvent(tx, signIn.profile, 'google');
+        }
+
+        return signIn;
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      },
+    );
+
+    const tokens = await this.issueTokens(result.profile, buildTokenContext(req));
+
+    res.status(result.isNewUser ? 201 : 200).json({
+      user: toResponseUser(result.profile, new Set<UserExpandField>()),
+      tokens,
+      isNewUser: result.isNewUser,
     });
   };
 
@@ -258,21 +367,17 @@ export class AuthController {
     req: PasswordResetConfirmRequest,
     res: PasswordResetConfirmResponse,
   ): Promise<void> => {
-    const { token, newPassword } = passwordResetConfirmSchema.parse(req.body);
-    await this.passwordResetService.confirmReset(token, newPassword);
+    const body = passwordResetConfirmSchema.parse(req.body);
+    await this.passwordResetService.confirmReset(
+      body.token !== undefined
+        ? { token: body.token, newPassword: body.newPassword }
+        : { email: body.email!, code: body.code!, newPassword: body.newPassword },
+    );
     res.status(204).send();
   };
 
   me = async (req: MeRequest, res: MeResponse): Promise<void> => {
-    const userContext = req.user;
-
-    if (!isAuthenticatedUser(userContext)) {
-      throw new HttpError(401, {
-        title: 'Unauthorized',
-        detail: 'User session not found',
-      });
-    }
-
+    const userContext = requireSessionUser(req);
     const user = await this.userService.getUserProfileById(userContext.id);
 
     if (!user) {
@@ -284,6 +389,44 @@ export class AuthController {
 
     const expand = parseUserExpand(req.query?.expand);
     res.status(200).json(toResponseUser(user, expand));
+  };
+
+  updateMe = async (req: UpdateMeRequest, res: MeResponse): Promise<void> => {
+    const userContext = requireSessionUser(req);
+    const body = updateMeSchema.parse(req.body);
+
+    const updated = await this.userService.updateUser(userContext.id, {
+      nickname: body.nickname,
+      phone: body.phone,
+    });
+
+    res.status(200).json(toResponseUser(updated, new Set<UserExpandField>()));
+  };
+
+  deleteMe = async (req: DeleteMeRequest, res: DeleteMeResponse): Promise<void> => {
+    const userContext = requireSessionUser(req);
+    const userId = userContext.id;
+
+    await this.prisma.$transaction(
+      async tx => {
+        const deletedAt = await this.userService.deleteOwnAccount(userId, tx);
+        await this.tokenService.revokeAllForUser(userId, tx);
+        await tx.passwordResetToken.deleteMany({ where: { userId } });
+
+        const event = createOutboxEvent<Prisma.InputJsonValue>(
+          AUTH_EVENT_TYPES.USER_DELETED,
+          String(userId),
+          { userId, deletedAt: deletedAt.toISOString() },
+        );
+        await persistOutboxEvent(tx, event);
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      },
+    );
+
+    this.logger.info({ userId }, 'User deleted their account');
+    res.status(204).send();
   };
 
   introspect = async (req: IntrospectionRequest, res: IntrospectionResponseType): Promise<void> => {

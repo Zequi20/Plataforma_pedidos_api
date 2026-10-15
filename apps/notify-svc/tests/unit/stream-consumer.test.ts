@@ -53,6 +53,89 @@ describe('StreamConsumer recipient normalization', () => {
     );
   });
 
+  it('forgets device tokens of deleted users without sending notifications', async () => {
+    const enqueue = vi.fn();
+    const removeAllForUser = vi.fn().mockResolvedValue(2);
+    const consumer = new StreamConsumer(
+      new Redis(),
+      { isDeduplicated: vi.fn(), markDeduplicated: vi.fn() } as never,
+      { enqueue } as never,
+      { emitToUser: vi.fn() } as never,
+      pino({ level: 'silent' }),
+      undefined,
+      { removeAllForUser },
+    );
+
+    await (
+      consumer as unknown as { handleEvent: (stream: string, entry: unknown) => Promise<void> }
+    ).handleEvent('auth.events', {
+      id: '2-0',
+      values: {
+        id: 'event-user-deleted',
+        type: 'auth.user.deleted',
+        payload: JSON.stringify({ userId: 40, deletedAt: new Date().toISOString() }),
+      },
+    });
+
+    expect(removeAllForUser).toHaveBeenCalledWith(40);
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it('emails the password reset code once and still notifies by push', async () => {
+    const enqueue = vi.fn();
+    const send = vi.fn().mockResolvedValue(undefined);
+    const dedup = new Set<string>();
+    const consumer = new StreamConsumer(
+      new Redis(),
+      {
+        isDeduplicated: vi.fn(async (eventId: string, userId: number) =>
+          dedup.has(`${eventId}|${userId}`),
+        ),
+        markDeduplicated: vi.fn(async (eventId: string, userId: number) => {
+          dedup.add(`${eventId}|${userId}`);
+          return true;
+        }),
+      } as never,
+      { enqueue } as never,
+      { emitToUser: vi.fn() } as never,
+      pino({ level: 'silent' }),
+      undefined,
+      undefined,
+      { send },
+    );
+    const entry = {
+      id: '3-0',
+      values: {
+        id: 'event-reset',
+        type: 'auth.user.password_reset_requested',
+        payload: JSON.stringify({
+          userId: 40,
+          email: 'ana@example.com',
+          resetToken: 'raw-token',
+          resetCode: '042817',
+          expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
+        }),
+      },
+    };
+    const handle = (
+      consumer as unknown as { handleEvent: (stream: string, entry: unknown) => Promise<void> }
+    ).handleEvent.bind(consumer);
+
+    await handle('auth.events', entry);
+    await handle('auth.events', entry);
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: 'ana@example.com',
+        subject: expect.stringContaining('042817'),
+        text: expect.stringContaining('Vence en 30 minutos'),
+      }),
+    );
+    expect(enqueue).toHaveBeenCalledTimes(1);
+    expect(enqueue.mock.calls[0]?.[0]).toMatchObject({ userId: 40 });
+  });
+
   it('does not mark deduplication when BullMQ enqueue fails', async () => {
     const markDeduplicated = vi.fn();
     const consumer = new StreamConsumer(

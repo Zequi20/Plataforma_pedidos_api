@@ -4,8 +4,10 @@ import type { PrismaClient } from '#prisma/client';
 import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 
+import type { Permission } from '@apipedidos/shared';
+
 import { env } from '../env';
-import { createAuthenticate } from '../middleware/authenticate';
+import { createAuthenticate, createOptionalAuthenticate } from '../middleware/authenticate';
 import { authenticateService } from '../middleware/authenticate-service';
 import {
   authorize,
@@ -14,6 +16,7 @@ import {
 } from '../middleware/authorize';
 import { createRateLimiter } from '../middleware/rate-limit';
 import { AuthController } from '../modules/auth/auth-controller';
+import { GoogleIdTokenVerifier } from '../modules/auth/google-token-verifier';
 import { PasswordResetService } from '../modules/auth/password-reset-service';
 import { TokenService } from '../modules/auth/token-service';
 import { RoleController } from '../modules/roles/role-controller';
@@ -55,6 +58,7 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
   const userService = new UserService(deps.prisma, deps.logger);
   const tokenService = new TokenService(deps.prisma, deps.logger);
   const authenticate = createAuthenticate(tokenService);
+  const optionalAuthenticate = createOptionalAuthenticate(tokenService);
   const passwordResetService = new PasswordResetService(deps.prisma, deps.logger, tokenService);
   const authController = new AuthController(
     deps.prisma,
@@ -62,6 +66,7 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
     userService,
     tokenService,
     passwordResetService,
+    new GoogleIdTokenVerifier(env.GOOGLE_CLIENT_IDS, deps.logger),
   );
   const userController = new UserController(deps.prisma, userService, tokenService);
   const roleService = new RoleService(deps.prisma, deps.logger);
@@ -93,8 +98,50 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
     }),
   );
 
-  router.post('/auth/register', asRequestHandler(authController.register));
+  const guestCatalogLimiter = asRequestHandler(
+    createRateLimiter(deps.redis, {
+      keyPrefix: `${namespace}:guest_catalog`,
+      limit: 120,
+      windowMs: 60 * 1000,
+    }),
+  );
+
+  // Catalog reads work without a session so the app can be explored before signing up.
+  const authorizeUnlessGuest =
+    (permission: Permission): RequestHandler =>
+    (req, res, next) => {
+      if (req.user) {
+        authorize(permission)(req, res, next);
+        return;
+      }
+
+      guestCatalogLimiter(req, res, next);
+    };
+
+  const passwordResetConfirmLimiter = asRequestHandler(
+    createRateLimiter(deps.redis, {
+      keyPrefix: `${namespace}:password_reset_confirm`,
+      limit: 10,
+      windowMs: 15 * 60 * 1000,
+    }),
+  );
+
+  const registerRateLimiter = asRequestHandler(
+    createRateLimiter(deps.redis, {
+      keyPrefix: `${namespace}:register`,
+      limit: 20,
+      windowMs: 15 * 60 * 1000,
+    }),
+  );
+
+  router.post(
+    '/auth/register',
+    registerRateLimiter,
+    optionalAuthenticate,
+    asRequestHandler(authController.register),
+  );
   router.post('/auth/login', loginRateLimiter, asRequestHandler(authController.login));
+  router.post('/auth/google', loginRateLimiter, asRequestHandler(authController.googleSignIn));
   router.post('/auth/refresh', asRequestHandler(authController.refresh));
   router.post('/auth/logout', asRequestHandler(authController.logout));
   router.post(
@@ -104,9 +151,12 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
   );
   router.post(
     '/auth/password/reset/confirm',
+    passwordResetConfirmLimiter,
     asRequestHandler(authController.confirmPasswordReset),
   );
   router.get('/auth/me', authenticate, asRequestHandler(authController.me));
+  router.patch('/auth/me', authenticate, asRequestHandler(authController.updateMe));
+  router.delete('/auth/me', authenticate, asRequestHandler(authController.deleteMe));
 
   router.get(
     '/users',
@@ -173,15 +223,15 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
 
   router.get(
     '/merchants',
-    authenticate,
-    authorize('auth.users:read'),
+    optionalAuthenticate,
+    authorizeUnlessGuest('auth.users:read'),
     asRequestHandler(merchantController.list),
   );
 
   router.get(
     '/merchants/:merchantId',
-    authenticate,
-    authorize('auth.users:read'),
+    optionalAuthenticate,
+    authorizeUnlessGuest('auth.users:read'),
     asRequestHandler(merchantController.get),
   );
 

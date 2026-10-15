@@ -23,6 +23,7 @@ export const AUTH_EVENT_TYPES = {
   USER_REGISTERED: 'auth.user.registered',
   USER_ROLE_CHANGED: 'auth.user.role_changed',
   PASSWORD_RESET_REQUESTED: 'auth.user.password_reset_requested',
+  USER_DELETED: 'auth.user.deleted',
 } as const;
 
 export const ORDER_EVENT_TYPES = {

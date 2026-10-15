@@ -9,6 +9,7 @@ import { createApp } from './server';
 import { NotifyGateway } from './ws/notify-gateway';
 import { DeviceService } from './modules/devices/device-service';
 import { NotificationService } from './modules/notifications/notification-service';
+import { createEmailProvider } from './modules/notifications/email-provider';
 import { createPushProvider } from './modules/notifications/push-provider';
 import { PushQueue } from './modules/notifications/push-queue';
 import { AuthClient } from './modules/auth/auth-client';
@@ -47,6 +48,8 @@ const bootstrap = async (): Promise<void> => {
     gateway,
     logger,
     authClient,
+    deviceService,
+    createEmailProvider(logger),
   );
   await consumer.start();
 

@@ -52,3 +52,20 @@ export const createAuthenticate =
       next();
     })().catch(next);
   };
+
+/**
+ * Authenticates the request only when it carries an Authorization header, so public
+ * endpoints can still tell anonymous callers apart from privileged ones.
+ */
+export const createOptionalAuthenticate = (tokenService: TokenService): RequestHandler => {
+  const authenticate = createAuthenticate(tokenService);
+
+  return (req, res, next) => {
+    if (!req.header('authorization')) {
+      next();
+      return;
+    }
+
+    authenticate(req, res, next);
+  };
+};

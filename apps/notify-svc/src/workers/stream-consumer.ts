@@ -13,6 +13,9 @@ import {
 } from '../modules/notifications/template-builder';
 import type { NotifyGateway } from '../ws/notify-gateway';
 import type { AuthClient } from '../modules/auth/auth-client';
+import type { DeviceService } from '../modules/devices/device-service';
+import type { EmailProvider } from '../modules/notifications/email-provider';
+import { buildPasswordResetEmail } from '../modules/notifications/email-templates';
 
 const STREAM_GROUP = `${env.SERVICE_NAME}:cg`;
 const CONSUMER_NAME = `${env.SERVICE_NAME}:consumer:${process.pid}`;
@@ -24,6 +27,8 @@ const RECIPIENT_EVENTS = new Set([
   'orders.order.offer_closed',
 ]);
 const STREAM_BATCH_SIZE = 20;
+const USER_DELETED_EVENT = 'auth.user.deleted';
+const PASSWORD_RESET_EVENT = 'auth.user.password_reset_requested';
 
 interface RawEntry {
   id: string;
@@ -60,6 +65,8 @@ export class StreamConsumer {
     private readonly gateway: NotifyGateway,
     private readonly logger: Logger,
     private readonly authClient?: AuthClient,
+    private readonly deviceService?: Pick<DeviceService, 'removeAllForUser'>,
+    private readonly emailProvider?: EmailProvider,
   ) {}
 
   async start(): Promise<void> {
@@ -269,6 +276,15 @@ export class StreamConsumer {
       createdAt: entry.values.createdAt,
     };
 
+    if (event.type === USER_DELETED_EVENT) {
+      await this.forgetDeletedUserDevices(event);
+      return;
+    }
+
+    if (event.type === PASSWORD_RESET_EVENT) {
+      await this.sendPasswordResetEmail(event);
+    }
+
     const enrichedEvent = await this.resolveRecipientUsers(event);
     const jobs = buildNotificationsForEvent(enrichedEvent);
 
@@ -306,6 +322,51 @@ export class StreamConsumer {
         });
       }
     }
+  }
+
+  /** Users without a session can only receive the reset code by email. */
+  private async sendPasswordResetEmail(event: StreamEvent): Promise<void> {
+    const payload = (event.payload ?? {}) as {
+      userId?: unknown;
+      email?: unknown;
+      resetCode?: unknown;
+      expiresAt?: unknown;
+    };
+    const userId = Number(payload.userId);
+    if (
+      !this.emailProvider ||
+      !Number.isInteger(userId) ||
+      typeof payload.email !== 'string' ||
+      typeof payload.resetCode !== 'string' ||
+      typeof payload.expiresAt !== 'string'
+    ) {
+      return;
+    }
+
+    const dedupEventId = `${event.id}:email`;
+    if (await this.notificationService.isDeduplicated(dedupEventId, userId)) {
+      return;
+    }
+
+    await this.emailProvider.send(
+      buildPasswordResetEmail({
+        to: payload.email,
+        code: payload.resetCode,
+        expiresAt: payload.expiresAt,
+      }),
+    );
+    await this.notificationService.markDeduplicated(dedupEventId, userId);
+  }
+
+  /** Deleted accounts must stop receiving pushes and their FCM tokens must not be retained. */
+  private async forgetDeletedUserDevices(event: StreamEvent): Promise<void> {
+    const userId = Number((event.payload as { userId?: unknown } | null)?.userId);
+    if (!Number.isInteger(userId) || userId <= 0 || !this.deviceService) {
+      return;
+    }
+
+    const removed = await this.deviceService.removeAllForUser(userId);
+    this.logger.info({ userId, removed }, 'Removed device tokens for deleted user');
   }
 
   /** Resolve profile IDs to auth user IDs once before templates create push jobs. */

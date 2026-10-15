@@ -20,6 +20,18 @@ export interface CreateUserInput {
   merchantId?: number | null;
 }
 
+export interface GoogleSignInInput {
+  googleSub: string;
+  email: string;
+  emailVerified: boolean;
+  name?: string;
+}
+
+export interface GoogleSignInResult {
+  profile: UserProfile;
+  isNewUser: boolean;
+}
+
 export interface UpdateUserInput {
   email?: string;
   nickname?: string | null;
@@ -205,7 +217,9 @@ export class UserService {
       });
     }
 
-    const isValid = await bcrypt.compare(password, record.passwordHash);
+    // Accounts created through Google have no password until they set one via reset.
+    const isValid =
+      record.passwordHash !== null && (await bcrypt.compare(password, record.passwordHash));
     if (!isValid) {
       throw new HttpError(401, {
         title: 'Invalid credentials',
@@ -214,6 +228,107 @@ export class UserService {
     }
 
     return mapUser(record)!;
+  }
+
+  async signInWithGoogle(
+    input: GoogleSignInInput,
+    client?: TransactionClient,
+  ): Promise<GoogleSignInResult> {
+    const db = this.getClient(client);
+
+    if (!input.emailVerified) {
+      throw new HttpError(403, {
+        title: 'Email not verified',
+        detail: 'The Google account email address is not verified',
+      });
+    }
+
+    const assertActive = (record: UserWithRoles): void => {
+      if (!record.isActive) {
+        throw new HttpError(403, {
+          title: 'Account disabled',
+          detail: 'User account is inactive',
+        });
+      }
+    };
+
+    const linked = await this.userRepository.findWithRolesByGoogleSub(input.googleSub, db);
+    if (linked) {
+      assertActive(linked);
+      return { profile: mapUser(linked)!, isNewUser: false };
+    }
+
+    const byEmail = await this.userRepository.findWithRolesByEmail(input.email, db);
+    if (byEmail) {
+      assertActive(byEmail);
+      if (byEmail.googleSub && byEmail.googleSub !== input.googleSub) {
+        throw new HttpError(409, {
+          title: 'Account already linked',
+          detail: 'This email is already linked to a different Google account',
+        });
+      }
+
+      await this.userRepository.linkGoogleAccount(
+        byEmail.id,
+        { googleSub: input.googleSub, nickname: byEmail.nickname ? undefined : input.name },
+        db,
+      );
+      const refreshed = await this.userRepository.findWithRolesById(byEmail.id, db);
+      return { profile: mapUser(refreshed)!, isNewUser: false };
+    }
+
+    try {
+      const user = await this.userRepository.create(
+        {
+          email: input.email,
+          passwordHash: null,
+          googleSub: input.googleSub,
+          nickname: input.name ?? null,
+        },
+        db,
+      );
+      const role = await this.roleRepository.ensureByName(RoleName.CUSTOMER, db);
+      await this.userRepository.addRole(user.id, role.id, undefined, db);
+
+      const created = await this.userRepository.findWithRolesById(user.id, db);
+      return { profile: mapUser(created)!, isNewUser: true };
+    } catch (error) {
+      if (error instanceof PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new HttpError(409, {
+          title: 'Account already exists',
+          detail: 'An account for this Google identity was created concurrently, retry sign-in',
+        });
+      }
+
+      this.logger.error({ error }, 'Failed to create Google user');
+      throw error;
+    }
+  }
+
+  async deleteOwnAccount(userId: number, client?: TransactionClient): Promise<Date> {
+    const db = this.getClient(client);
+    const existing = await this.userRepository.findWithRolesById(userId, db);
+
+    if (!existing || existing.deletedAt) {
+      throw new HttpError(404, {
+        title: 'User not found',
+        detail: 'User does not exist',
+      });
+    }
+
+    // Staff accounts (merchant owners, couriers, admins) are provisioned by the operation
+    // and tied to live orders, so they are removed by an administrator instead.
+    const hasStaffRole = existing.roles.some(entry => entry.role.name !== RoleName.CUSTOMER);
+    if (hasStaffRole || existing.merchantMemberships.length > 0) {
+      throw new HttpError(409, {
+        title: 'Account deletion requires support',
+        detail: 'Merchant, courier and admin accounts must be deleted by an administrator',
+      });
+    }
+
+    const deletedAt = new Date();
+    await this.userRepository.anonymizeAndDeactivate(userId, deletedAt, db);
+    return deletedAt;
   }
 
   async getUserProfileById(id: number, client?: TransactionClient): Promise<UserProfile | null> {
@@ -384,6 +499,13 @@ export class UserService {
 
     if (existing.isActive) {
       return false;
+    }
+
+    if (existing.deletedAt) {
+      throw new HttpError(409, {
+        title: 'Account deleted',
+        detail: 'Deleted accounts cannot be reactivated',
+      });
     }
 
     await this.userRepository.activateUser(userId, db);

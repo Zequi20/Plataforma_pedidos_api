@@ -191,9 +191,28 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
           type: 'object',
           properties: {
             email: { type: 'string', format: 'email' },
-            password: { type: 'string', minLength: 8 },
+            password: { type: 'string', minLength: 1 },
           },
           required: ['email', 'password'],
+        },
+        GoogleSignInRequest: {
+          type: 'object',
+          properties: {
+            idToken: {
+              type: 'string',
+              description:
+                'Google ID token obtained in the app with the Web client ID as serverClientId',
+            },
+          },
+          required: ['idToken'],
+        },
+        UpdateMeRequest: {
+          type: 'object',
+          properties: {
+            nickname: { type: 'string', minLength: 1, maxLength: 255, nullable: true },
+            phone: { type: 'string', minLength: 5, maxLength: 20, nullable: true },
+          },
+          minProperties: 1,
         },
         RefreshRequest: {
           type: 'object',
@@ -211,11 +230,15 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
         },
         PasswordResetConfirmRequest: {
           type: 'object',
+          description:
+            'Send `email` + `code` (6 digits emailed to the user, 30 min, 5 attempts) or the legacy `token`.',
           properties: {
+            email: { type: 'string', format: 'email' },
+            code: { type: 'string', pattern: '^\\d{6}$', example: '042817' },
             token: { type: 'string' },
             newPassword: { type: 'string', minLength: 8 },
           },
-          required: ['token', 'newPassword'],
+          required: ['newPassword'],
         },
         RoleAssignmentRequest: {
           type: 'object',
@@ -450,6 +473,8 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
       '/auth/register': {
         post: {
           summary: 'Register a new user',
+          description:
+            'Anonymous callers can only create CUSTOMER accounts. Sending `role` (other than CUSTOMER) or `merchantId` requires an admin bearer token.',
           tags: ['Auth'],
           requestBody: {
             required: true,
@@ -512,6 +537,66 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
                 },
               },
             },
+            default: {
+              description: 'Error response',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/auth/google': {
+        post: {
+          summary: 'Sign in or sign up with Google',
+          description:
+            'Verifies a Google ID token. Links the Google identity to an existing account with the same verified email, or creates a CUSTOMER account. Returns 201 when the account was created.',
+          tags: ['Auth'],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/GoogleSignInRequest' },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'Signed in to an existing account',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      user: { $ref: '#/components/schemas/User' },
+                      tokens: { $ref: '#/components/schemas/TokenPair' },
+                      isNewUser: { type: 'boolean', example: false },
+                    },
+                  },
+                },
+              },
+            },
+            '201': {
+              description: 'Account created',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      user: { $ref: '#/components/schemas/User' },
+                      tokens: { $ref: '#/components/schemas/TokenPair' },
+                      isNewUser: { type: 'boolean', example: true },
+                    },
+                  },
+                },
+              },
+            },
+            '401': { description: 'Invalid or expired Google ID token' },
+            '403': { description: 'Google email not verified or account disabled' },
+            '409': { description: 'Email already linked to a different Google account' },
+            '503': { description: 'Google sign-in not configured (GOOGLE_CLIENT_IDS)' },
             default: {
               description: 'Error response',
               content: {
@@ -591,6 +676,8 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
       '/auth/password/reset/request': {
         post: {
           summary: 'Request password reset',
+          description:
+            'Always answers 202. If the account exists, emails a 6-digit code (notify-svc, EMAIL_PROVIDER=smtp) and invalidates previous codes.',
           tags: ['Auth'],
           requestBody: {
             required: true,
@@ -665,6 +752,56 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
                 },
               },
             },
+            default: {
+              description: 'Error response',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
+        },
+        patch: {
+          summary: 'Update own profile (nickname, phone)',
+          tags: ['Auth'],
+          security: [{ bearerAuth: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/UpdateMeRequest' },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'Profile updated',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/User' },
+                },
+              },
+            },
+            default: {
+              description: 'Error response',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
+        },
+        delete: {
+          summary: 'Delete own account',
+          description:
+            'Anonymizes personal data, disables the account, revokes all sessions and emits `auth.user.deleted`. Merchant, courier and admin accounts get 409 and must be removed by an administrator.',
+          tags: ['Auth'],
+          security: [{ bearerAuth: [] }],
+          responses: {
+            '204': { description: 'Account deleted' },
+            '409': { description: 'Staff accounts cannot delete themselves' },
             default: {
               description: 'Error response',
               content: {
@@ -971,8 +1108,10 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
       '/merchants': {
         get: {
           summary: 'List merchants',
+          description:
+            'Works without a token for guests (rate limited); guests only get id, name, deliveryCost, isOpen and metadata.',
           tags: ['Merchants'],
-          security: [{ bearerAuth: [] }],
+          security: [{ bearerAuth: [] }, {}],
           parameters: [
             {
               name: 'limit',
@@ -1039,8 +1178,10 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
       '/merchants/{merchantId}': {
         get: {
           summary: 'Retrieve a merchant',
+          description:
+            'Works without a token for guests (rate limited); guests only get id, name, deliveryCost, isOpen and metadata.',
           tags: ['Merchants'],
-          security: [{ bearerAuth: [] }],
+          security: [{ bearerAuth: [] }, {}],
           parameters: [
             {
               name: 'merchantId',

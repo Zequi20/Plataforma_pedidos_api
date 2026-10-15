@@ -57,6 +57,11 @@ canónico para que carrito y checkout puedan revalidar registros antiguos, inclu
 
 - ADMIN/MERCHANT: crear/actualizar/leer.
 - CUSTOMER/COURIER: leer.
+- Sin sesión (invitado): `GET /products` y `GET /products/:productId` responden con la vista de
+  cliente (sin ítems `INACTIVE`), ignoran `expand` y tienen un límite de 120 consultas por minuto por
+  IP. Con `Authorization` se autentica como siempre; un token inválido no cae en modo invitado.
+- `TRUST_PROXY_HOPS`: proxies delante del servicio (default 1 en producción) para que el límite use
+  la IP real del cliente.
 
 ## Scripts útiles
 

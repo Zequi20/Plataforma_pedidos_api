@@ -23,6 +23,13 @@ Claves relevantes:
 - `REDIS_URL`: instancia Redis compartida con `orders-svc`, usada para presencia de repartidores,
   rate limiting e idempotencia.
 - `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET`: secretos de firma (32 caracteres mínimo).
+- `GOOGLE_CLIENT_IDS` (opcional): IDs de cliente OAuth aceptados como audiencia del ID token de
+  Google, separados por coma. Debe incluir el **Web client ID** que la app Android usa como
+  `serverClientId` y, si se publica en iOS, también el **iOS client ID**. Sin esta variable,
+  `POST /auth/google` responde 503.
+- `TRUST_PROXY_HOPS` (opcional): cantidad de proxies delante del servicio. Por defecto 1 en
+  producción (Render/Railway) y 0 en desarrollo. Sin esto los límites de intentos por IP agrupan a
+  todos los usuarios detrás de la IP del proxy.
 
 ## Migraciones y seed
 
@@ -57,6 +64,22 @@ curl -X POST http://localhost:3001/api/v1/auth/register \
     "password": "Sup3rS3cret!",
     "phone": "+34999999999"
   }'
+```
+
+El registro público solo crea cuentas `CUSTOMER`. Para enviar `role` (distinto de `CUSTOMER`) o
+`merchantId` hace falta un `Authorization: Bearer <token-admin>`; sin él la respuesta es 403.
+
+### Login con Google
+
+La app obtiene un ID token con Google Sign-In (configurando el Web client ID como
+`serverClientId`) y lo envía al backend. Si el email verificado ya existe, se vincula la cuenta;
+si no, se crea un `CUSTOMER` sin contraseña. Responde 201 con `isNewUser: true` cuando crea la
+cuenta (útil para pedir nombre y teléfono después) y 200 en los demás casos.
+
+```
+curl -X POST http://localhost:3001/api/v1/auth/google \
+  -H 'Content-Type: application/json' \
+  -d '{ "idToken": "<google-id-token>" }'
 ```
 
 ### Login
@@ -97,6 +120,17 @@ curl -X POST http://localhost:3001/api/v1/auth/password/reset/request \
 
 ### Password reset (confirm)
 
+La app usa el código de 6 dígitos que llega por email (vence en 30 minutos, admite 5 intentos y
+cada nueva solicitud invalida la anterior). El `token` largo sigue aceptándose por compatibilidad.
+
+```
+curl -X POST http://localhost:3001/api/v1/auth/password/reset/confirm \
+  -H 'Content-Type: application/json' \
+  -d '{ "email": "alice@example.com", "code": "042817", "newPassword": "N3wSup3rS3cret!" }'
+```
+
+Con token:
+
 ```
 curl -X POST http://localhost:3001/api/v1/auth/password/reset/confirm \
   -H 'Content-Type: application/json' \
@@ -110,6 +144,23 @@ curl -X POST http://localhost:3001/api/v1/auth/password/reset/confirm \
 
 ```
 curl http://localhost:3001/api/v1/auth/me \
+  -H 'Authorization: Bearer <access-token>'
+
+curl -X PATCH http://localhost:3001/api/v1/auth/me \
+  -H 'Authorization: Bearer <access-token>' \
+  -H 'Content-Type: application/json' \
+  -d '{ "nickname": "Ana", "phone": "0981123456" }'
+```
+
+### Eliminar la cuenta
+
+Requisito de Google Play. Anonimiza email, nombre y teléfono, desactiva la cuenta, revoca todas
+las sesiones y emite `auth.user.deleted` (notify-svc borra los tokens FCM del usuario). Los
+pedidos conservan el id de usuario. Las cuentas de comercio, repartidor o admin reciben 409 y las
+debe dar de baja un administrador.
+
+```
+curl -X DELETE http://localhost:3001/api/v1/auth/me \
   -H 'Authorization: Bearer <access-token>'
 ```
 
@@ -196,4 +247,4 @@ Incluyen:
 
 ## Outbox
 
-Los eventos generados (`auth.user.registered`, `auth.user.role_changed`, `auth.user.password_reset_requested`) se almacenan en la tabla `OutboxEvent`. El worker `outbox-dispatcher` procesa periódicamente los eventos pendientes.
+Los eventos generados (`auth.user.registered`, `auth.user.role_changed`, `auth.user.password_reset_requested`, `auth.user.deleted`) se almacenan en la tabla `OutboxEvent`. El worker `outbox-dispatcher` procesa periódicamente los eventos pendientes.

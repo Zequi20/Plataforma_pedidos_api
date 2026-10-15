@@ -10,6 +10,8 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   SERVICE_NAME: z.string().min(1).default('auth-svc'),
   PORT: z.coerce.number().int().positive().default(3001),
+  // Proxy hops in front of the service (Render/Railway = 1); rate limits need the client IP.
+  TRUST_PROXY_HOPS: z.coerce.number().int().nonnegative().optional(),
   DATABASE_URL: z
     .string()
     .min(1)
@@ -30,7 +32,17 @@ const envSchema = z.object({
   ACCESS_TOKEN_TTL_MINUTES: z.coerce.number().int().positive().default(15),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(7),
   OUTBOX_DISPATCH_INTERVAL_MS: z.coerce.number().int().positive().default(5000),
-  AUTH_SVC_API_KEY: z.string().min(1).optional()
+  AUTH_SVC_API_KEY: z.string().min(1).optional(),
+  // Comma-separated OAuth client IDs accepted as Google ID token audience (Android Web + iOS).
+  GOOGLE_CLIENT_IDS: z
+    .string()
+    .optional()
+    .transform(value =>
+      (value ?? '')
+        .split(',')
+        .map(id => id.trim())
+        .filter(Boolean)
+    )
 });
 
 export const env = envSchema.parse(process.env);

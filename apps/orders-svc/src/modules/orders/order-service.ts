@@ -10,7 +10,7 @@ import {
   type OrderOperationalMessage,
   type PrismaClient,
 } from '#prisma/client';
-import type { OperationalMessageType } from '#prisma/client';
+import type { OperationalMessageType, PaymentMethod } from '#prisma/client';
 import type { Logger } from '@apipedidos/shared';
 
 import {
@@ -204,6 +204,9 @@ const calculateOrderTotal = (items: OrderItemInput[]): Prisma.Decimal =>
     return sum.add(line);
   }, new Prisma.Decimal(0));
 
+const toCashAmount = (payment?: OrderPaymentInput | null): Prisma.Decimal | null =>
+  payment?.method === 'CASH' && payment.cashAmount ? new Prisma.Decimal(payment.cashAmount) : null;
+
 const formatOrderId = (orderId: number | string): string => orderId.toString();
 const formatOrderTotal = (total: Prisma.Decimal | null): string | null => total?.toString() ?? null;
 
@@ -234,10 +237,26 @@ export interface CreateOrderInput {
   autoConfirmOrders: boolean;
   fulfillmentType: OrderFulfillmentType;
   address?: string | null;
+  addressReference?: string | null;
+  deliveryLocation?: GeoCoordinates | null;
+  contactPhone?: string | null;
   items: OrderItemInput[];
+  deliveryFee: number;
+  payment?: OrderPaymentInput | null;
   currency?: string;
   notes?: string | null;
   createdBy: number;
+}
+
+export interface GeoCoordinates {
+  latitude: number;
+  longitude: number;
+}
+
+export interface OrderPaymentInput {
+  method: PaymentMethod;
+  /** Cash the customer will hand over, so the courier can bring change. */
+  cashAmount?: number | null;
 }
 
 export interface CustomOrderLocationInput {
@@ -258,6 +277,7 @@ export interface CreateCustomOrderInput {
   customerId: number;
   customRequest: CustomOrderRequestInput;
   estimatedDeliveryCost: number;
+  payment?: OrderPaymentInput | null;
   currency?: string;
   notes?: string | null;
   createdBy: number;
@@ -1409,7 +1429,16 @@ export class OrderService {
   }
 
   async createOrder(input: CreateOrderInput): Promise<OrderWithHistory> {
-    const total = calculateOrderTotal(input.items);
+    const deliveryFee = new Prisma.Decimal(input.deliveryFee);
+    const total = calculateOrderTotal(input.items).add(deliveryFee);
+    const cashAmount = toCashAmount(input.payment);
+    if (cashAmount && cashAmount.lessThan(total)) {
+      throw new HttpError(400, {
+        title: 'Cash amount too low',
+        detail: `The cash amount must cover the order total of ${total.toString()}`,
+        extensions: { total: total.toString() },
+      });
+    }
     const serializedItems = serializeOrderItems(input.items);
     const automaticAssignmentRequired = requiresAutomaticCourierAssignment(input.fulfillmentType);
     const createdAt = new Date();
@@ -1426,8 +1455,15 @@ export class OrderService {
             status: OrderStatus.PLACED,
             items: serializedItems,
             total,
+            deliveryFee,
+            paymentMethod: input.payment?.method ?? null,
+            cashAmount,
             currency: input.currency ?? 'PYG',
             address: input.address ?? null,
+            addressReference: input.addressReference ?? null,
+            deliveryLatitude: input.deliveryLocation?.latitude ?? null,
+            deliveryLongitude: input.deliveryLocation?.longitude ?? null,
+            contactPhone: input.contactPhone ?? null,
             notes: input.notes ?? null,
             createdAt,
             estimatedDeliveryAt,
@@ -1455,6 +1491,9 @@ export class OrderService {
             fulfillmentType: order.fulfillmentType,
             items: serializedItems,
             total: total.toString(),
+            deliveryFee: deliveryFee.toString(),
+            paymentMethod: input.payment?.method ?? null,
+            cashAmount: cashAmount?.toString() ?? null,
             currency: order.currency,
             address: order.address,
             estimatedDeliveryAt: order.estimatedDeliveryAt.toISOString(),
@@ -1516,6 +1555,9 @@ export class OrderService {
             notes: input.notes ?? null,
             customRequest,
             estimatedDeliveryCost,
+            paymentMethod: input.payment?.method ?? null,
+            cashAmount: toCashAmount(input.payment),
+            contactPhone: input.customRequest.contactPhone,
             createdAt,
             estimatedDeliveryAt,
             priceStatus: PriceStatus.PENDING,
@@ -2016,7 +2058,7 @@ export class OrderService {
 
         const currentItems = parseOrderItems(order.items);
         const mergedItems = mergeOrderItems(currentItems, input.items);
-        const total = calculateOrderTotal(mergedItems);
+        const total = calculateOrderTotal(mergedItems).add(order.deliveryFee ?? 0);
         const serializedItems = serializeOrderItems(mergedItems);
         const addedItems = serializeOrderItems(input.items);
 
@@ -2152,11 +2194,39 @@ export class OrderService {
   }
 
   private ensureActorCanMutate(
-    order: { merchantId: number | null; courierId: number | null },
+    order: {
+      customerId: number;
+      merchantId: number | null;
+      courierId: number | null;
+      status: OrderStatus;
+    },
     input: UpdateStatusInput,
   ): void {
     if (input.actorRoles.includes('ADMIN')) {
       return;
+    }
+
+    // Customers may only withdraw their own order before the merchant accepts it.
+    if (input.actorRoles.includes('CUSTOMER') && order.customerId === input.actorId) {
+      if (input.toStatus === OrderStatus.CANCELED && order.status === OrderStatus.PLACED) {
+        return;
+      }
+
+      const actsAsStaff =
+        (input.actorRoles.includes('MERCHANT') && order.merchantId === input.merchantId) ||
+        (input.actorRoles.includes('COURIER') && order.courierId === input.courierId);
+      if (!actsAsStaff && input.toStatus !== OrderStatus.CANCELED) {
+        throw new HttpError(403, {
+          title: 'Forbidden',
+          detail: 'Customers can only cancel their own orders',
+        });
+      }
+      if (!actsAsStaff) {
+        throw new HttpError(409, {
+          title: 'Order cannot be canceled',
+          detail: 'Orders can only be canceled before the merchant confirms them',
+        });
+      }
     }
 
     if (input.actorRoles.includes('MERCHANT')) {

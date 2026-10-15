@@ -38,6 +38,7 @@ export const loadCatalogAutomaticAssignmentContext = async (
 ): Promise<{
   autoConfirmOrders: boolean;
   merchantUserId?: number;
+  deliveryCost: number;
 }> => {
   const references = await authClient.lookupReferences({
     merchantIds: [merchantId],
@@ -47,5 +48,6 @@ export const loadCatalogAutomaticAssignmentContext = async (
   return {
     autoConfirmOrders: merchant?.autoConfirmOrders === true,
     ...(merchant?.userId ? { merchantUserId: merchant.userId } : {}),
+    deliveryCost: merchant?.deliveryCost ?? 0,
   };
 };

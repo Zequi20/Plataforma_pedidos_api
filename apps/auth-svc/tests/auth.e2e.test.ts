@@ -38,22 +38,37 @@ describe('Auth service flows', () => {
     await shutdown();
   });
 
+  // Public sign-up only creates customers, so admins are promoted directly in the database
+  // and staff accounts are registered with an admin session.
   const registerUser = async (
     overrides?: Partial<{ email: string; password: string; role: string; merchantId: number }>,
-  ) => {
+  ): Promise<RegisterResponse> => {
+    if (overrides?.role === 'ADMIN') {
+      const admin = await registerUser({ ...overrides, role: undefined });
+      const adminRole = await prisma.role.findUniqueOrThrow({ where: { name: 'ADMIN' } });
+      await prisma.userRole.create({
+        data: { userId: Number(admin.user.id), roleId: adminRole.id },
+      });
+      return admin;
+    }
+
     const payload = {
       email: overrides?.email ?? `user-${randomUUID()}@example.com`,
       password: overrides?.password ?? 'Sup3rS3cret!',
       role: overrides?.role ?? undefined,
       merchantId: overrides?.merchantId,
     };
+    const needsAdmin =
+      (payload.role !== undefined && payload.role !== 'CUSTOMER') ||
+      payload.merchantId !== undefined;
 
-    const response = await requestFn()
-      .post('/api/v1/auth/register')
-      .set('content-type', 'application/json')
-      .send(payload)
-      .expect(201);
+    const call = requestFn().post('/api/v1/auth/register').set('content-type', 'application/json');
+    if (needsAdmin) {
+      const admin = await registerUser({ role: 'ADMIN' });
+      call.set('authorization', `Bearer ${admin.tokens.accessToken}`);
+    }
 
+    const response = await call.send(payload).expect(201);
     return response.body as RegisterResponse;
   };
 
@@ -100,11 +115,26 @@ describe('Auth service flows', () => {
     expect(events[0]?.aggregateId).toBe(registerBody.user.id);
   });
 
-  it('rejects registering a courier with a merchant association', async () => {
-    const email = `courier-${randomUUID()}@example.com`;
+  it('rejects anonymous registration of staff roles', async () => {
+    const email = `admin-${randomUUID()}@example.com`;
 
     await requestFn()
       .post('/api/v1/auth/register')
+      .set('content-type', 'application/json')
+      .send({ email, password: 'Sup3rS3cret!', role: 'ADMIN' })
+      .expect(403);
+
+    const persisted = await prisma.user.findUnique({ where: { email } });
+    expect(persisted).toBeNull();
+  });
+
+  it('rejects registering a courier with a merchant association', async () => {
+    const email = `courier-${randomUUID()}@example.com`;
+    const admin = await registerUser({ role: 'ADMIN' });
+
+    await requestFn()
+      .post('/api/v1/auth/register')
+      .set('authorization', `Bearer ${admin.tokens.accessToken}`)
       .set('content-type', 'application/json')
       .send({
         email,
@@ -283,6 +313,43 @@ describe('Auth service flows', () => {
       .expect(200);
   });
 
+  it('lets a customer edit their profile and delete their account', async () => {
+    const customer = await registerUser({ password: 'Sup3rS3cret!' });
+    const auth = `Bearer ${customer.tokens.accessToken}`;
+
+    const updated = await requestFn()
+      .patch('/api/v1/auth/me')
+      .set('authorization', auth)
+      .set('content-type', 'application/json')
+      .send({ nickname: 'Ana', phone: '0981123456' })
+      .expect(200);
+    expect(updated.body).toMatchObject({ nickname: 'Ana', phone: '0981123456' });
+
+    await requestFn().delete('/api/v1/auth/me').set('authorization', auth).expect(204);
+
+    const record = await prisma.user.findUniqueOrThrow({ where: { id: Number(customer.user.id) } });
+    expect(record).toMatchObject({ isActive: false, nickname: null, phone: null });
+    expect(record.email).not.toBe(customer.user.email);
+    expect(record.deletedAt).not.toBeNull();
+
+    await requestFn().get('/api/v1/auth/me').set('authorization', auth).expect(401);
+    await requestFn()
+      .post('/api/v1/auth/refresh')
+      .set('content-type', 'application/json')
+      .send({ refreshToken: customer.tokens.refreshToken })
+      .expect(401);
+    await requestFn()
+      .post('/api/v1/auth/login')
+      .set('content-type', 'application/json')
+      .send({ email: customer.user.email, password: 'Sup3rS3cret!' })
+      .expect(401);
+
+    const deletedEvent = await prisma.outboxEvent.findFirst({
+      where: { type: 'auth.user.deleted' },
+    });
+    expect(deletedEvent?.aggregateId).toBe(String(customer.user.id));
+  });
+
   it('rotates refresh tokens and detects reuse', async () => {
     const { tokens } = await registerUser();
 
@@ -311,6 +378,42 @@ describe('Auth service flows', () => {
 
     const persisted = await prisma.refreshToken.findMany();
     expect(persisted.every(token => token.isRevoked)).toBe(true);
+  });
+
+  it('resets the password with the emailed 6-digit code', async () => {
+    const register = await registerUser({ password: 'Sup3rS3cret!' });
+
+    await requestFn()
+      .post('/api/v1/auth/password/reset/request')
+      .set('content-type', 'application/json')
+      .send({ email: register.user.email })
+      .expect(202);
+
+    const resetEvent = await prisma.outboxEvent.findFirstOrThrow({
+      where: { type: 'auth.user.password_reset_requested' },
+      orderBy: { createdAt: 'desc' },
+    });
+    const { resetCode } = resetEvent.payload as unknown as { resetCode: string };
+    expect(resetCode).toMatch(/^\d{6}$/);
+    const wrongCode = resetCode === '000000' ? '000001' : '000000';
+
+    await requestFn()
+      .post('/api/v1/auth/password/reset/confirm')
+      .set('content-type', 'application/json')
+      .send({ email: register.user.email, code: wrongCode, newPassword: 'N3wSup3rS3cret!' })
+      .expect(400);
+
+    await requestFn()
+      .post('/api/v1/auth/password/reset/confirm')
+      .set('content-type', 'application/json')
+      .send({ email: register.user.email, code: resetCode, newPassword: 'N3wSup3rS3cret!' })
+      .expect(204);
+
+    await requestFn()
+      .post('/api/v1/auth/login')
+      .set('content-type', 'application/json')
+      .send({ email: register.user.email, password: 'N3wSup3rS3cret!' })
+      .expect(200);
   });
 
   it('completes password reset flow end-to-end', async () => {

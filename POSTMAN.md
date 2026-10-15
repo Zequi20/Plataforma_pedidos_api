@@ -10,8 +10,9 @@ La colección se mantiene en el repositorio independiente `pedidos_api_test`, ju
 
 ### 1) Auth Service
 
-- `Register admin user` (crea usuario admin y guarda `access_token`, `refresh_token`, `user_id`, `user_email`)
-- `Login with registered user` o `Login seed admin`
+- `Login seed admin` (el registro público ya no permite autoasignarse `ADMIN`; `Register admin user` solo funciona enviando el token de un admin)
+- `Register admin user` / `Login with registered user` (guardan `access_token`, `refresh_token`, `user_id`, `user_email`)
+- `Google sign-in` (`POST /auth/google` con `{ "idToken": "..." }`), `Update own profile` (`PATCH /auth/me`) y `Delete own account` (`DELETE /auth/me`)
 - `Get profile`
 - Opcionales de administración: `List users`, `Update user (admin)`, `Deactivate user (admin)`, `Reactivate user (admin)`
 - Opcionales de roles/perfiles: `Assign MERCHANT role to current user`, `Remove MERCHANT role from current user`, `Create merchant`, `Create courier profile` (este último requiere administrador)
@@ -80,7 +81,7 @@ Verificación:
 ## Endpoints cubiertos
 
 - **auth-svc** (`/api/v1`):
-  - Auth: `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/password/reset/request`, `/auth/password/reset/confirm`, `/auth/me`, `/introspect`
+  - Auth: `/auth/register`, `/auth/login`, `/auth/google`, `/auth/refresh`, `/auth/logout`, `/auth/password/reset/request`, `/auth/password/reset/confirm`, `/auth/me` (GET/PATCH/DELETE), `/introspect`
   - Usuarios: `/users`, `/users/:userId`, `/users/:userId/reactivate`
   - Roles: `/roles/assign` (POST/DELETE)
   - Merchants: `/merchants`, `/merchants/:merchantId`, `/merchants/:merchantId/favorite-couriers`, `/merchants/:merchantId/favorite-couriers/:courierId`
@@ -88,7 +89,7 @@ Verificación:
   - Salud: `/health` (fuera de `/api/v1`)
 
 - **products-svc** (`/api/v1`): `/products`, `/products/import`, `/products/:productId` (soporta `type=PRODUCT|SERVICE`); salud `/health`
-- **orders-svc** (`/api/v1`): `/orders`, `/orders/:orderId`, `/orders/:orderId/items`, `/orders/:orderId/status`, `/orders/:orderId/assign`, `/courier-offers/current`, `/courier-offers/:offerId/accept`, `/courier-offers/:offerId/reject`; salud `/health`
+- **orders-svc** (`/api/v1`): `/orders`, `/orders/:orderId`, `/orders/:orderId/items`, `/orders/:orderId/status`, `/orders/:orderId/cancel` (cliente, solo en `PLACED`), `/orders/:orderId/assign`, `/courier-offers/current`, `/courier-offers/:offerId/accept`, `/courier-offers/:offerId/reject`; salud `/health`
 - **notify-svc** (`/api/v1`): `/devices/register`, `/devices/:token`, `/notify/test`, `/ws/ping`; salud `/health`
 
 ## Notas
