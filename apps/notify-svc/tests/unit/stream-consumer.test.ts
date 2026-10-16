@@ -53,9 +53,10 @@ describe('StreamConsumer recipient normalization', () => {
     );
   });
 
-  it('forgets device tokens of deleted users without sending notifications', async () => {
+  it('forgets device tokens, feedback and notification log of deleted users', async () => {
     const enqueue = vi.fn();
     const removeAllForUser = vi.fn().mockResolvedValue(2);
+    const forgetUser = vi.fn().mockResolvedValue({ feedback: 1, notificationLogs: 3 });
     const consumer = new StreamConsumer(
       new Redis(),
       { isDeduplicated: vi.fn(), markDeduplicated: vi.fn() } as never,
@@ -64,6 +65,8 @@ describe('StreamConsumer recipient normalization', () => {
       pino({ level: 'silent' }),
       undefined,
       { removeAllForUser },
+      undefined,
+      { forgetUser },
     );
 
     await (
@@ -78,6 +81,7 @@ describe('StreamConsumer recipient normalization', () => {
     });
 
     expect(removeAllForUser).toHaveBeenCalledWith(40);
+    expect(forgetUser).toHaveBeenCalledWith(40);
     expect(enqueue).not.toHaveBeenCalled();
   });
 

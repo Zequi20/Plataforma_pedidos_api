@@ -78,6 +78,13 @@ services:
         generateValue: true
       - key: GOOGLE_CLIENT_IDS
         sync: false
+      # Legal pages for Google Play (/legal/privacidad, /legal/eliminar-cuenta).
+      - key: LEGAL_BRAND_NAME
+        sync: false
+      - key: LEGAL_ENTITY_NAME
+        sync: false
+      - key: LEGAL_CONTACT_EMAIL
+        sync: false
       - key: SEED_ADMIN_EMAIL
         sync: false
       - key: SEED_ADMIN_PASSWORD

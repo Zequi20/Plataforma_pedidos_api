@@ -11,10 +11,12 @@ import {
   loadOperationalCourierCandidates,
 } from './modules/orders/automatic-assignment-context';
 import { OrderService } from './modules/orders/order-service';
+import { CustomerDataEraser } from './modules/privacy/customer-data-eraser';
 import { createApp } from './server';
 import { OrdersGateway } from './ws/orders-gateway';
 import { startAutomaticAssignmentWorker } from './workers/automatic-assignment-worker';
 import { startOutboxDispatcher } from './workers/outbox-dispatcher';
+import { UserDeletionConsumer } from './workers/user-deletion-consumer';
 
 const logger = createLogger({ serviceName: env.SERVICE_NAME });
 
@@ -86,13 +88,29 @@ const bootstrap = async (): Promise<void> => {
     reconcileIntervalMs: env.AUTO_ASSIGNMENT_RECONCILE_INTERVAL_MS,
   });
 
+  // Blocking stream reads get their own connection so they never delay the
+  // commands the rest of the service sends to Redis.
+  const userDeletionRedis = redis.duplicate();
+  const userDeletionConsumer = new UserDeletionConsumer(
+    userDeletionRedis,
+    new CustomerDataEraser(prisma, logger),
+    logger,
+  );
+
   const server = httpServer.listen(env.PORT, '0.0.0.0');
   await waitForServer(server);
   logger.info({ port: env.PORT }, 'Orders service listening');
 
+  try {
+    await userDeletionConsumer.start();
+  } catch (error) {
+    logger.error({ error }, 'Could not start the user deletion consumer');
+  }
+
   const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
     logger.info({ signal }, 'Shutting down orders service');
     dispatcher.stop();
+    userDeletionConsumer.stop();
     await automaticAssignmentWorker.stop();
 
     try {
@@ -108,6 +126,7 @@ const bootstrap = async (): Promise<void> => {
     }
 
     try {
+      userDeletionRedis.disconnect();
       redis.disconnect();
     } catch (error) {
       logger.error({ error }, 'Error disconnecting Redis client');

@@ -49,6 +49,9 @@ const envSchema = z.object({
   CUSTOM_DELIVERY_COST_PER_KM: z.coerce.number().nonnegative().default(2500),
   SOCKET_PATH: z.string().min(1).default('/ws'),
   SOCKET_CORS_ORIGIN: z.string().optional(),
+  // Stream where auth-svc publishes `auth.user.deleted`.
+  AUTH_STREAM: z.string().min(1).default('auth.events'),
+  CUSTOMER_ERASURE_SWEEP_INTERVAL_MS: z.coerce.number().int().positive().default(600000),
 });
 
 export const env = envSchema.parse(process.env);

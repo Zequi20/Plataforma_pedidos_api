@@ -28,6 +28,12 @@ enum OutboxStatus {
   FAILED
 }
 
+enum AccountDeletionRequestStatus {
+  PENDING
+  COMPLETED
+  REJECTED
+}
+
 model User {
   id                  Int                  @id @default(autoincrement())
   email               String               @unique
@@ -181,4 +187,23 @@ model OutboxEvent {
 
   @@index([status, createdAt])
   @@index([type])
+}
+
+// Deletion requests sent from the public web form (/legal/eliminar-cuenta),
+// required by Google Play for people who no longer have the app. An
+// administrator resolves them; completing one erases the account.
+model AccountDeletionRequest {
+  id           Int                          @id @default(autoincrement())
+  email        String
+  // Matched account at submission time; null when no active account uses the email.
+  userId       Int?
+  reason       String?
+  status       AccountDeletionRequestStatus @default(PENDING)
+  resolvedAt   DateTime?
+  resolvedById Int?
+  createdAt    DateTime                     @default(now())
+  updatedAt    DateTime                     @updatedAt
+
+  @@index([status, createdAt])
+  @@index([email])
 }

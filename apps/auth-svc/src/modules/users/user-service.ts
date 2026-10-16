@@ -1,4 +1,4 @@
-import { MerchantRole, RoleName } from '#prisma/client';
+import { MerchantRole, Prisma, RoleName } from '#prisma/client';
 import type { PrismaClient } from '#prisma/client';
 import bcrypt from 'bcrypt';
 import type { Logger } from 'pino';
@@ -329,6 +329,45 @@ export class UserService {
     const deletedAt = new Date();
     await this.userRepository.anonymizeAndDeactivate(userId, deletedAt, db);
     return deletedAt;
+  }
+
+  /**
+   * Erases an account on behalf of an administrator, for example to resolve a
+   * request sent from the public deletion form. Unlike [deleteOwnAccount] it
+   * also covers courier and merchant accounts, and it clears the courier
+   * profile name. Returns null when the account was already deleted.
+   */
+  async deleteAccountAsAdmin(userId: number, client?: TransactionClient): Promise<Date | null> {
+    const db = this.getClient(client);
+    const existing = await this.userRepository.findWithRolesById(userId, db);
+
+    if (!existing) {
+      throw new HttpError(404, {
+        title: 'User not found',
+        detail: 'User does not exist',
+      });
+    }
+
+    if (existing.deletedAt) {
+      return null;
+    }
+
+    const deletedAt = new Date();
+    await this.userRepository.anonymizeAndDeactivate(userId, deletedAt, db);
+    await db.courier.updateMany({
+      where: { userId },
+      data: { name: null, metadata: Prisma.DbNull, available: false },
+    });
+    return deletedAt;
+  }
+
+  /** Id of the active account that uses [email], or null when there is none. */
+  async findActiveUserIdByEmail(email: string, client?: TransactionClient): Promise<number | null> {
+    const user = await this.userRepository.findByEmail(email, client);
+    if (!user || user.deletedAt || !user.isActive) {
+      return null;
+    }
+    return user.id;
   }
 
   async getUserProfileById(id: number, client?: TransactionClient): Promise<UserProfile | null> {

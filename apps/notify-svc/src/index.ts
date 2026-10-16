@@ -15,6 +15,7 @@ import { PushQueue } from './modules/notifications/push-queue';
 import { AuthClient } from './modules/auth/auth-client';
 import { createAuthenticate } from './middleware/authenticate';
 import { StreamConsumer } from './workers/stream-consumer';
+import { UserDataEraser } from './modules/privacy/user-data-eraser';
 
 const logger = createLogger({ serviceName: env.SERVICE_NAME });
 
@@ -50,6 +51,7 @@ const bootstrap = async (): Promise<void> => {
     authClient,
     deviceService,
     createEmailProvider(logger),
+    new UserDataEraser(prisma),
   );
   await consumer.start();
 

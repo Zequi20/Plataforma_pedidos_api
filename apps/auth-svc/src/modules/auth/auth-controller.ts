@@ -4,8 +4,9 @@ import type { Logger } from 'pino';
 import { z } from 'zod';
 
 import { AUTH_EVENT_TYPES, createOutboxEvent, HttpError } from '@apipedidos/shared';
-import type { AuthenticatedUser, OutboxEvent, Permission, RoleName } from '@apipedidos/shared';
+import type { AuthenticatedUser, Permission, RoleName } from '@apipedidos/shared';
 
+import { persistOutboxEvent } from '../outbox/persist-outbox-event.js';
 import type { GoogleTokenVerifier } from './google-token-verifier.js';
 import type { TokenPair, TokenService } from './token-service.js';
 import type { PasswordResetService } from './password-reset-service.js';
@@ -191,24 +192,6 @@ type IntrospectionResponseType = HttpResponse<IntrospectionResponse>;
 
 const toResponseUser = (profile: UserProfile, expand: Set<UserExpandField>): ResponseUser =>
   presentUser(profile, expand);
-
-const persistOutboxEvent = async (
-  tx: Prisma.TransactionClient,
-  event: OutboxEvent<Prisma.InputJsonValue>,
-): Promise<void> => {
-  await tx.outboxEvent.create({
-    data: {
-      aggregateId: String(event.aggregateId),
-      type: event.type,
-      payload: event.payload,
-      status: event.status,
-      createdAt: new Date(event.createdAt),
-      processedAt: event.processedAt ? new Date(event.processedAt) : null,
-      retries: event.retries,
-      error: null,
-    },
-  });
-};
 
 interface TokenContext {
   ip?: string | null;

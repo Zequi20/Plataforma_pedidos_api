@@ -86,6 +86,9 @@ model Order {
   estimatedDeliveryAt          DateTime             @db.Timestamptz(3)
   priceStatus                  PriceStatus          @default(CONFIRMED)
   automaticConfirmationEnabled Boolean?
+  // Set when the customer's contact and location data was erased after an
+  // account deletion (`auth.user.deleted`).
+  piiErasedAt                  DateTime?            @db.Timestamptz(3)
   version                      Int                  @default(0)
   createdAt                    DateTime             @default(now()) @db.Timestamptz(3)
   updatedAt                    DateTime             @updatedAt @db.Timestamptz(3)
@@ -214,4 +217,13 @@ model IdempotencyKey {
   createdAt       DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
   expiresAt       DateTime? @db.Timestamptz(3)
+}
+
+// Customers whose account was deleted in auth-svc. Their finished orders lose
+// contact and location data right away; orders still in progress are erased
+// by a periodic sweep once they finish.
+model DeletedCustomer {
+  userId    Int      @id
+  deletedAt DateTime @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 }

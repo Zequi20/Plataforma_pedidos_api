@@ -24,6 +24,7 @@ import { NamespacedIdempotencyStore } from './infra/idempotency-store';
 import { buildOpenApiSpecification } from './swagger';
 import { registerAuthRoutes } from './routes/auth';
 import { registerHealthRoutes } from './routes/health';
+import { registerLegalRoutes } from './routes/legal';
 
 export interface AppDependencies {
   logger: Logger;
@@ -51,6 +52,7 @@ export const createApp = ({ logger, prisma, redis }: AppDependencies): Express =
   const openApiDocument = buildOpenApiSpecification();
   registerHealthRoutes(app, { logger, prisma, metrics });
   registerAuthRoutes(app, { logger, prisma, redis });
+  registerLegalRoutes(app, { logger, prisma, redis });
 
   app.use(
     '/docs',

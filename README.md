@@ -322,6 +322,41 @@ La siguiente guía resume cómo poner en marcha y consumir cada servicio en desa
 - Dispatcher placeholder que registra entregas y actualiza el estado de la notificación
 - RBAC aplicado para operaciones de envío/lectura
 
+## Privacidad y eliminación de cuentas (Google Play)
+
+Google Play exige una política de privacidad pública y una página web para pedir
+la baja de la cuenta sin tener la app. Las sirve `auth-svc` fuera del prefijo
+`/api/v1`:
+
+| URL | Uso |
+|---|---|
+| `GET /legal/privacidad` | Política de privacidad de la app de clientes y la de repartidores. |
+| `GET /legal/eliminar-cuenta` | Explica qué se borra y qué se conserva, con formulario de solicitud. |
+| `POST /legal/eliminar-cuenta` | Guarda la solicitud (`AccountDeletionRequest`). Limitado a 5 envíos cada 15 minutos por IP. |
+
+Las páginas responden 503 hasta que se configuran `LEGAL_BRAND_NAME`,
+`LEGAL_ENTITY_NAME` y `LEGAL_CONTACT_EMAIL` en `auth-svc`. Esas dos URLs son las
+que se cargan en Play Console (política de privacidad y eliminación de cuentas)
+y en las apps (`PRIVACY_POLICY_URL`, `ACCOUNT_DELETION_URL`). Si cambia una
+práctica de datos, hay que actualizar el texto de
+`apps/auth-svc/src/modules/legal/legal-pages.ts` y su fecha.
+
+Flujo de eliminación:
+
+1. **Cliente desde la app:** `DELETE /auth/me` anonimiza la cuenta al instante.
+2. **Repartidor, comercio o sin la app:** formulario web. Un admin lista las
+   solicitudes con `GET /api/v1/account-deletion-requests` y las resuelve con
+   `PATCH /api/v1/account-deletion-requests/{id}` (`COMPLETED` borra la cuenta de
+   cualquier rol; `REJECTED` solo cierra la solicitud).
+3. En ambos casos `auth-svc` emite `auth.user.deleted`:
+   - `notify-svc` borra los tokens de dispositivo, las valoraciones y el
+     historial de notificaciones del usuario.
+   - `orders-svc` borra dirección, referencia, coordenadas, teléfono, notas,
+     detalle del pedido libre y mensajes del repartidor de los pedidos
+     terminados. Los pedidos en curso se anonimizan cuando terminan (barrido
+     cada `CUSTOMER_ERASURE_SWEEP_INTERVAL_MS`). Se conservan productos, montos
+     y fechas para contabilidad.
+
 ## Utilidades compartidas (`packages/shared`)
 - Fábricas de logging (`pino`), request logger y middleware de request-id
 - Helper de métricas Prometheus con collectors por defecto

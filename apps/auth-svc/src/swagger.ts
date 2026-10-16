@@ -813,6 +813,85 @@ export const buildOpenApiSpecification = (): OpenApiDocument => {
           },
         },
       },
+      '/account-deletion-requests': {
+        get: {
+          summary: 'List account deletion requests',
+          description:
+            'Requests sent from the public form at `/legal/eliminar-cuenta`, oldest first. Requires `auth.users:manage`.',
+          tags: ['Account deletion'],
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            {
+              name: 'status',
+              in: 'query',
+              required: false,
+              schema: {
+                type: 'string',
+                enum: ['PENDING', 'COMPLETED', 'REJECTED'],
+                default: 'PENDING',
+              },
+            },
+            {
+              name: 'limit',
+              in: 'query',
+              required: false,
+              schema: { type: 'integer', minimum: 1, maximum: 100, default: 50 },
+            },
+          ],
+          responses: {
+            '200': { description: 'Deletion requests' },
+            default: {
+              description: 'Error response',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/account-deletion-requests/{requestId}': {
+        patch: {
+          summary: 'Resolve an account deletion request',
+          description:
+            '`COMPLETED` erases the account (any role), revokes its sessions and emits `auth.user.deleted`; `REJECTED` only closes the request. Requires `auth.users:manage`.',
+          tags: ['Account deletion'],
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            {
+              name: 'requestId',
+              in: 'path',
+              required: true,
+              schema: { type: 'integer', format: 'int32' },
+            },
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['status'],
+                  properties: { status: { type: 'string', enum: ['COMPLETED', 'REJECTED'] } },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': { description: 'Request resolved' },
+            '409': { description: 'The request was already resolved' },
+            default: {
+              description: 'Error response',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/Problem' },
+                },
+              },
+            },
+          },
+        },
+      },
       '/users': {
         get: {
           summary: 'List users',

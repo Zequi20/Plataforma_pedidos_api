@@ -42,7 +42,12 @@ const envSchema = z.object({
         .split(',')
         .map(id => id.trim())
         .filter(Boolean)
-    )
+    ),
+  // Public legal pages (/legal/privacidad, /legal/eliminar-cuenta) required by Google Play.
+  // They answer 503 until the three values are set, so a policy never goes out unsigned.
+  LEGAL_BRAND_NAME: z.string().trim().min(1).optional(),
+  LEGAL_ENTITY_NAME: z.string().trim().min(1).optional(),
+  LEGAL_CONTACT_EMAIL: z.string().trim().email().optional()
 });
 
 export const env = envSchema.parse(process.env);

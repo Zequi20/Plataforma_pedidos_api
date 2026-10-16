@@ -16,6 +16,7 @@ import type { AuthClient } from '../modules/auth/auth-client';
 import type { DeviceService } from '../modules/devices/device-service';
 import type { EmailProvider } from '../modules/notifications/email-provider';
 import { buildPasswordResetEmail } from '../modules/notifications/email-templates';
+import type { UserDataEraser } from '../modules/privacy/user-data-eraser';
 
 const STREAM_GROUP = `${env.SERVICE_NAME}:cg`;
 const CONSUMER_NAME = `${env.SERVICE_NAME}:consumer:${process.pid}`;
@@ -67,6 +68,7 @@ export class StreamConsumer {
     private readonly authClient?: AuthClient,
     private readonly deviceService?: Pick<DeviceService, 'removeAllForUser'>,
     private readonly emailProvider?: EmailProvider,
+    private readonly userDataEraser?: Pick<UserDataEraser, 'forgetUser'>,
   ) {}
 
   async start(): Promise<void> {
@@ -361,12 +363,21 @@ export class StreamConsumer {
   /** Deleted accounts must stop receiving pushes and their FCM tokens must not be retained. */
   private async forgetDeletedUserDevices(event: StreamEvent): Promise<void> {
     const userId = Number((event.payload as { userId?: unknown } | null)?.userId);
-    if (!Number.isInteger(userId) || userId <= 0 || !this.deviceService) {
+    if (!Number.isInteger(userId) || userId <= 0) {
       return;
     }
 
-    const removed = await this.deviceService.removeAllForUser(userId);
-    this.logger.info({ userId, removed }, 'Removed device tokens for deleted user');
+    if (this.deviceService) {
+      const removed = await this.deviceService.removeAllForUser(userId);
+      this.logger.info({ userId, removed }, 'Removed device tokens for deleted user');
+    }
+    if (this.userDataEraser) {
+      const erased = await this.userDataEraser.forgetUser(userId);
+      this.logger.info(
+        { userId, ...erased },
+        'Erased feedback and notification log of deleted user',
+      );
+    }
   }
 
   /** Resolve profile IDs to auth user IDs once before templates create push jobs. */
