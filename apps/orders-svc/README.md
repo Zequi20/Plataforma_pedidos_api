@@ -38,6 +38,7 @@ cp .env.example .env
 | `PRODUCTS_SVC_BASE_URL`                  | Base URL del products-svc (ej: `http://localhost:3004/api/v1`).        |
 | `PRODUCTS_SVC_TIMEOUT_MS`                | Timeout para consultas al catálogo.                                    |
 | `OUTBOX_DISPATCH_INTERVAL_MS`            | Intervalo del dispatcher de outbox.                                    |
+| `OUTBOX_RETENTION_MS`                    | Retención de eventos publicados en outbox y stream (1 h a 7 días; default 7 días). |
 | `AUTO_ASSIGNMENT_CONFIRMATION_DELAY_MS`  | Espera entre `PLACED` y `CONFIRMED` (default: 1000 ms).                |
 | `AUTO_ASSIGNMENT_DELAY_MS`               | Espera entre `CONFIRMED` y la primera oferta (default: 2000 ms).       |
 | `COURIER_OFFER_TIMEOUT_MS`               | Ventana para aceptar o rechazar cada oferta (default: 20000 ms).       |

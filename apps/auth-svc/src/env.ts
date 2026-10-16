@@ -34,6 +34,9 @@ const envSchema = z.object({
   OUTBOX_DISPATCH_INTERVAL_MS: z.coerce.number().int().positive().default(5000),
   OUTBOX_MAX_RETRIES: z.coerce.number().int().positive().default(8),
   OUTBOX_PROCESSING_TIMEOUT_MS: z.coerce.number().int().positive().default(60000),
+  // Published events are deleted from the outbox and from AUTH_STREAM after this long. The privacy
+  // policy promises at most 7 days (legal-pages.ts); at least 1 hour so slow consumers catch up.
+  OUTBOX_RETENTION_MS: z.coerce.number().int().min(3600000).max(604800000).default(604800000),
   // Stream read by orders-svc and notify-svc (`auth.user.deleted`, password reset codes).
   AUTH_STREAM: z.string().min(1).default('auth.events'),
   AUTH_SVC_API_KEY: z.string().min(1).optional(),

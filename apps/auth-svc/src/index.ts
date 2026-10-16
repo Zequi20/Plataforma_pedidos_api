@@ -19,7 +19,8 @@ const bootstrap =  (): void => {
     intervalMs: env.OUTBOX_DISPATCH_INTERVAL_MS,
     maxRetries: env.OUTBOX_MAX_RETRIES,
     processingTimeoutMs: env.OUTBOX_PROCESSING_TIMEOUT_MS,
-    streamName: env.AUTH_STREAM
+    streamName: env.AUTH_STREAM,
+    retentionMs: env.OUTBOX_RETENTION_MS
   });
 
   const server = app.listen(env.PORT, '0.0.0.0', () => {

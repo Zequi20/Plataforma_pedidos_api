@@ -96,8 +96,8 @@ describe('customer data erasure', () => {
 });
 
 describe('user deletion consumer', () => {
-  const buildConsumer = (forgetCustomer = vi.fn().mockResolvedValue(1)) => {
-    const redis = { xack: vi.fn().mockResolvedValue(1) };
+  const buildConsumer = (forgetCustomer = vi.fn().mockResolvedValue(1), xautoclaim = vi.fn()) => {
+    const redis = { xack: vi.fn().mockResolvedValue(1), xautoclaim };
     const consumer = new UserDeletionConsumer(
       redis as unknown as Redis,
       { forgetCustomer, sweep: vi.fn() } as unknown as CustomerDataEraser,
@@ -145,5 +145,42 @@ describe('user deletion consumer', () => {
 
     expect(handled).toBe(false);
     expect(redis.xack).not.toHaveBeenCalled();
+  });
+
+  it('takes over entries left pending by a previous process', async () => {
+    const xautoclaim = vi
+      .fn()
+      .mockResolvedValueOnce([
+        '9-0',
+        [['4-0', ['type', 'auth.user.deleted', 'payload', JSON.stringify({ userId: 40 })]]],
+        [],
+      ])
+      .mockResolvedValueOnce(['0-0', [], []]);
+    const { consumer, redis, forgetCustomer } = buildConsumer(undefined, xautoclaim);
+
+    await (consumer as unknown as { retryPending: () => Promise<void> }).retryPending();
+
+    expect(xautoclaim).toHaveBeenNthCalledWith(
+      1,
+      'auth.events',
+      'orders-svc:cg',
+      expect.stringMatching(/^orders-svc:consumer:/),
+      60_000,
+      '0-0',
+      'COUNT',
+      20,
+    );
+    expect(xautoclaim).toHaveBeenNthCalledWith(
+      2,
+      'auth.events',
+      'orders-svc:cg',
+      expect.any(String),
+      60_000,
+      '9-0',
+      'COUNT',
+      20,
+    );
+    expect(forgetCustomer).toHaveBeenCalledWith(40, expect.any(Date));
+    expect(redis.xack).toHaveBeenCalledWith('auth.events', 'orders-svc:cg', '4-0');
   });
 });

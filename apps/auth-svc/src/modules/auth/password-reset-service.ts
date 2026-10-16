@@ -41,6 +41,8 @@ export class PasswordResetService {
       return;
     }
 
+    // The legacy token still fills the required tokenHash, but it is no longer sent anywhere:
+    // the app confirms with the emailed code, and events must not carry reusable credentials.
     const rawToken = randomUUID();
     const code = generateResetCode();
     const expiresAt = new Date(Date.now() + RESET_TTL_MS);
@@ -64,7 +66,6 @@ export class PasswordResetService {
       const event = createOutboxEvent(AUTH_EVENT_TYPES.PASSWORD_RESET_REQUESTED, String(user.id), {
         userId: user.id,
         email: user.email,
-        resetToken: rawToken,
         resetCode: code,
         expiresAt: expiresAt.toISOString(),
       });

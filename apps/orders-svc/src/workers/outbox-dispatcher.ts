@@ -22,9 +22,18 @@ interface OutboxDispatcherOptions {
   maxRetries?: number;
   processingTimeoutMs?: number;
   streamName?: string;
+  retentionMs?: number;
 }
 
-type OutboxBatchOptions = Omit<OutboxDispatcherOptions, 'intervalMs'>;
+type OutboxBatchOptions = Omit<OutboxDispatcherOptions, 'intervalMs' | 'retentionMs'>;
+
+type OutboxPurgeOptions = Pick<
+  OutboxDispatcherOptions,
+  'prisma' | 'redis' | 'maxRetries' | 'streamName' | 'retentionMs'
+>;
+
+const DEFAULT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+const PURGE_INTERVAL_MS = 60 * 60 * 1000;
 
 const serializeEvent = (event: PrismaOutboxEvent, attempt: number): SerializedOutboxEvent => ({
   id: String(event.id),
@@ -158,15 +167,53 @@ export const dispatchOutboxBatch = async ({
   return events.length;
 };
 
+/**
+ * Payloads carry customer data (addresses, custom order details, courier messages), so events
+ * that are done are kept only for `retentionMs`, both in the outbox table and in the Redis
+ * stream. Events still waiting to be published are never removed.
+ */
+export const purgeExpiredEvents = async ({
+  prisma,
+  redis,
+  maxRetries = 8,
+  streamName = 'orders.events',
+  retentionMs = DEFAULT_RETENTION_MS,
+}: OutboxPurgeOptions): Promise<{ outbox: number; stream: number }> => {
+  const cutoff = Date.now() - retentionMs;
+  const { count } = await prisma.outboxEvent.deleteMany({
+    where: {
+      createdAt: { lt: new Date(cutoff) },
+      OR: [{ status: 'PROCESSED' }, { status: 'FAILED', retries: { gte: maxRetries } }],
+    },
+  });
+  // Stream ids start with the publish time in ms, so MINID drops every entry older than the cutoff.
+  const stream = await redis.xtrim(streamName, 'MINID', `${cutoff}-0`);
+  return { outbox: count, stream };
+};
+
 export const startOutboxDispatcher = (options: OutboxDispatcherOptions): { stop: () => void } => {
   let timer: NodeJS.Timeout | undefined;
   let stopped = false;
+  let nextPurgeAt = 0;
+
+  const purge = async (): Promise<void> => {
+    nextPurgeAt = Date.now() + PURGE_INTERVAL_MS;
+    try {
+      const purged = await purgeExpiredEvents(options);
+      if (purged.outbox > 0 || purged.stream > 0) {
+        options.logger.info(purged, 'Purged expired outbox events');
+      }
+    } catch (error) {
+      options.logger.error({ error }, 'Outbox purge failed');
+    }
+  };
 
   const tick = async (): Promise<void> => {
     if (stopped) return;
 
     try {
       await dispatchOutboxBatch(options);
+      if (Date.now() >= nextPurgeAt) await purge();
     } catch (error) {
       options.logger.error({ error }, 'Outbox dispatcher tick failed');
     } finally {

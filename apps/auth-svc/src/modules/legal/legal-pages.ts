@@ -168,6 +168,8 @@ export const renderPrivacyPolicy = (config: LegalConfig): string => {
   <li>Borramos tu nombre, correo, teléfono, contraseña y la vinculación con Google, cerramos todas tus sesiones y eliminamos los identificadores de notificaciones, tus valoraciones y el historial de notificaciones.</li>
   <li>En los pedidos terminados borramos la dirección, la referencia, las coordenadas, el teléfono de contacto, las notas y los mensajes del repartidor. Los pedidos que estaban en curso se anonimizan cuando terminan.</li>
   <li>Conservamos de forma anónima los productos, montos y fechas de los pedidos, porque los necesitamos para obligaciones contables y fiscales.</li>
+  <li>Las copias internas que usan nuestros sistemas para procesar pedidos, notificaciones y correos se borran automáticamente en un máximo de 7 días.</li>
+  <li>Si pediste la eliminación con el formulario web, guardamos la solicitud (correo, fecha y resultado) como constancia de que la atendimos.</li>
 </ul>
 
 <h2>5. Cómo eliminar tu cuenta</h2>
@@ -220,6 +222,8 @@ export const renderDeletionRequestPage = (
     <li>Se eliminan tu nombre, correo, teléfono, contraseña, la vinculación con Google, tus sesiones, los identificadores de notificaciones, tus valoraciones y el historial de notificaciones.</li>
     <li>En tus pedidos terminados se eliminan la dirección, la referencia, las coordenadas, el teléfono de contacto, las notas y los mensajes del repartidor; los pedidos en curso, cuando terminan.</li>
     <li>Se conservan de forma anónima los productos, montos y fechas de los pedidos, por obligaciones contables y fiscales.</li>
+    <li>Las copias internas que usan nuestros sistemas para procesar pedidos, notificaciones y correos se borran automáticamente en un máximo de 7 días.</li>
+    <li>Si usas este formulario, guardamos tu solicitud (correo, fecha y resultado) como constancia de que la atendimos.</li>
   </ul>
   <p>Más detalles en la <a href="${PRIVACY_POLICY_PATH}">política de privacidad</a>.</p>
 </div>

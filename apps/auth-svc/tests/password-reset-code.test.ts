@@ -57,6 +57,8 @@ describe('password reset by emailed code', () => {
     };
     expect(outboxPayload.email).toBe(user.email);
     expect(outboxPayload.resetCode).toMatch(/^\d{6}$/);
+    // The event reaches Redis, notify-svc and push logs; a reusable token must not ride along.
+    expect(outboxPayload).not.toHaveProperty('resetToken');
     expect(prisma.passwordResetToken.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ codeHash: codeHash(outboxPayload.resetCode) }),
     });

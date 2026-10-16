@@ -441,15 +441,16 @@ describe('Auth service flows', () => {
     expect(resetEvent).not.toBeNull();
 
     const payload = resetEvent?.payload as unknown as {
-      resetToken: string;
+      resetCode: string;
     };
 
-    expect(payload?.resetToken).toBeDefined();
+    expect(payload?.resetCode).toMatch(/^\d{6}$/);
+    expect(payload).not.toHaveProperty('resetToken');
 
     await requestFn()
       .post('/api/v1/auth/password/reset/confirm')
       .set('content-type', 'application/json')
-      .send({ token: payload.resetToken, newPassword })
+      .send({ email: register.user.email, code: payload.resetCode, newPassword })
       .expect(204);
 
     await request()

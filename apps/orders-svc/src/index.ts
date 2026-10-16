@@ -76,6 +76,7 @@ const bootstrap = async (): Promise<void> => {
     intervalMs: env.OUTBOX_DISPATCH_INTERVAL_MS,
     maxRetries: env.OUTBOX_MAX_RETRIES,
     processingTimeoutMs: env.OUTBOX_PROCESSING_TIMEOUT_MS,
+    retentionMs: env.OUTBOX_RETENTION_MS,
   });
   const automaticAssignmentWorker = startAutomaticAssignmentWorker({
     prisma,

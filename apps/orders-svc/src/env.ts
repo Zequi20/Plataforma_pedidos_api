@@ -33,6 +33,10 @@ const envSchema = z.object({
   OUTBOX_DISPATCH_INTERVAL_MS: z.coerce.number().int().positive().default(5000),
   OUTBOX_MAX_RETRIES: z.coerce.number().int().positive().default(8),
   OUTBOX_PROCESSING_TIMEOUT_MS: z.coerce.number().int().positive().default(60000),
+  // Published events are deleted from the outbox and from orders.events after this long. The
+  // privacy policy promises at most 7 days (auth-svc legal-pages.ts); at least 1 hour so slow
+  // consumers catch up.
+  OUTBOX_RETENTION_MS: z.coerce.number().int().min(3600000).max(604800000).default(604800000),
   AUTO_ASSIGNMENT_CONFIRMATION_DELAY_MS: z.coerce.number().int().positive().default(1000),
   AUTO_ASSIGNMENT_DELAY_MS: z.coerce.number().int().positive().default(2000),
   COURIER_OFFER_TIMEOUT_MS: z.coerce.number().int().positive().default(20000),

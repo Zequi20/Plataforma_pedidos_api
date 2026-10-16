@@ -25,6 +25,9 @@ Claves relevantes:
 - `AUTH_STREAM` (opcional, `auth.events` por defecto): stream donde el outbox publica los eventos
   que consumen `orders-svc` (borrado de datos de cuentas eliminadas) y `notify-svc` (códigos de
   recuperación, tokens de dispositivo). Debe coincidir con el `AUTH_STREAM` de ambos servicios.
+- `OUTBOX_RETENTION_MS` (opcional, 7 días por defecto, entre 1 hora y 7 días): los eventos ya
+  publicados se borran del outbox y del stream pasado ese tiempo, porque llevan correos y códigos
+  de recuperación. La política de privacidad promete un máximo de 7 días.
 - `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET`: secretos de firma (32 caracteres mínimo).
 - `GOOGLE_CLIENT_IDS` (opcional): IDs de cliente OAuth aceptados como audiencia del ID token de
   Google, separados por coma. Debe incluir el **Web client ID** que la app Android usa como
@@ -124,7 +127,8 @@ curl -X POST http://localhost:3001/api/v1/auth/password/reset/request \
 ### Password reset (confirm)
 
 La app usa el código de 6 dígitos que llega por email (vence en 30 minutos, admite 5 intentos y
-cada nueva solicitud invalida la anterior). El `token` largo sigue aceptándose por compatibilidad.
+cada nueva solicitud invalida la anterior). El campo `token` sigue aceptándose por compatibilidad,
+pero ya no se envía por ningún canal (ni en el evento ni en el push), así que solo el código sirve.
 
 ```
 curl -X POST http://localhost:3001/api/v1/auth/password/reset/confirm \

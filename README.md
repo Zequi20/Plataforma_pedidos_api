@@ -356,6 +356,11 @@ Flujo de eliminación:
      terminados. Los pedidos en curso se anonimizan cuando terminan (barrido
      cada `CUSTOMER_ERASURE_SWEEP_INTERVAL_MS`). Se conservan productos, montos
      y fechas para contabilidad.
+4. Los eventos ya publicados llevan datos personales (correo, dirección, código
+   de recuperación), así que `auth-svc` y `orders-svc` los borran del outbox y de
+   sus streams de Redis pasado `OUTBOX_RETENTION_MS` (7 días como máximo, que es
+   lo que promete la política). Las solicitudes del formulario web se conservan
+   como constancia.
 
 ## Utilidades compartidas (`packages/shared`)
 - Fábricas de logging (`pino`), request logger y middleware de request-id

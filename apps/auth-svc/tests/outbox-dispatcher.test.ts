@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { dispatchOutboxBatch } from '../src/workers/outbox-dispatcher';
+import { dispatchOutboxBatch, purgeExpiredEvents } from '../src/workers/outbox-dispatcher';
 
 const makeDispatcher = (overrides: { xadd?: ReturnType<typeof vi.fn> } = {}) => {
   const event = {
@@ -88,5 +88,36 @@ describe('auth outbox dispatcher', () => {
       expect.objectContaining({ terminal: false, attempt: 1 }),
       'Outbox event dispatch failed; it will be retried',
     );
+  });
+});
+
+describe('auth outbox purge', () => {
+  it('deletes finished events and stream entries older than the retention', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-16T12:00:00.000Z'));
+    try {
+      const deleteMany = vi.fn(async () => ({ count: 3 }));
+      const xtrim = vi.fn(async () => 5);
+
+      const purged = await purgeExpiredEvents({
+        prisma: { outboxEvent: { deleteMany } },
+        redis: { xtrim },
+        maxRetries: 8,
+        retentionMs: 7 * 24 * 60 * 60 * 1000,
+      } as never);
+
+      const cutoff = new Date('2026-10-09T12:00:00.000Z');
+      expect(purged).toEqual({ outbox: 3, stream: 5 });
+      // Pending and still-retryable events stay, whatever their age.
+      expect(deleteMany).toHaveBeenCalledWith({
+        where: {
+          createdAt: { lt: cutoff },
+          OR: [{ status: 'PROCESSED' }, { status: 'FAILED', retries: { gte: 8 } }],
+        },
+      });
+      expect(xtrim).toHaveBeenCalledWith('auth.events', 'MINID', `${cutoff.getTime()}-0`);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

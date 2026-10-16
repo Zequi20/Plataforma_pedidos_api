@@ -82,8 +82,6 @@ interface OrderPriceConfirmedPayload {
 
 interface PasswordResetPayload {
   userId: number | string;
-  email: string;
-  resetToken: string;
   expiresAt: string;
 }
 
@@ -230,8 +228,8 @@ const buildAuthNotifications = (event: StreamEvent): NotificationJob[] => {
         channel: NOTIFICATION_CHANNEL.push,
         title: 'Restablecer contraseña',
         body: 'Recibimos un pedido para restablecer tu contraseña. Si no fuiste tú, ignora este aviso.',
+        // Only a warning: the code travels by email, never in push data or the notification log.
         data: {
-          resetToken: payload.resetToken,
           expiresAt: payload.expiresAt,
         },
       },

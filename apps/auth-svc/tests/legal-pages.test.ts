@@ -80,6 +80,8 @@ describe('legal pages', () => {
     expect(res.body).toContain('Ponce &lt;S.A.&gt;');
     expect(res.body).toContain('mailto:privacidad@example.com');
     expect(res.body).toContain('/legal/eliminar-cuenta');
+    // Must match the OUTBOX_RETENTION_MS ceiling in auth-svc and orders-svc.
+    expect(res.body).toContain('en un máximo de 7 días');
   });
 
   it('renders the deletion form', () => {

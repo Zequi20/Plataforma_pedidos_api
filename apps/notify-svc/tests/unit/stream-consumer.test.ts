@@ -115,7 +115,6 @@ describe('StreamConsumer recipient normalization', () => {
         payload: JSON.stringify({
           userId: 40,
           email: 'ana@example.com',
-          resetToken: 'raw-token',
           resetCode: '042817',
           expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
         }),
@@ -138,6 +137,8 @@ describe('StreamConsumer recipient normalization', () => {
     );
     expect(enqueue).toHaveBeenCalledTimes(1);
     expect(enqueue.mock.calls[0]?.[0]).toMatchObject({ userId: 40 });
+    // The push is only a warning: the code must not reach FCM or the notification log.
+    expect(JSON.stringify(enqueue.mock.calls[0]?.[0])).not.toContain('042817');
   });
 
   it('does not mark deduplication when BullMQ enqueue fails', async () => {

@@ -9,6 +9,8 @@ const STREAM_GROUP = `${env.SERVICE_NAME}:cg`;
 const CONSUMER_NAME = `${env.SERVICE_NAME}:consumer:${process.pid}`;
 const BATCH_SIZE = 20;
 const BLOCK_MS = 5000;
+// Pending entries idle this long are taken over, including those left by a previous process.
+const PENDING_MIN_IDLE_MS = 60_000;
 
 type StreamEntry = [string, string[]];
 
@@ -139,22 +141,30 @@ export class UserDeletionConsumer {
     }
   }
 
-  /** Re-reads this consumer's unacknowledged entries ('0' = own pending list). */
+  /**
+   * Retries the group's unacknowledged entries. The consumer name includes the pid, so after a
+   * restart the old entries belong to a consumer that no longer exists; XAUTOCLAIM takes them over.
+   */
   private async retryPending(): Promise<void> {
     try {
-      const raw = await this.redis.xreadgroup(
-        'GROUP',
-        STREAM_GROUP,
-        CONSUMER_NAME,
-        'COUNT',
-        BATCH_SIZE,
-        'STREAMS',
-        this.stream,
-        '0',
-      );
-      for (const entry of entriesFrom(raw)) {
-        await this.handleEntry(entry);
-      }
+      let cursor = '0-0';
+      do {
+        const raw = await this.redis.xautoclaim(
+          this.stream,
+          STREAM_GROUP,
+          CONSUMER_NAME,
+          PENDING_MIN_IDLE_MS,
+          cursor,
+          'COUNT',
+          BATCH_SIZE,
+        );
+        if (!Array.isArray(raw) || typeof raw[0] !== 'string' || !Array.isArray(raw[1])) break;
+
+        cursor = raw[0];
+        for (const entry of raw[1].filter(isStreamEntry)) {
+          await this.handleEntry(entry);
+        }
+      } while (cursor !== '0-0');
     } catch (error) {
       this.logger.error({ error }, 'Could not retry pending user deletion events');
     }
