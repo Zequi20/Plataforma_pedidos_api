@@ -21,7 +21,10 @@ Claves relevantes:
 
 - `DATABASE_URL`: cadena de conexión PostgreSQL.
 - `REDIS_URL`: instancia Redis compartida con `orders-svc`, usada para presencia de repartidores,
-  rate limiting e idempotencia.
+  rate limiting e idempotencia. El outbox publica ahí los eventos `auth.user.*`.
+- `AUTH_STREAM` (opcional, `auth.events` por defecto): stream donde el outbox publica los eventos
+  que consumen `orders-svc` (borrado de datos de cuentas eliminadas) y `notify-svc` (códigos de
+  recuperación, tokens de dispositivo). Debe coincidir con el `AUTH_STREAM` de ambos servicios.
 - `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET`: secretos de firma (32 caracteres mínimo).
 - `GOOGLE_CLIENT_IDS` (opcional): IDs de cliente OAuth aceptados como audiencia del ID token de
   Google, separados por coma. Debe incluir el **Web client ID** que la app Android usa como

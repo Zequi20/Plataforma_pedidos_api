@@ -32,6 +32,10 @@ const envSchema = z.object({
   ACCESS_TOKEN_TTL_MINUTES: z.coerce.number().int().positive().default(15),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(7),
   OUTBOX_DISPATCH_INTERVAL_MS: z.coerce.number().int().positive().default(5000),
+  OUTBOX_MAX_RETRIES: z.coerce.number().int().positive().default(8),
+  OUTBOX_PROCESSING_TIMEOUT_MS: z.coerce.number().int().positive().default(60000),
+  // Stream read by orders-svc and notify-svc (`auth.user.deleted`, password reset codes).
+  AUTH_STREAM: z.string().min(1).default('auth.events'),
   AUTH_SVC_API_KEY: z.string().min(1).optional(),
   // Comma-separated OAuth client IDs accepted as Google ID token audience (Android Web + iOS).
   GOOGLE_CLIENT_IDS: z

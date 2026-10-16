@@ -15,7 +15,11 @@ const bootstrap =  (): void => {
   const dispatcher = startOutboxDispatcher({
     prisma,
     logger,
-    intervalMs: env.OUTBOX_DISPATCH_INTERVAL_MS
+    redis,
+    intervalMs: env.OUTBOX_DISPATCH_INTERVAL_MS,
+    maxRetries: env.OUTBOX_MAX_RETRIES,
+    processingTimeoutMs: env.OUTBOX_PROCESSING_TIMEOUT_MS,
+    streamName: env.AUTH_STREAM
   });
 
   const server = app.listen(env.PORT, '0.0.0.0', () => {
