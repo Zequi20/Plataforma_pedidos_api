@@ -16,25 +16,40 @@ workspace a partir de `RAILWAY_SERVICE_NAME`; por eso los nombres deben contener
 | `yapido-orders-svc` | `@apipedidos/orders-svc` | `3002` | `orders` |
 | `yapido-notify-svc` | `@apipedidos/notify-svc` | `3003` | `notify` |
 
-`railway.json` selecciona el `Dockerfile`, ejecuta las migraciones antes del arranque, inicia el
-workspace correspondiente y configura `/ready` como health check. No se debe configurar otro build
-o start command en el dashboard.
+`.railway/railway.ts` (Infrastructure as Code) selecciona el `Dockerfile`, ejecuta las migraciones
+antes del arranque, inicia el workspace correspondiente y configura `/ready` como health check. Es
+un partial llamado `api`: solo administra estos cuatro servicios y nunca modifica ni elimina
+PostgreSQL, Redis, sus volumenes ni el panel de comercios. Las variables no se administran desde
+ese archivo (`variables: { managed: false }`); se siguen definiendo en el dashboard.
+
+Para cambiar la configuracion de build o deploy, editar `.railway/railway.ts` y aplicar con el CLI
+(requiere Node 22 o superior y el proyecto vinculado con `railway link`):
+
+```bash
+railway config plan    # muestra el diff, no cambia nada
+railway config apply   # aplica el diff revisado
+```
+
+No editar build, start, pre-deploy ni health check desde el dashboard: el siguiente `apply` los
+vuelve a dejar como indica el archivo.
 
 ## Variables compartidas
 
-Definir las variables de cada `.env.example`. Como minimo, todos los servicios requieren:
+Definir todas las variables sin comentar de cada `.env.example`: `dotenv-safe` detiene el proceso
+al arrancar si falta alguna o esta vacia (la excepcion es `DIRECT_URL`, que el comando del
+contenedor completa a partir de `DATABASE_URL`). Todos los servicios comparten:
 
 ```dotenv
 NODE_ENV=production
-REDIS_URL=${{Redis.REDIS_URL}}
+REDIS_URL=${{yapido-redis.REDIS_URL}}
 AUTH_SVC_API_KEY=<mismo-secreto-en-los-cuatro-servicios>
 ```
 
 Referenciar la misma base de datos en los cuatro servicios:
 
 ```dotenv
-DATABASE_URL=${{Postgres.DATABASE_URL}}
-DIRECT_URL=${{Postgres.DATABASE_URL}}
+DATABASE_URL=${{yapido-postgres.DATABASE_URL}}
+DIRECT_URL=${{yapido-postgres.DATABASE_URL}}
 ```
 
 El comando del contenedor agrega o reemplaza automaticamente el parametro `schema` con `auth`,
@@ -102,7 +117,6 @@ Para evitar desplegar los cuatro servicios con cada cambio, configurar en cada s
 /packages/shared/**
 /docker/**
 /Dockerfile
-/railway.json
 /package.json
 /pnpm-lock.yaml
 /pnpm-workspace.yaml
@@ -110,4 +124,4 @@ Para evitar desplegar los cuatro servicios con cada cambio, configurar en cada s
 ```
 
 Esta configuracion es independiente de `render.yaml`. Render continua usando sus comandos Node y
-no interpreta `railway.json` ni el `Dockerfile`.
+no interpreta `.railway/railway.ts` ni el `Dockerfile`.
