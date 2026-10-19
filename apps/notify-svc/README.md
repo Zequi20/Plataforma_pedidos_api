@@ -18,14 +18,17 @@ Servicio responsable de enviar notificaciones push y entregar eventos en tiempo 
 - `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY` (requeridas solo si `PUSH_PROVIDER=firebase`)
 - `ORDERS_STREAM`, `AUTH_STREAM`, `PUSH_QUEUE_NAME`
 - `SOCKET_PATH`, `SOCKET_CORS_ORIGIN`
-- `EMAIL_PROVIDER` (`noop` por defecto, `smtp` o `resend`) y `EMAIL_FROM`
-  (`"El Ponce <no-reply@dominio>"`). Con `smtp` o `resend` se envía por email el código de
+- `EMAIL_PROVIDER` (`noop` por defecto, `smtp`, `resend` o `brevo`) y `EMAIL_FROM`
+  (`"El Ponce <no-reply@dominio>"`). Con `smtp`, `resend` o `brevo` se envía por email el código de
   recuperación de contraseña.
   - `smtp` requiere `SMTP_URL` (`smtps://usuario:clave@host:465`). Sirve cualquier proveedor SMTP
     (Resend, Brevo, SendGrid, Gmail), pero Railway bloquea SMTP saliente en los planes Free, Trial y
     Hobby.
   - `resend` requiere `RESEND_API_KEY` y envía por la API HTTPS de Resend, por lo que funciona en
     cualquier plan. `EMAIL_FROM` debe usar un dominio verificado en Resend.
+  - `brevo` requiere `BREVO_API_KEY` y también envía por HTTPS. No exige dominio: alcanza con
+    verificar en Brevo la dirección de `EMAIL_FROM` (por ejemplo un Gmail), aunque mientras el
+    dominio no esté autenticado Brevo reemplaza el remitente por una dirección `@brevosend.com`.
 
 ## Configuración de Firebase
 
@@ -88,7 +91,7 @@ Swagger disponible en `/docs`.
 - `orders.order.status_changed`: avisa a todos los participantes.
 - `orders.order.estimated_delivery_updated`: avisa al cliente e incluye el pedido y ambas estimaciones.
 - `orders.order.operational_message_created`: envía al cliente el texto operativo del repartidor y el identificador del pedido.
-- `auth.user.password_reset_requested`: envía por email el código de 6 dígitos (si `EMAIL_PROVIDER` es `smtp` o `resend`) y avisa por push.
+- `auth.user.password_reset_requested`: envía por email el código de 6 dígitos (si `EMAIL_PROVIDER` es `smtp`, `resend` o `brevo`) y avisa por push.
 - `auth.user.deleted`: borra los tokens FCM del usuario eliminado.
 
 ## WebSocket bridge
