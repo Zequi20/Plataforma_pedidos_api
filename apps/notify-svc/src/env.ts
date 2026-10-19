@@ -41,9 +41,11 @@ const envSchema = z
     STREAM_DEAD_LETTER_SUFFIX: z.string().min(1).default('.dead-letter'),
     SOCKET_PATH: z.string().min(1).default('/ws'),
     SOCKET_CORS_ORIGIN: z.string().optional(),
-    EMAIL_PROVIDER: z.enum(['smtp', 'noop']).default('noop'),
+    EMAIL_PROVIDER: z.enum(['smtp', 'resend', 'noop']).default('noop'),
     // e.g. smtps://user:password@smtp.example.com:465
     SMTP_URL: z.string().min(1).optional(),
+    // Resend sends over HTTPS, so it works where outbound SMTP is blocked (Railway Hobby).
+    RESEND_API_KEY: z.string().min(1).optional(),
     // e.g. "El Ponce <no-reply@example.com>"
     EMAIL_FROM: z.string().min(1).optional(),
   })
@@ -56,14 +58,22 @@ const envSchema = z
           message: 'SMTP_URL must be an smtp:// or smtps:// URL when EMAIL_PROVIDER=smtp',
         });
       }
+    }
 
-      if (!value.EMAIL_FROM) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['EMAIL_FROM'],
-          message: 'EMAIL_FROM is required when EMAIL_PROVIDER=smtp',
-        });
-      }
+    if (value.EMAIL_PROVIDER === 'resend' && !value.RESEND_API_KEY) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['RESEND_API_KEY'],
+        message: 'RESEND_API_KEY is required when EMAIL_PROVIDER=resend',
+      });
+    }
+
+    if (value.EMAIL_PROVIDER !== 'noop' && !value.EMAIL_FROM) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['EMAIL_FROM'],
+        message: `EMAIL_FROM is required when EMAIL_PROVIDER=${value.EMAIL_PROVIDER}`,
+      });
     }
 
     if (value.PUSH_PROVIDER !== 'firebase') {
