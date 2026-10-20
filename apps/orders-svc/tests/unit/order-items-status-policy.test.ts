@@ -37,6 +37,7 @@ describe('OrderService item update status policy', () => {
     };
     const update = vi.fn();
     const transaction = {
+      $executeRaw: vi.fn(),
       order: {
         findUnique: vi.fn().mockResolvedValue(order),
         update,

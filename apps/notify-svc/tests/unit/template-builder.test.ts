@@ -414,4 +414,85 @@ describe('order notification templates', () => {
       body: 'Una entrega recibió una actualización. Revisa los detalles para obtener más información.',
     });
   });
+
+  describe('payment pending after a total change (H08)', () => {
+    it('asks the customer to update cash when a custom price exceeds it', () => {
+      const jobs = buildNotificationsForEvent({
+        id: 'event-price-pending',
+        type: 'orders.order.price_confirmed',
+        payload: {
+          orderId: '101',
+          customerId: 201,
+          total: '50000',
+          currency: 'PYG',
+          paymentStatus: 'CASH_AMOUNT_PENDING',
+        },
+      });
+
+      expect(jobs[0]?.body).toContain('no alcanza');
+      expect(jobs[0]?.data).toMatchObject({ paymentStatus: 'CASH_AMOUNT_PENDING' });
+    });
+
+    it('tells the customer about a merchant change and the pending cash', () => {
+      const jobs = buildNotificationsForEvent({
+        id: 'event-items-merchant',
+        type: 'orders.order.items_updated',
+        payload: {
+          orderId: '101',
+          customerId: 201,
+          total: '25000',
+          currency: 'PYG',
+          paymentStatus: 'CASH_AMOUNT_PENDING',
+          updatedByRole: 'MERCHANT',
+        },
+      });
+
+      expect(jobs).toEqual([
+        expect.objectContaining({
+          userId: 201,
+          template: 'order.items_updated.payment_pending.customer',
+          body: expect.stringContaining('25000 PYG'),
+        }),
+      ]);
+    });
+
+    it('does not echo the customer own additions', () => {
+      expect(
+        buildNotificationsForEvent({
+          id: 'event-items-customer',
+          type: 'orders.order.items_updated',
+          payload: {
+            orderId: '101',
+            customerId: 201,
+            total: '25000',
+            currency: 'PYG',
+            updatedByRole: 'CUSTOMER',
+          },
+        }),
+      ).toEqual([]);
+    });
+
+    it('sends the new cash amount to the assigned courier', () => {
+      const jobs = buildNotificationsForEvent({
+        id: 'event-payment',
+        type: 'orders.order.payment_updated',
+        payload: {
+          orderId: '101',
+          courierUserId: 401,
+          paymentMethod: 'CASH',
+          cashAmount: '30000',
+          changeDue: '5000',
+          paymentStatus: 'CASH_COVERED',
+        },
+      });
+
+      expect(jobs).toEqual([
+        expect.objectContaining({
+          userId: 401,
+          template: 'order.payment_updated.courier',
+          data: expect.objectContaining({ cashAmount: '30000', changeDue: '5000' }),
+        }),
+      ]);
+    });
+  });
 });

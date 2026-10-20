@@ -1,0 +1,9 @@
+src/modules/orders/order-service.ts(989,69): error TS2345: Argument of type 'OrderStatus' is not assignable to parameter of type '"ASSIGNED" | "PICKED_UP"'.
+  Type '"PLACED"' is not assignable to type '"ASSIGNED" | "PICKED_UP"'.
+tests/unit/outbox-dispatcher.test.ts(85,43): error TS2322: Type 'Mock<[], Promise<never>>' is not assignable to type 'Mock<any[], unknown>'.
+  Types of property 'mockImplementation' are incompatible.
+    Types of parameters 'fn' and 'fn' are incompatible.
+      Type 'unknown' is not assignable to type 'Promise<never>'.
+undefined
+/home/epereira/Documentos/repos/Y4pido-api/apps/orders-svc:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 2: tsc --noEmit

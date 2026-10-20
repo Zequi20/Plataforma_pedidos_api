@@ -4,7 +4,9 @@ import type { PrismaClient } from '#prisma/client';
 import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 
-import type { Permission } from '@apipedidos/shared';
+import { HttpError, createIdempotencyMiddleware, type Permission } from '@apipedidos/shared';
+import { z } from 'zod';
+import { NamespacedIdempotencyStore } from '../infra/idempotency-store';
 
 import { env } from '../env';
 import { createAuthenticate, createOptionalAuthenticate } from '../middleware/authenticate';
@@ -80,6 +82,52 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
   const lookupService = new LookupService(deps.prisma, deps.redis, deps.logger);
   const lookupController = new LookupController(lookupService);
 
+  const idempotencyStore = new NamespacedIdempotencyStore(deps.redis);
+  const idempotency = createIdempotencyMiddleware(idempotencyStore, {
+    beforeReplay: async req => {
+      if (
+        req.path.startsWith('/couriers/') &&
+        req.params.courierId &&
+        !req.user?.roles.includes('ADMIN')
+      ) {
+        const courier = await courierService.getCourierById(Number(req.params.courierId));
+        if (!courier || courier.user.id !== req.user?.id) {
+          throw new HttpError(403, {
+            title: 'Forbidden',
+            detail: 'Courier profile is no longer accessible',
+          });
+        }
+      }
+    },
+  });
+  const protectedHandler = (handler: AsyncLikeHandler): RequestHandler[] => [
+    idempotency,
+    asRequestHandler(handler),
+  ];
+  const registrationIdempotency = createIdempotencyMiddleware(idempotencyStore, {
+    scope: req => (req.user ? `user:${req.user.id}` : 'public:registration'),
+    beforeReplay: async (req, stored) => {
+      const body = z
+        .object({
+          email: z.string().email(),
+          password: z.string(),
+          role: z.string().optional(),
+          merchantId: z.unknown().optional(),
+        })
+        .parse(req.body);
+      if (
+        ((body.role !== undefined && body.role !== 'CUSTOMER') || body.merchantId !== undefined) &&
+        !req.user?.permissions.includes('auth.users:manage')
+      ) {
+        throw new HttpError(403, { title: 'Forbidden' });
+      }
+      const user = await userService.verifyCredentials(body.email, body.password);
+      const saved = JSON.parse(stored.body) as { user: { id: number | string } };
+      if (String(user.id) !== String(saved.user.id))
+        throw new HttpError(403, { title: 'Forbidden' });
+    },
+  });
+
   const namespace = env.SERVICE_NAME;
 
   const loginRateLimiter = asRequestHandler(
@@ -138,6 +186,7 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
     '/auth/register',
     registerRateLimiter,
     optionalAuthenticate,
+    registrationIdempotency,
     asRequestHandler(authController.register),
   );
   router.post('/auth/login', loginRateLimiter, asRequestHandler(authController.login));
@@ -155,8 +204,8 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
     asRequestHandler(authController.confirmPasswordReset),
   );
   router.get('/auth/me', authenticate, asRequestHandler(authController.me));
-  router.patch('/auth/me', authenticate, asRequestHandler(authController.updateMe));
-  router.delete('/auth/me', authenticate, asRequestHandler(authController.deleteMe));
+  router.patch('/auth/me', authenticate, protectedHandler(authController.updateMe));
+  router.delete('/auth/me', authenticate, protectedHandler(authController.deleteMe));
 
   router.get(
     '/users',
@@ -169,35 +218,35 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
     '/users/:userId',
     authenticate,
     authorize('auth.users:manage'),
-    asRequestHandler(userController.update),
+    protectedHandler(userController.update),
   );
 
   router.patch(
     '/users/:userId/password',
     authenticate,
     authorize('auth.users:manage'),
-    asRequestHandler(userController.updatePassword),
+    protectedHandler(userController.updatePassword),
   );
 
   router.delete(
     '/users/:userId',
     authenticate,
     authorize('auth.users:manage'),
-    asRequestHandler(userController.remove),
+    protectedHandler(userController.remove),
   );
 
   router.post(
     '/users/:userId/reactivate',
     authenticate,
     authorize('auth.users:manage'),
-    asRequestHandler(userController.reactivate),
+    protectedHandler(userController.reactivate),
   );
 
   router.post(
     '/roles/assign',
     authenticate,
     authorize('auth.users:manage'),
-    asRequestHandler(roleController.assign),
+    protectedHandler(roleController.assign),
   );
 
   router.get(
@@ -211,14 +260,14 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
     '/roles/assign',
     authenticate,
     authorize('auth.users:manage'),
-    asRequestHandler(roleController.remove),
+    protectedHandler(roleController.remove),
   );
 
   router.post(
     '/merchants',
     authenticate,
     authorize('auth.users:manage'),
-    asRequestHandler(merchantController.create),
+    protectedHandler(merchantController.create),
   );
 
   router.get(
@@ -239,14 +288,14 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
     '/merchants/:merchantId',
     authenticate,
     authorizeMerchantManagement,
-    asRequestHandler(merchantController.update),
+    protectedHandler(merchantController.update),
   );
 
   router.delete(
     '/merchants/:merchantId',
     authenticate,
     authorize('auth.users:manage'),
-    asRequestHandler(merchantController.remove),
+    protectedHandler(merchantController.remove),
   );
 
   router.get(
@@ -260,21 +309,21 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
     '/merchants/:merchantId/favorite-couriers/:courierId',
     authenticate,
     authorizeMerchantManagement,
-    asRequestHandler(favoriteCourierController.add),
+    protectedHandler(favoriteCourierController.add),
   );
 
   router.delete(
     '/merchants/:merchantId/favorite-couriers/:courierId',
     authenticate,
     authorizeMerchantManagement,
-    asRequestHandler(favoriteCourierController.remove),
+    protectedHandler(favoriteCourierController.remove),
   );
 
   router.post(
     '/couriers',
     authenticate,
     authorizeCourierManagement,
-    asRequestHandler(courierController.create),
+    protectedHandler(courierController.create),
   );
 
   router.get(
@@ -286,13 +335,13 @@ export const registerAuthRoutes = (app: Express, deps: AuthDependencies): void =
 
   router.get('/couriers/:courierId', authenticate, asRequestHandler(courierController.get));
 
-  router.patch('/couriers/:courierId', authenticate, asRequestHandler(courierController.update));
+  router.patch('/couriers/:courierId', authenticate, protectedHandler(courierController.update));
 
   router.delete(
     '/couriers/:courierId',
     authenticate,
     authorizeCourierManagement,
-    asRequestHandler(courierController.remove),
+    protectedHandler(courierController.remove),
   );
 
   router.post('/internal/lookup', authenticateService, asRequestHandler(lookupController.lookup));

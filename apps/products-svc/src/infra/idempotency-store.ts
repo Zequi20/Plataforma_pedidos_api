@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-
 import type { Prisma, PrismaClient } from '#prisma/client';
 import type { IdempotencyStore, StoredIdempotentResponse } from '@apipedidos/shared';
 import { RedisIdempotencyStore } from '@apipedidos/shared';
@@ -69,7 +67,10 @@ export class NamespacedIdempotencyStore implements IdempotencyStore {
   private readonly store: RedisIdempotencyStore;
   private readonly persistence: PrismaWithIdempotencyKey['idempotencyKey'];
 
-  constructor(prisma: PrismaClient, redis: Redis) {
+  constructor(
+    private readonly prisma: PrismaClient,
+    redis: Redis,
+  ) {
     this.store = new RedisIdempotencyStore(redis);
     this.persistence = (prisma as PrismaWithIdempotencyKey).idempotencyKey;
   }
@@ -82,10 +83,15 @@ export class NamespacedIdempotencyStore implements IdempotencyStore {
     }
 
     const record = await this.persistence.findUnique({
-      where: { key: namespaced }
+      where: { key: namespaced },
     });
 
-    if (!record) {
+    if (
+      !record ||
+      record.statusCode === 0 ||
+      !record.expiresAt ||
+      record.expiresAt.getTime() <= Date.now()
+    ) {
       return null;
     }
 
@@ -95,57 +101,74 @@ export class NamespacedIdempotencyStore implements IdempotencyStore {
       body: serializeResponseBody(record.responseBody),
       createdAt: record.createdAt.toISOString(),
       isBase64Encoded: record.isBase64Encoded ?? false,
-      requestHash: record.requestHash
+      requestHash: record.requestHash,
+      expiresAt: record.expiresAt.toISOString(),
     };
 
     const ttlMs = (record.expiresAt?.getTime() ?? Date.now()) - Date.now();
-    const ttlSeconds = ttlMs > 0 ? Math.floor(ttlMs / 1000) : 1;
+    const ttlSeconds = Math.max(1, Math.ceil(ttlMs / 1000));
     await this.store.set(namespaced, response, ttlSeconds);
 
     return response;
   }
 
-  async set(key: string, value: StoredIdempotentResponse, ttlSeconds: number): Promise<void> {
+  async set(
+    key: string,
+    value: StoredIdempotentResponse,
+    ttlSeconds: number,
+    lockToken?: string,
+  ): Promise<void> {
     const namespaced = namespacedIdempotencyKey(key);
-    await this.store.set(namespaced, value, ttlSeconds);
 
-    const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
-    const requestHash =
-      value.requestHash ??
-      createHash('sha256')
-        .update(`${namespaced}:${value.body ?? ''}:${value.statusCode}`)
-        .digest('hex');
+    const expiresAt = new Date(value.expiresAt ?? Date.now() + ttlSeconds * 1000);
+    if (!value.requestHash) throw new Error('Idempotency request hash is required');
+    const requestHash = value.requestHash;
 
     const headersToPersist: Prisma.JsonValue | null =
       Object.keys(value.headers).length > 0 ? value.headers : null;
 
-    await this.persistence.upsert({
-      where: { key: namespaced },
-      update: {
-        requestHash,
-        responseBody: value.body ?? null,
-        responseHeaders: headersToPersist,
-        isBase64Encoded: value.isBase64Encoded ?? false,
-        statusCode: value.statusCode,
-        expiresAt
-      },
-      create: {
-        key: namespaced,
-        requestHash,
-        responseBody: value.body ?? null,
-        responseHeaders: headersToPersist,
-        isBase64Encoded: value.isBase64Encoded ?? false,
-        statusCode: value.statusCode,
-        expiresAt
-      }
+    const data = {
+      requestHash,
+      responseBody: value.body,
+      responseHeaders: headersToPersist ?? {},
+      isBase64Encoded: value.isBase64Encoded ?? false,
+      statusCode: value.statusCode,
+      expiresAt,
+    };
+    if (lockToken) {
+      const result = await this.prisma.idempotencyKey.updateMany({
+        where: { key: namespaced, statusCode: 0, requestHash: `pending:${lockToken}` },
+        data,
+      });
+      if (result.count !== 1) throw new Error('Idempotency reservation is no longer owned');
+    } else {
+      await this.persistence.upsert({
+        where: { key: namespaced },
+        update: data,
+        create: { key: namespaced, ...data },
+      });
+    }
+    await this.store.set(namespaced, { ...value, expiresAt: expiresAt.toISOString() }, ttlSeconds);
+  }
+
+  async acquireLock(key: string, ttlSeconds: number, token: string): Promise<boolean> {
+    // PostgreSQL owns the reservation, so a Redis restart cannot admit a second writer.
+    const namespaced = namespacedIdempotencyKey(key);
+    const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
+    const count = await this.prisma.$executeRaw`
+      INSERT INTO "IdempotencyKey" ("key", "requestHash", "statusCode", "createdAt", "updatedAt", "expiresAt")
+      VALUES (${namespaced}, ${`pending:${token}`}, 0, NOW(), NOW(), ${expiresAt})
+      ON CONFLICT ("key") DO UPDATE
+      SET "requestHash" = EXCLUDED."requestHash", "statusCode" = 0,
+          "responseBody" = NULL, "responseHeaders" = NULL,
+          "createdAt" = NOW(), "updatedAt" = NOW(), "expiresAt" = EXCLUDED."expiresAt"
+      WHERE "IdempotencyKey"."expiresAt" <= NOW()`;
+    return count === 1;
+  }
+
+  async releaseLock(key: string, token: string): Promise<void> {
+    await this.prisma.idempotencyKey.deleteMany({
+      where: { key: namespacedIdempotencyKey(key), statusCode: 0, requestHash: `pending:${token}` },
     });
-  }
-
-  acquireLock(key: string, ttlSeconds: number): Promise<boolean> {
-    return this.store.acquireLock(namespacedIdempotencyKey(key), ttlSeconds);
-  }
-
-  releaseLock(key: string): Promise<void> {
-    return this.store.releaseLock(namespacedIdempotencyKey(key));
   }
 }

@@ -17,15 +17,20 @@ export class NamespacedIdempotencyStore implements IdempotencyStore {
     return this.store.get(withNamespace(key));
   }
 
-  set(key: string, value: StoredIdempotentResponse, ttlSeconds: number): Promise<void> {
-    return this.store.set(withNamespace(key), value, ttlSeconds);
+  set(
+    key: string,
+    value: StoredIdempotentResponse,
+    ttlSeconds: number,
+    lockToken?: string,
+  ): Promise<void> {
+    return this.store.set(withNamespace(key), value, ttlSeconds, lockToken);
   }
 
-  acquireLock(key: string, ttlSeconds: number): Promise<boolean> {
-    return this.store.acquireLock(withNamespace(key), ttlSeconds);
+  acquireLock(key: string, ttlSeconds: number, token: string): Promise<boolean> {
+    return this.store.acquireLock(withNamespace(key), ttlSeconds, token);
   }
 
-  releaseLock(key: string): Promise<void> {
-    return this.store.releaseLock(withNamespace(key));
+  releaseLock(key: string, token: string): Promise<void> {
+    return this.store.releaseLock(withNamespace(key), token);
   }
 }

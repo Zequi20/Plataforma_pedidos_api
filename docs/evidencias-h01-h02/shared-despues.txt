@@ -1,0 +1,15 @@
+
+> @apipedidos/shared@0.1.0 test /home/epereira/Documentos/repos/Y4pido-api/packages/shared
+> vitest run
+
+
+ RUN  v1.6.1 /home/epereira/Documentos/repos/Y4pido-api/packages/shared
+
+ ✓ tests/order-status-contract.test.ts  (3 tests) 5ms
+ ✓ tests/error-normalization.test.ts  (11 tests) 18ms
+
+ Test Files  2 passed (2)
+      Tests  14 passed (14)
+   Start at  22:48:24
+   Duration  729ms (transform 184ms, setup 0ms, collect 239ms, tests 23ms, environment 0ms, prepare 326ms)
+

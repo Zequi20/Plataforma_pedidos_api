@@ -58,6 +58,8 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
           },
           OrderItem: {
             type: 'object',
+            description:
+              'Requested line. unitPrice is the price the customer saw: it is compared with the catalog (409 ORDER_AMOUNTS_CHANGED), never used as the price.',
             properties: {
               productId: {
                 type: 'integer',
@@ -70,6 +72,202 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               unitPrice: { type: 'number' },
             },
             required: ['productId', 'quantity'],
+          },
+          OrderLine: {
+            type: 'object',
+            description:
+              'Stored line snapshot. A line keeps the price it was ordered at; units added later at another price form a new line. Lines created before this contract have type/fulfillmentMode/serviceAttributes null and lineId = position.',
+            properties: {
+              lineId: { type: 'integer', minimum: 1 },
+              productId: { type: 'integer', format: 'int32' },
+              sku: { type: 'string', nullable: true },
+              name: { type: 'string' },
+              quantity: { type: 'integer' },
+              unitPrice: { type: 'number' },
+              lineTotal: { type: 'string', nullable: true, description: 'unitPrice × quantity' },
+              type: { type: 'string', enum: ['PRODUCT', 'SERVICE'], nullable: true },
+              fulfillmentMode: {
+                type: 'string',
+                enum: ['DELIVERY', 'PICKUP', 'BOTH'],
+                nullable: true,
+                description: 'Catalog fulfillment mode when the line was ordered',
+              },
+              serviceAttributes: {
+                type: 'object',
+                nullable: true,
+                description:
+                  'Copied from SERVICE metadata. Informative only: no appointment or capacity is reserved.',
+                properties: {
+                  durationMinutes: { type: 'integer' },
+                  requiresAppointment: { type: 'boolean' },
+                },
+              },
+            },
+            required: ['lineId', 'productId', 'name', 'quantity', 'unitPrice', 'lineTotal', 'type'],
+          },
+          AcceptedAmounts: {
+            type: 'object',
+            description:
+              'Amounts the customer accepted. Each field present must equal the current quote or the request fails with 409 ORDER_AMOUNTS_CHANGED; nothing is created or changed.',
+            properties: {
+              subtotal: { type: 'number', minimum: 0 },
+              deliveryFee: { type: 'number', minimum: 0 },
+              total: { type: 'number', minimum: 0 },
+              currency: { type: 'string', minLength: 3, maxLength: 3 },
+            },
+          },
+          CatalogQuoteRequest: {
+            type: 'object',
+            properties: {
+              merchantId: { type: 'integer', format: 'int32' },
+              fulfillmentType: {
+                type: 'string',
+                enum: ['DELIVERY', 'PICKUP'],
+                default: 'DELIVERY',
+              },
+              currency: { type: 'string', minLength: 3, maxLength: 3 },
+              items: { type: 'array', items: { $ref: '#/components/schemas/OrderItem' } },
+            },
+            required: ['merchantId', 'items'],
+          },
+          CatalogQuote: {
+            type: 'object',
+            description:
+              'Authoritative amounts for a catalog order. It is not persisted and reserves nothing; send its total back as acceptedAmounts when creating the order.',
+            properties: {
+              merchantId: { type: 'integer' },
+              fulfillmentType: { type: 'string', enum: ['DELIVERY', 'PICKUP'] },
+              currency: { type: 'string' },
+              lines: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    productId: { type: 'integer' },
+                    sku: { type: 'string' },
+                    name: { type: 'string' },
+                    type: { type: 'string', enum: ['PRODUCT', 'SERVICE'] },
+                    fulfillmentMode: {
+                      type: 'string',
+                      enum: ['DELIVERY', 'PICKUP', 'BOTH'],
+                      nullable: true,
+                    },
+                    quantity: { type: 'integer' },
+                    unitPrice: { type: 'number' },
+                    lineTotal: { type: 'string' },
+                  },
+                },
+              },
+              subtotal: { type: 'string' },
+              deliveryFee: { type: 'string', description: '0 for PICKUP' },
+              total: { type: 'string' },
+              stockReservation: {
+                type: 'string',
+                enum: ['NONE'],
+                description: 'Availability is a catalog status; no stock or capacity is reserved',
+              },
+              quotedAt: { type: 'string', format: 'date-time' },
+            },
+            required: [
+              'merchantId',
+              'fulfillmentType',
+              'currency',
+              'lines',
+              'subtotal',
+              'deliveryFee',
+              'total',
+              'stockReservation',
+            ],
+          },
+          AmountsChangedProblem: {
+            type: 'object',
+            description:
+              '409 ORDER_AMOUNTS_CHANGED. Keep the cart, show `quote` (creation) or `preview` (addition) and ask the customer to accept the new amounts.',
+            properties: {
+              type: { type: 'string', example: 'urn:y4pido:problem:order-amounts-changed' },
+              title: { type: 'string', example: 'Order amounts changed' },
+              code: { type: 'string', enum: ['ORDER_AMOUNTS_CHANGED'] },
+              changes: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    field: {
+                      type: 'string',
+                      enum: ['unitPrice', 'subtotal', 'deliveryFee', 'total', 'currency'],
+                    },
+                    productId: { type: 'integer' },
+                    accepted: { type: 'string' },
+                    current: { type: 'string' },
+                  },
+                },
+              },
+              quote: { $ref: '#/components/schemas/CatalogQuote' },
+              preview: {
+                type: 'object',
+                description:
+                  'Item additions: resulting subtotal, deliveryFee, total and added lines',
+              },
+              deliveryFee: { type: 'number', description: 'Legacy: current delivery fee' },
+            },
+          },
+          UpdatePaymentRequest: {
+            type: 'object',
+            properties: {
+              expectedVersion: { type: 'integer', minimum: 0 },
+              paymentMethod: { type: 'string', enum: ['CASH', 'TRANSFER'] },
+              cashAmount: {
+                type: 'number',
+                exclusiveMinimum: 0,
+                description: 'Only with CASH; must cover the current total when it is known',
+              },
+            },
+            required: ['expectedVersion', 'paymentMethod'],
+          },
+          CourierDailySummary: {
+            type: 'object',
+            description:
+              'Figures for one civil day in BUSINESS_TIME_ZONE (default America/Asuncion), from every DELIVERED transition of the courier in that day. Amounts are never mixed across currencies.',
+            properties: {
+              courierId: { type: 'integer' },
+              date: { type: 'string', format: 'date' },
+              timeZone: { type: 'string', example: 'America/Asuncion' },
+              from: { type: 'string', format: 'date-time' },
+              to: { type: 'string', format: 'date-time' },
+              deliveredCount: { type: 'integer' },
+              byCurrency: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    currency: { type: 'string' },
+                    deliveredCount: { type: 'integer' },
+                    orderTotal: {
+                      type: 'string',
+                      description: 'Purchase + fee charged to customers; not courier income',
+                    },
+                    ordersWithoutTotal: { type: 'integer' },
+                    deliveryFeeTotal: {
+                      type: 'string',
+                      description: 'Catalog delivery fees charged to customers',
+                    },
+                    deliveryFeeUnknownCount: {
+                      type: 'integer',
+                      description: 'Custom or legacy deliveries without a separate fee',
+                    },
+                  },
+                },
+              },
+              courierEarnings: {
+                type: 'object',
+                description:
+                  'Courier remuneration is not tracked for now (business decision). The amount is null, never zero or the order total.',
+                properties: {
+                  status: { type: 'string', enum: ['NOT_TRACKED'] },
+                  amount: { type: 'string', nullable: true },
+                },
+              },
+            },
           },
           OrderHistoryEntry: {
             type: 'object',
@@ -126,7 +324,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               },
               items: {
                 type: 'array',
-                items: { $ref: '#/components/schemas/OrderItem' },
+                items: { $ref: '#/components/schemas/OrderLine' },
               },
               subtotal: {
                 type: 'string',
@@ -150,6 +348,19 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
                 type: 'string',
                 nullable: true,
                 description: 'cashAmount - total, when the total is known and covered',
+              },
+              paymentStatus: {
+                type: 'string',
+                enum: [
+                  'NOT_SPECIFIED',
+                  'TRANSFER_SELECTED',
+                  'CASH_AMOUNT_NOT_DECLARED',
+                  'CASH_AWAITING_TOTAL',
+                  'CASH_COVERED',
+                  'CASH_AMOUNT_PENDING',
+                ],
+                description:
+                  'Derived; it never means money was received. TRANSFER_SELECTED is the chosen method, not a bank confirmation. CASH_AMOUNT_PENDING: the total grew above the declared cash; PICKED_UP (or DELIVERED for pickup) is blocked with 409 PAYMENT_UPDATE_REQUIRED until the customer updates the payment.',
               },
               currency: { type: 'string' },
               address: { type: 'string', nullable: true },
@@ -196,6 +407,7 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               'status',
               'items',
               'total',
+              'paymentStatus',
               'currency',
               'address',
               'customRequest',
@@ -394,11 +606,13 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
                 required: ['latitude', 'longitude'],
               },
               contactPhone: { type: 'string', minLength: 6, maxLength: 30 },
+              acceptedAmounts: { $ref: '#/components/schemas/AcceptedAmounts' },
               deliveryFee: {
                 type: 'number',
                 minimum: 0,
+                deprecated: true,
                 description:
-                  'Fee shown to the customer. If it differs from the merchant fee the request fails with 409 "Delivery fee changed" and `deliveryFee` holds the current value',
+                  'Legacy alias of acceptedAmounts.deliveryFee. A mismatch fails with 409 ORDER_AMOUNTS_CHANGED; `deliveryFee` in the problem keeps the current value',
               },
               paymentMethod: { type: 'string', enum: ['CASH', 'TRANSFER'] },
               cashAmount: {
@@ -434,12 +648,20 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               destination: { $ref: '#/components/schemas/CustomOrderLocation' },
               notes: { type: 'string', maxLength: 1000 },
               contactPhone: { type: 'string', minLength: 6, maxLength: 30 },
-              currency: { type: 'string', minLength: 3, maxLength: 3, default: 'PYG' },
+              currency: {
+                type: 'string',
+                minLength: 3,
+                maxLength: 3,
+                default: 'PYG',
+                description:
+                  'Y4pido operates only in PYG; any other value fails with 409 CURRENCY_NOT_SUPPORTED',
+              },
               paymentMethod: { type: 'string', enum: ['CASH', 'TRANSFER'] },
               cashAmount: {
                 type: 'number',
                 exclusiveMinimum: 0,
-                description: 'Only with CASH. Not validated until the courier confirms the price',
+                description:
+                  'Only with CASH. If the confirmed price exceeds it, paymentStatus becomes CASH_AMOUNT_PENDING',
               },
             },
             required: ['origin', 'productDescription', 'destination', 'contactPhone'],
@@ -492,6 +714,21 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
                 items: { $ref: '#/components/schemas/OrderItem' },
               },
               expectedVersion: { type: 'integer' },
+              acceptedAmounts: {
+                type: 'object',
+                description:
+                  'Resulting total the actor accepted (409 ORDER_AMOUNTS_CHANGED with `preview` otherwise)',
+                properties: {
+                  total: { type: 'number', minimum: 0 },
+                  currency: { type: 'string', minLength: 3, maxLength: 3 },
+                },
+              },
+              paymentMethod: {
+                type: 'string',
+                enum: ['CASH', 'TRANSFER'],
+                description: 'Customer only: new payment for the resulting total',
+              },
+              cashAmount: { type: 'number', exclusiveMinimum: 0 },
             },
             required: ['items', 'expectedVersion'],
           },
@@ -546,18 +783,48 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
                 type: 'array',
                 items: { $ref: '#/components/schemas/Order' },
               },
-              cursor: { type: 'integer', format: 'int32', nullable: true },
+              nextCursor: {
+                type: 'string',
+                nullable: true,
+                description: 'Opaque cursor for the next page; null on the last page',
+              },
+              hasMore: { type: 'boolean' },
+              cursor: {
+                type: 'integer',
+                format: 'int32',
+                nullable: true,
+                deprecated: true,
+                description: 'Legacy: id of the last order when another page exists',
+              },
               summary: {
                 type: 'object',
                 description: 'Present for courier-scoped requests',
                 properties: {
                   available: { type: 'boolean' },
                   isOnline: { type: 'boolean' },
+                  todayDeliveries: {
+                    type: 'integer',
+                    description:
+                      'Every delivery of the current civil day (BUSINESS_TIME_ZONE), independent of the page',
+                  },
+                  todayEarnings: {
+                    type: 'number',
+                    nullable: true,
+                    description:
+                      'Always null: courier remuneration is not tracked for now. Hide it instead of showing 0',
+                  },
+                  todayEarningsStatus: { type: 'string', enum: ['NOT_TRACKED'] },
+                  currency: {
+                    type: 'string',
+                    nullable: true,
+                    description: 'Only when every delivery of the day used one currency',
+                  },
+                  today: { $ref: '#/components/schemas/CourierDailySummary' },
                 },
                 required: ['available', 'isOnline'],
               },
             },
-            required: ['data', 'cursor'],
+            required: ['data', 'nextCursor', 'hasMore', 'cursor'],
           },
         },
       },
@@ -675,13 +942,30 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
                   },
                 },
               },
+              '400': { description: 'Cash amount too low (CASH_AMOUNT_TOO_LOW)' },
               '409': {
-                description: 'Incompatible fulfillment',
+                description:
+                  'ORDER_AMOUNTS_CHANGED (accepted prices, fee, total or currency differ: nothing is created), MERCHANT_CLOSED / MERCHANT_NOT_FOUND (delivery and pickup), FULFILLMENT_TYPE_NOT_ALLOWED / FULFILLMENT_TYPES_INCOMPATIBLE / PRODUCT_FULFILLMENT_MODE_INVALID, CURRENCY_NOT_SUPPORTED (Y4pido operates only in PYG; items stored in another currency cannot be ordered), CART_PRODUCTS_UNAVAILABLE, or an idempotency conflict',
+                content: {
+                  'application/problem+json': {
+                    schema: { $ref: '#/components/schemas/AmountsChangedProblem' },
+                  },
+                },
               },
+              '428': {
+                description:
+                  'ACCEPTED_AMOUNTS_REQUIRED when ORDERS_REQUIRE_ACCEPTED_AMOUNTS=true and acceptedAmounts.total is missing; the problem carries `quote`',
+              },
+              '502': {
+                description: 'Auth or catalog service failed; the merchant is never assumed open',
+              },
+              '503': { description: 'Auth or catalog service unavailable' },
             },
           },
           get: {
             summary: 'List orders by role scope',
+            description:
+              'Pages are ordered by createdAt DESC, id DESC with an opaque cursor, stable under inserts and status changes. The owner/role scope is applied on every page. Use scope=active to load every active order regardless of history size.',
             security: [{ bearerAuth: [] }],
             tags: ['Orders'],
             parameters: [
@@ -708,9 +992,17 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
                 schema: { type: 'integer', minimum: 1, maximum: 100 },
               },
               {
+                name: 'scope',
+                in: 'query',
+                schema: { type: 'string', enum: ['active', 'history', 'all'], default: 'all' },
+                description: 'active: not DELIVERED/CANCELED; history: DELIVERED/CANCELED',
+              },
+              {
                 name: 'cursor',
                 in: 'query',
-                schema: { type: 'string', pattern: '^\\d+$' },
+                schema: { type: 'string', maxLength: 512 },
+                description:
+                  'nextCursor from the previous page. A numeric id (legacy `cursor`) is accepted when it belongs to the same scope; otherwise 400 INVALID_CURSOR',
               },
             ],
             responses: {
@@ -776,6 +1068,103 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
               },
               '404': {
                 description: 'Order not found',
+              },
+            },
+          },
+        },
+        '/orders/quote': {
+          post: {
+            summary: 'Authoritative quote for a catalog order',
+            description:
+              'Checks the merchant is open (delivery and pickup), item availability, fulfillment compatibility and currency, and returns catalog prices, delivery fee and total. Nothing is stored or reserved.',
+            security: [{ bearerAuth: [] }],
+            tags: ['Orders'],
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/CatalogQuoteRequest' },
+                },
+              },
+            },
+            responses: {
+              '200': {
+                description: 'Current quote',
+                content: {
+                  'application/json': { schema: { $ref: '#/components/schemas/CatalogQuote' } },
+                },
+              },
+              '409': {
+                description:
+                  'MERCHANT_CLOSED, MERCHANT_NOT_FOUND, CART_PRODUCTS_UNAVAILABLE, fulfillment or currency conflicts',
+              },
+            },
+          },
+        },
+        '/orders/courier/daily-summary': {
+          get: {
+            summary: 'Courier figures for one civil day',
+            security: [{ bearerAuth: [] }],
+            tags: ['Orders'],
+            parameters: [
+              {
+                name: 'date',
+                in: 'query',
+                schema: { type: 'string', format: 'date' },
+                description: 'Civil date in BUSINESS_TIME_ZONE; defaults to today there',
+              },
+              {
+                name: 'courierId',
+                in: 'query',
+                schema: { type: 'integer' },
+                description: 'Admins only; couriers always read their own figures',
+              },
+            ],
+            responses: {
+              '200': {
+                description: 'Daily figures',
+                content: {
+                  'application/json': {
+                    schema: { $ref: '#/components/schemas/CourierDailySummary' },
+                  },
+                },
+              },
+              '403': { description: 'Not a courier/admin, or another courier' },
+            },
+          },
+        },
+        '/orders/{orderId}/payment': {
+          patch: {
+            summary: 'Customer updates the payment of an order before handover',
+            description:
+              'Allowed for the customer (or an admin) while PLACED, CONFIRMED or ASSIGNED. Resolves CASH_AMOUNT_PENDING; publishes orders.order.payment_updated. The cash must cover the current total.',
+            security: [{ bearerAuth: [] }],
+            tags: ['Orders'],
+            parameters: [
+              {
+                name: 'orderId',
+                in: 'path',
+                required: true,
+                schema: { type: 'integer', format: 'int32' },
+              },
+            ],
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/UpdatePaymentRequest' },
+                },
+              },
+            },
+            responses: {
+              '200': {
+                description: 'Order with the updated payment',
+                content: { 'application/json': { schema: { $ref: '#/components/schemas/Order' } } },
+              },
+              '400': { description: 'CASH_AMOUNT_TOO_LOW' },
+              '403': { description: 'Not the customer of the order' },
+              '409': {
+                description: 'Version conflict or PAYMENT_NOT_UPDATABLE (already handed over)',
               },
             },
           },
@@ -1111,7 +1500,8 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
         '/orders/{orderId}/items': {
           patch: {
             summary: 'Add items to an order before courier assignment',
-            description: 'Items can only be added while the order is PLACED or CONFIRMED.',
+            description:
+              'Items can only be added while the order is PLACED or CONFIRMED. Added units are priced by the catalog now; existing lines keep their price (a different price creates a new line). The delivery fee does not change. A customer whose declared cash no longer covers the total must send a new payment (400 CASH_AMOUNT_TOO_LOW otherwise); when the merchant or an admin adds items the order stays CASH_AMOUNT_PENDING until the customer updates it.',
             security: [{ bearerAuth: [] }],
             tags: ['Orders'],
             parameters: [
@@ -1139,8 +1529,14 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
                   },
                 },
               },
+              '400': { description: 'CASH_AMOUNT_TOO_LOW' },
               '409': {
-                description: 'Version conflict or order is no longer PLACED/CONFIRMED',
+                description:
+                  'Version conflict, order no longer PLACED/CONFIRMED, ORDER_AMOUNTS_CHANGED (with `preview`), fulfillment or availability conflicts',
+              },
+              '428': {
+                description:
+                  'ACCEPTED_AMOUNTS_REQUIRED (with `preview`) when the rollout flag is on',
               },
             },
           },

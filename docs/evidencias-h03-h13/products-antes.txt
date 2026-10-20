@@ -1,0 +1,197 @@
+
+ RUN  v1.6.1 <baseline>/apps/products-svc
+
+stdout | _log (<baseline>/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: 🗂️ backup and recover secrets: https://dotenvx.com/ops
+
+ ❯ tests/product-fulfillment-mode.test.ts  (7 tests | 7 failed) 116ms
+   ❯ tests/product-fulfillment-mode.test.ts > catalog fulfillment mode on write (H05) > stores the canonical value for the legacy local alias
+     → expected { service_mode: 'local', …(1) } to deeply equal { durationMinutes: 30, …(1) }
+   ❯ tests/product-fulfillment-mode.test.ts > catalog fulfillment mode on write (H05) > rejects an explicit unknown value instead of enabling both modes
+     → expected 201 to be 400 // Object.is equality
+   ❯ tests/product-fulfillment-mode.test.ts > catalog fulfillment mode on write (H05) > normalizes the mode when a product is updated
+     → expected { serviceMode: 'both' } to deeply equal { serviceMode: 'BOTH' }
+   ❯ tests/product-fulfillment-mode.test.ts > catalog fulfillment mode on write (H05) > reports unknown modes as import row errors and normalizes aliases
+     → expected [ [ 'S-1', …(1) ], [ 'S-2', …(1) ] ] to deeply equal [ Array(1) ]
+   ❯ tests/product-fulfillment-mode.test.ts > catalog fulfillment mode on read (historical data) > resolves {"serviceMode":"local"} without rewriting stored metadata
+     → expected undefined to deeply equal { mode: 'PICKUP', …(2) }
+   ❯ tests/product-fulfillment-mode.test.ts > catalog fulfillment mode on read (historical data) > resolves null without rewriting stored metadata
+     → expected undefined to deeply equal { mode: 'BOTH', …(2) }
+   ❯ tests/product-fulfillment-mode.test.ts > catalog fulfillment mode on read (historical data) > resolves {"serviceMode":"anywhere"} without rewriting stored metadata
+     → expected undefined to deeply equal { mode: null, source: 'INVALID', …(1) }
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 7 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/product-fulfillment-mode.test.ts > catalog fulfillment mode on write (H05) > stores the canonical value for the legacy local alias
+AssertionError: expected { service_mode: 'local', …(1) } to deeply equal { durationMinutes: 30, …(1) }
+
+- Expected
++ Received
+
+  Object {
+    "durationMinutes": 30,
+-   "serviceMode": "PICKUP",
++   "service_mode": "local",
+  }
+
+ ❯ tests/product-fulfillment-mode.test.ts:110:53
+    108| 
+    109|     expect(response.status).toBe(201);
+    110|     expect(create.mock.calls[0]?.[0].data.metadata).toEqual({
+       |                                                     ^
+    111|       durationMinutes: 30,
+    112|       serviceMode: 'PICKUP',
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/7]⎯
+
+ FAIL  tests/product-fulfillment-mode.test.ts > catalog fulfillment mode on write (H05) > rejects an explicit unknown value instead of enabling both modes
+AssertionError: expected 201 to be 400 // Object.is equality
+
+- Expected
++ Received
+
+- 400
++ 201
+
+ ❯ tests/product-fulfillment-mode.test.ts:127:29
+    125|       .send(createBody({ serviceMode: 'anywhere' }));
+    126| 
+    127|     expect(response.status).toBe(400);
+       |                             ^
+    128|     expect(response.text).toContain('serviceMode');
+    129|     expect(create).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/7]⎯
+
+ FAIL  tests/product-fulfillment-mode.test.ts > catalog fulfillment mode on write (H05) > normalizes the mode when a product is updated
+AssertionError: expected { serviceMode: 'both' } to deeply equal { serviceMode: 'BOTH' }
+
+- Expected
++ Received
+
+  Object {
+-   "serviceMode": "BOTH",
++   "serviceMode": "both",
+  }
+
+ ❯ tests/product-fulfillment-mode.test.ts:139:53
+    137| 
+    138|     expect(response.status).toBe(200);
+    139|     expect(update.mock.calls[0]?.[0].data.metadata).toEqual({ serviceM…
+       |                                                     ^
+    140|   });
+    141| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/7]⎯
+
+ FAIL  tests/product-fulfillment-mode.test.ts > catalog fulfillment mode on write (H05) > reports unknown modes as import row errors and normalizes aliases
+AssertionError: expected [ [ 'S-1', …(1) ], [ 'S-2', …(1) ] ] to deeply equal [ Array(1) ]
+
+- Expected
++ Received
+
+  Array [
+    Array [
+      "S-1",
+      Object {
+-       "serviceMode": "PICKUP",
++       "serviceMode": "local",
++     },
++   ],
++   Array [
++     "S-2",
++     Object {
++       "serviceMode": "domicilio",
+      },
+    ],
+  ]
+
+ ❯ tests/product-fulfillment-mode.test.ts:168:61
+    166|     const result = await parseProductImportWorkbook(Buffer.from(await …
+    167| 
+    168|     expect(result.rows.map(row => [row.sku, row.metadata])).toEqual([
+       |                                                             ^
+    169|       ['S-1', { serviceMode: 'PICKUP' }],
+    170|     ]);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/7]⎯
+
+ FAIL  tests/product-fulfillment-mode.test.ts > catalog fulfillment mode on read (historical data) > resolves {"serviceMode":"local"} without rewriting stored metadata
+AssertionError: expected undefined to deeply equal { mode: 'PICKUP', …(2) }
+
+- Expected: 
+Object {
+  "fulfillmentTypes": Array [
+    "PICKUP",
+  ],
+  "mode": "PICKUP",
+  "source": "EXPLICIT",
+}
+
++ Received: 
+undefined
+
+ ❯ tests/product-fulfillment-mode.test.ts:187:35
+    185|   ])('resolves %j without rewriting stored metadata', (metadata, fulfi…
+    186|     const presented = presentProduct(storedProduct(metadata));
+    187|     expect(presented.fulfillment).toEqual(fulfillment);
+       |                                   ^
+    188|     expect(presented.metadata).toEqual(metadata);
+    189|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/7]⎯
+
+ FAIL  tests/product-fulfillment-mode.test.ts > catalog fulfillment mode on read (historical data) > resolves null without rewriting stored metadata
+AssertionError: expected undefined to deeply equal { mode: 'BOTH', …(2) }
+
+- Expected: 
+Object {
+  "fulfillmentTypes": Array [
+    "DELIVERY",
+    "PICKUP",
+  ],
+  "mode": "BOTH",
+  "source": "DEFAULT",
+}
+
++ Received: 
+undefined
+
+ ❯ tests/product-fulfillment-mode.test.ts:187:35
+    185|   ])('resolves %j without rewriting stored metadata', (metadata, fulfi…
+    186|     const presented = presentProduct(storedProduct(metadata));
+    187|     expect(presented.fulfillment).toEqual(fulfillment);
+       |                                   ^
+    188|     expect(presented.metadata).toEqual(metadata);
+    189|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/7]⎯
+
+ FAIL  tests/product-fulfillment-mode.test.ts > catalog fulfillment mode on read (historical data) > resolves {"serviceMode":"anywhere"} without rewriting stored metadata
+AssertionError: expected undefined to deeply equal { mode: null, source: 'INVALID', …(1) }
+
+- Expected: 
+Object {
+  "fulfillmentTypes": Array [],
+  "mode": null,
+  "source": "INVALID",
+}
+
++ Received: 
+undefined
+
+ ❯ tests/product-fulfillment-mode.test.ts:187:35
+    185|   ])('resolves %j without rewriting stored metadata', (metadata, fulfi…
+    186|     const presented = presentProduct(storedProduct(metadata));
+    187|     expect(presented.fulfillment).toEqual(fulfillment);
+       |                                   ^
+    188|     expect(presented.metadata).toEqual(metadata);
+    189|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/7]⎯
+
+ Test Files  1 failed (1)
+      Tests  7 failed (7)
+   Start at  23:31:22
+   Duration  1.30s (transform 216ms, setup 15ms, collect 705ms, tests 116ms, environment 0ms, prepare 114ms)
+

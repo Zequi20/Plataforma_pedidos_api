@@ -59,10 +59,29 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
             name: { type: 'string' },
             description: { type: 'string', nullable: true },
             price: { type: 'number', format: 'float' },
-            currency: { type: 'string', example: 'PYG' },
+            currency: {
+              type: 'string',
+              example: 'PYG',
+              description:
+                'Y4pido operates only in PYG. Items stored earlier in another currency are listed unchanged but cannot be ordered.',
+            },
             available: { type: 'boolean' },
             availabilityStatus: { $ref: '#/components/schemas/ProductAvailabilityStatus' },
             metadata: { type: 'object', additionalProperties: true, nullable: true },
+            fulfillment: {
+              type: 'object',
+              description:
+                'Fulfillment resolved with the shared contract. metadata keeps the stored value; legacy values such as local are resolved here. source=INVALID means the stored value is unknown and the item cannot be ordered until it is fixed.',
+              properties: {
+                mode: { type: 'string', enum: ['DELIVERY', 'PICKUP', 'BOTH'], nullable: true },
+                source: { type: 'string', enum: ['DEFAULT', 'EXPLICIT', 'INVALID'] },
+                fulfillmentTypes: {
+                  type: 'array',
+                  items: { type: 'string', enum: ['DELIVERY', 'PICKUP'] },
+                },
+              },
+              required: ['mode', 'source', 'fulfillmentTypes'],
+            },
             createdAt: { type: 'string', format: 'date-time' },
             updatedAt: { type: 'string', format: 'date-time' },
           },
@@ -87,10 +106,20 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
             name: { type: 'string' },
             description: { type: 'string' },
             price: { type: 'number', format: 'float' },
-            currency: { type: 'string', example: 'PYG' },
+            currency: {
+              type: 'string',
+              enum: ['PYG'],
+              description:
+                'Only PYG is accepted (lowercase is normalized); other values fail with 400',
+            },
             available: { type: 'boolean' },
             availabilityStatus: { $ref: '#/components/schemas/ProductAvailabilityStatus' },
-            metadata: { type: 'object', additionalProperties: true },
+            metadata: {
+              type: 'object',
+              additionalProperties: true,
+              description:
+                'Free-form JSON. metadata.serviceMode (alias service_mode) restricts fulfillment for PRODUCT and SERVICE items: DELIVERY, PICKUP or BOTH. Accepted aliases (case-insensitive): delivery, pickup, local (= PICKUP), both. It is stored in canonical form; an unknown value is rejected with 400. Absent means no restriction. SERVICE items may also carry durationMinutes and requiresAppointment (informative: nothing is booked).',
+            },
           },
         },
         UpdateProductInput: {
@@ -102,10 +131,20 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
             name: { type: 'string' },
             description: { type: 'string' },
             price: { type: 'number', format: 'float' },
-            currency: { type: 'string', example: 'PYG' },
+            currency: {
+              type: 'string',
+              enum: ['PYG'],
+              description:
+                'Only PYG is accepted (lowercase is normalized); other values fail with 400',
+            },
             available: { type: 'boolean' },
             availabilityStatus: { $ref: '#/components/schemas/ProductAvailabilityStatus' },
-            metadata: { type: 'object', additionalProperties: true },
+            metadata: {
+              type: 'object',
+              additionalProperties: true,
+              description:
+                'Free-form JSON. metadata.serviceMode (alias service_mode) restricts fulfillment for PRODUCT and SERVICE items: DELIVERY, PICKUP or BOTH. Accepted aliases (case-insensitive): delivery, pickup, local (= PICKUP), both. It is stored in canonical form; an unknown value is rejected with 400. Absent means no restriction. SERVICE items may also carry durationMinutes and requiresAppointment (informative: nothing is booked).',
+            },
           },
         },
         ProductImportError: {

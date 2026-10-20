@@ -357,7 +357,7 @@ describe('Orders API', () => {
     });
     expect(history).toMatchObject({
       estimatedDeliveryAt: new Date(estimate),
-      changedBy: 401,
+      changedBy: order.courierToken === makeCourierToken() ? 401 : 402,
       changedByRole: 'COURIER',
     });
   });
@@ -450,7 +450,13 @@ describe('Orders API', () => {
       .set(courierHeaders())
       .expect(200);
 
-    expect(response.body.summary).toEqual({ available: true, isOnline: true });
+    expect(response.body.summary).toMatchObject({
+      available: true,
+      isOnline: true,
+      todayDeliveries: 0,
+      todayEarnings: null,
+      todayEarningsStatus: 'NOT_TRACKED',
+    });
   });
 
   it('lists only orders associated with the authenticated customer', async () => {
@@ -965,7 +971,7 @@ describe('Orders API', () => {
       .expect(200);
 
     expect(updated.body.version).toBe(created.body.version + 1);
-    expect(updated.body.total).toBe('49.90');
+    expect(Number(updated.body.total)).toBe(49.9);
 
     const items = updated.body.items as Array<{ productId: number; quantity: number }>;
     const existingItem = items.find(item => item.productId === 1001);

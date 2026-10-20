@@ -1,0 +1,39 @@
+
+ RUN  v1.6.1 <baseline>/apps/orders-svc
+
+stdout | _log (<baseline>/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: 🗂️ backup and recover secrets: https://dotenvx.com/ops
+
+ ❯ tests/integration/order-flow-corrections.pg.test.ts  (16 tests | 1 failed | 14 skipped) 270ms
+   ❯ tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > F03 · offer acceptance against cancellation > ends every race in one outcome with one history entry and one status event
+     → expected [ 200, 500 ] to deeply equal [ 200, 409 ]
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > F03 · offer acceptance against cancellation > ends every race in one outcome with one history entry and one status event
+AssertionError: expected [ 200, 500 ] to deeply equal [ 200, 409 ]
+
+- Expected
++ Received
+
+  Array [
+    200,
+-   409,
++   500,
+  ]
+
+ ❯ tests/integration/order-flow-corrections.pg.test.ts:476:50
+    474|         expect(events).toBe(1);
+    475|         if (stored.status === 'ASSIGNED') {
+    476|           expect([accept.status, cancel.status]).toEqual([200, 409]);
+       |                                                  ^
+    477|           expect(stored.courierId).toBe(501);
+    478|           expect(stored.courierOffers[0]?.status).toBe('ACCEPTED');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 1 passed | 14 skipped (16)
+   Start at  23:36:08
+   Duration  1.57s (transform 375ms, setup 47ms, collect 781ms, tests 270ms, environment 0ms, prepare 111ms)
+

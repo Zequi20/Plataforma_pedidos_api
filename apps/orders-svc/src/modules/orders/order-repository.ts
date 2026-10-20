@@ -109,23 +109,30 @@ export class OrderRepository {
     return this.getClient(client).order.delete({ where: { id } });
   }
 
+  /** Keyset page ordered by createdAt DESC, id DESC; `after` is the last row already read. */
   list(
     where: Prisma.OrderWhereInput,
-    options: { take: number; cursor?: number },
+    options: { take: number; after?: { createdAt: Date; id: number } },
     client?: TransactionClient,
   ): Prisma.PrismaPromise<OrderWithHistoryEntity[]> {
     const db = this.getClient(client);
-    const cursor = options.cursor ? { id: this.normalizeOrderId(options.cursor) } : undefined;
+    const after = options.after;
     return db.order.findMany({
-      where,
-      take: options.take,
-      orderBy: { createdAt: 'desc' },
-      ...(cursor
+      where: after
         ? {
-            skip: 1,
-            cursor,
+            AND: [
+              where,
+              {
+                OR: [
+                  { createdAt: { lt: after.createdAt } },
+                  { createdAt: after.createdAt, id: { lt: after.id } },
+                ],
+              },
+            ],
           }
-        : {}),
+        : where,
+      take: options.take,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       include: orderWithHistoryArgs.include,
     });
   }

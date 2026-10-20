@@ -155,12 +155,13 @@ export const shutdown = async () => {
   }
 
   if (httpServer) {
-    await new Promise<void>((resolve, reject) => {
-      httpServer?.close(error => {
-        if (error) reject(error);
-        else resolve();
+    if (httpServer.listening)
+      await new Promise<void>((resolve, reject) => {
+        httpServer?.close(error => {
+          if (error) reject(error);
+          else resolve();
+        });
       });
-    });
     httpServer = undefined;
     agent = undefined;
   }

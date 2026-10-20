@@ -8,11 +8,23 @@ export interface StoredIdempotentResponse {
   createdAt: string;
   isBase64Encoded?: boolean;
   requestHash?: string;
+  expiresAt?: string;
 }
 
 export interface IdempotencyStore {
   get(key: string): Promise<StoredIdempotentResponse | null>;
-  set(key: string, value: StoredIdempotentResponse, ttlSeconds: number): Promise<void>;
-  acquireLock(key: string, ttlSeconds: number): Promise<boolean>;
-  releaseLock(key: string): Promise<void>;
+  set(
+    key: string,
+    value: StoredIdempotentResponse,
+    ttlSeconds: number,
+    lockToken?: string,
+  ): Promise<void>;
+  acquireLock(key: string, ttlSeconds: number, token: string): Promise<boolean>;
+  releaseLock(key: string, token: string): Promise<void>;
+}
+
+export interface IdempotencyContext {
+  lockToken: string;
+  key: string;
+  requestHash: string;
 }

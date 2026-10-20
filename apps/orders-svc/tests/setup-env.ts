@@ -84,7 +84,12 @@ const defaultResponses = new Map<string, unknown>([
       active: true,
       sub: 401,
       roles: ['COURIER'],
-      perms: ['orders:read', 'orders:update-estimate', 'orders:update-status'],
+      perms: [
+        'orders:read',
+        'orders:update-estimate',
+        'orders:update-status',
+        'orders:respond-offer',
+      ],
       courierId: 501,
     },
   ],
@@ -114,6 +119,15 @@ const defaultResponses = new Map<string, unknown>([
       ],
     },
   ],
+]);
+
+// Fictitious merchants: 101/102 open without fee, 103 closed, 104 open with a G. 10.000 fee.
+// Tests may replace entries through globalThis.__ordersTestCatalog to simulate catalog changes.
+const merchantReferences = new Map<number, Record<string, unknown>>([
+  [101, { isOpen: true, deliveryCost: 0, autoConfirmOrders: true }],
+  [102, { isOpen: true, deliveryCost: 0, autoConfirmOrders: false }],
+  [103, { isOpen: false, deliveryCost: 7000, autoConfirmOrders: true }],
+  [104, { isOpen: true, deliveryCost: 10000, autoConfirmOrders: false }],
 ]);
 
 const catalogProducts = new Map<number, unknown>([
@@ -215,7 +229,96 @@ const catalogProducts = new Map<number, unknown>([
       availabilityStatus: 'AVAILABLE',
     },
   ],
+  [
+    1008,
+    {
+      id: 1008,
+      merchantId: 103,
+      type: 'PRODUCT',
+      sku: 'SKU-CLOSED-1008',
+      name: 'Closed merchant item',
+      price: 20000,
+      currency: 'PYG',
+      available: true,
+      availabilityStatus: 'AVAILABLE',
+    },
+  ],
+  [
+    1009,
+    {
+      id: 1009,
+      merchantId: 104,
+      type: 'PRODUCT',
+      sku: 'SKU-FEE-1009',
+      name: 'Fee merchant item',
+      price: 20000,
+      currency: 'PYG',
+      available: true,
+      availabilityStatus: 'AVAILABLE',
+    },
+  ],
+  [
+    1010,
+    {
+      id: 1010,
+      merchantId: 104,
+      type: 'PRODUCT',
+      sku: 'SKU-USD-1010',
+      name: 'USD item',
+      price: 15,
+      currency: 'USD',
+      available: true,
+      availabilityStatus: 'AVAILABLE',
+    },
+  ],
+  [
+    1011,
+    {
+      id: 1011,
+      merchantId: 104,
+      type: 'PRODUCT',
+      sku: 'SKU-UNIT-1011',
+      name: 'Unit price item',
+      price: 5000,
+      currency: 'PYG',
+      available: true,
+      availabilityStatus: 'AVAILABLE',
+    },
+  ],
+  [
+    1012,
+    {
+      id: 1012,
+      merchantId: 101,
+      type: 'SERVICE',
+      sku: 'SERVICE-LOCAL-1012',
+      name: 'Legacy local service',
+      price: 40,
+      currency: 'PYG',
+      available: true,
+      availabilityStatus: 'AVAILABLE',
+      metadata: { serviceMode: 'local', durationMinutes: 45, requiresAppointment: true },
+    },
+  ],
+  [
+    1013,
+    {
+      id: 1013,
+      merchantId: 101,
+      type: 'PRODUCT',
+      sku: 'PRODUCT-UNKNOWN-1013',
+      name: 'Unknown mode product',
+      price: 11,
+      currency: 'PYG',
+      available: true,
+      availabilityStatus: 'AVAILABLE',
+      metadata: { serviceMode: 'anywhere' },
+    },
+  ],
 ]);
+
+(globalThis as Record<string, unknown>).__ordersTestCatalog = catalogProducts;
+(globalThis as Record<string, unknown>).__ordersTestMerchants = merchantReferences;
 
 type FetchInput = string | URL | Request;
 
@@ -270,6 +373,10 @@ vi.stubGlobal('fetch', async (input: FetchInput, init?: RequestInit) => {
         return {};
       }
     })();
+    // Merchant 105 simulates an auth-svc failure: a failed lookup must never mean "open".
+    if (body.merchantIds?.includes(105)) {
+      return new Response(JSON.stringify({ title: 'lookup failed' }), { status: 500 });
+    }
     const courierUserIds = new Map<number, number>([
       [501, 401],
       [502, 402],
@@ -278,11 +385,10 @@ vi.stubGlobal('fetch', async (input: FetchInput, init?: RequestInit) => {
     return new Response(
       JSON.stringify({
         users: (body.userIds ?? []).map(id => ({ id })),
-        merchants: (body.merchantIds ?? []).map(id => ({
-          id,
-          userId: id + 200,
-          autoConfirmOrders: id === 101,
-        })),
+        merchants: (body.merchantIds ?? []).flatMap(id => {
+          const merchant = merchantReferences.get(id);
+          return merchant ? [{ id, userId: id + 200, ...merchant }] : [];
+        }),
         couriers: (body.allCouriers
           ? Array.from(courierUserIds.keys())
           : (body.courierIds ?? [])

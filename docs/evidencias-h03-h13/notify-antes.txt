@@ -1,0 +1,90 @@
+
+ RUN  v1.6.1 <baseline>/apps/notify-svc
+
+ ❯ tests/unit/template-builder.test.ts  (18 tests | 3 failed) 19ms
+   ❯ tests/unit/template-builder.test.ts > order notification templates > payment pending after a total change (H08) > asks the customer to update cash when a custom price exceeds it
+     → expected 'El precio final de tu pedido es 50000…' to contain 'no alcanza'
+   ❯ tests/unit/template-builder.test.ts > order notification templates > payment pending after a total change (H08) > tells the customer about a merchant change and the pending cash
+     → expected [] to deeply equal [ ObjectContaining{…} ]
+   ❯ tests/unit/template-builder.test.ts > order notification templates > payment pending after a total change (H08) > sends the new cash amount to the assigned courier
+     → expected [] to deeply equal [ ObjectContaining{…} ]
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/unit/template-builder.test.ts > order notification templates > payment pending after a total change (H08) > asks the customer to update cash when a custom price exceeds it
+AssertionError: expected 'El precio final de tu pedido es 50000…' to contain 'no alcanza'
+
+- Expected
++ Received
+
+- no alcanza
++ El precio final de tu pedido es 50000 PYG.
+
+ ❯ tests/unit/template-builder.test.ts:432:29
+    430|       });
+    431| 
+    432|       expect(jobs[0]?.body).toContain('no alcanza');
+       |                             ^
+    433|       expect(jobs[0]?.data).toMatchObject({ paymentStatus: 'CASH_AMOUN…
+    434|     });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  tests/unit/template-builder.test.ts > order notification templates > payment pending after a total change (H08) > tells the customer about a merchant change and the pending cash
+AssertionError: expected [] to deeply equal [ ObjectContaining{…} ]
+
+- Expected
++ Received
+
+- Array [
+-   ObjectContaining {
+-     "body": StringContaining "25000 PYG",
+-     "template": "order.items_updated.payment_pending.customer",
+-     "userId": 201,
+-   },
+- ]
++ Array []
+
+ ❯ tests/unit/template-builder.test.ts:450:20
+    448|       });
+    449| 
+    450|       expect(jobs).toEqual([
+       |                    ^
+    451|         expect.objectContaining({
+    452|           userId: 201,
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  tests/unit/template-builder.test.ts > order notification templates > payment pending after a total change (H08) > sends the new cash amount to the assigned courier
+AssertionError: expected [] to deeply equal [ ObjectContaining{…} ]
+
+- Expected
++ Received
+
+- Array [
+-   ObjectContaining {
+-     "data": ObjectContaining {
+-       "cashAmount": "30000",
+-       "changeDue": "5000",
+-     },
+-     "template": "order.payment_updated.courier",
+-     "userId": 401,
+-   },
+- ]
++ Array []
+
+ ❯ tests/unit/template-builder.test.ts:489:20
+    487|       });
+    488| 
+    489|       expect(jobs).toEqual([
+       |                    ^
+    490|         expect.objectContaining({
+    491|           userId: 401,
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 15 passed (18)
+   Start at  23:31:24
+   Duration  818ms (transform 201ms, setup 46ms, collect 266ms, tests 19ms, environment 0ms, prepare 154ms)
+

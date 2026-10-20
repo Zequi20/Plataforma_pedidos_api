@@ -308,27 +308,27 @@ El backend calcula el envío con el `deliveryCost` del comercio para delivery, y
 
 ### Antes de confirmar
 
-- Envío a mostrar = `merchant.deliveryCost` (de `GET /merchants/{id}`, con o sin sesión) si es delivery, o `0` si es retiro. **Eliminar el `7000` fijo.**
-- Total a mostrar = suma de los ítems + envío. Botón sugerido: **"Confirmar pedido · Gs. 57.000"**.
-- Si `deliveryCost` es 0, mostrar "Envío gratis".
+> Actualizado el 19/10/2026 (H04/H06). El contrato completo está en [correcciones-h03-h13-f01-f05.md](correcciones-h03-h13-f01-f05.md#1-compromiso-de-compra-h04-h06-h12).
 
-> El `deliveryCost` de cada comercio arranca en 0. Si operaciones no lo carga, todos los comercios van a mostrar envío gratis.
+- Pedir `POST /api/v1/orders/quote` con el carrito y la modalidad. Mostrar `subtotal`, `deliveryFee`, `total` y `currency` de esa respuesta. **Eliminar el `7000` fijo** y no recalcular totales en la app.
+- Si `deliveryFee` es `"0"` en delivery, mostrar "Envío gratis".
+- La cotización también rechaza comercio cerrado (`MERCHANT_CLOSED`), productos no disponibles y modalidades incompatibles, para avisar antes del botón final.
 
 ### Al crear el pedido
 
-Enviar el envío que se le mostró al usuario:
+Enviar los importes que el cliente aceptó, y el `unitPrice` visto por ítem:
 
 ```json
-{ "merchantId": 101, "fulfillmentType": "DELIVERY", "deliveryFee": 7000, "...": "..." }
+{
+  "merchantId": 101,
+  "fulfillmentType": "DELIVERY",
+  "items": [{ "productId": 1, "quantity": 2, "unitPrice": 10000 }],
+  "acceptedAmounts": { "subtotal": 20000, "deliveryFee": 10000, "total": 30000, "currency": "PYG" },
+  "...": "..."
+}
 ```
 
-Si el envío cambió mientras tanto, la respuesta es `409`:
-
-```json
-{ "title": "Delivery fee changed", "status": 409, "deliveryFee": 9000, "...": "..." }
-```
-
-En ese caso, actualizar el total con el `deliveryFee` de la respuesta y pedir que confirme de nuevo: "El costo de envío cambió a Gs. 9.000." Si la app no manda `deliveryFee`, no hay verificación y se cobra el valor vigente.
+Si algún importe cambió, no se crea el pedido y la respuesta es `409` con `code: "ORDER_AMOUNTS_CHANGED"`, la lista `changes` y la cotización vigente en `quote`. Conservar el carrito, mostrar el nuevo total y pedir que lo confirme otra vez; reenviar con los importes nuevos. Un 409 no deja nada reservado: se puede reutilizar la misma `Idempotency-Key` con el cuerpo actualizado. El campo `deliveryFee` de primer nivel sigue aceptado como alias, y el 409 conserva `deliveryFee` para versiones anteriores de la app.
 
 ### En la respuesta del pedido
 
@@ -498,7 +498,7 @@ Flujo:
 - [ ] Registro sin `role` ni `merchantId`.
 
 **Checkout**
-- [ ] Envío desde `merchant.deliveryCost` (0 en retiro), sin el `7000` fijo, y `deliveryFee` enviado con manejo del 409.
+- [ ] Importes desde `POST /orders/quote`, sin el `7000` fijo, y `acceptedAmounts` enviado con manejo del 409 `ORDER_AMOUNTS_CHANGED`.
 - [ ] `subtotal`, `deliveryFee` y `total` tomados del pedido en confirmación, seguimiento e historial.
 - [ ] Dirección con pin, texto legible, referencia y teléfono precargado.
 - [ ] Método de pago y "¿con cuánto pagás?", con manejo de `Cash amount too low`.

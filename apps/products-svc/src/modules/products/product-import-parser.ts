@@ -4,6 +4,8 @@ import type { Buffer as NodeBuffer } from 'node:buffer';
 import { z } from 'zod';
 
 import type { ImportProductRowInput, ProductImportError } from './product-service';
+import { catalogCurrencySchema } from './catalog-currency';
+import { catalogMetadataSchema } from './catalog-metadata';
 
 const EXPECTED_HEADERS = ['sku', 'name', 'description', 'price', 'currency', 'available', 'type', 'metadata'] as const;
 
@@ -82,16 +84,13 @@ const importProductRowSchema = z.object({
   name: z.preprocess(parseOptionalString, z.string().min(1).max(255)),
   description: z.preprocess(parseOptionalString, z.string().max(2000).optional()),
   price: z.preprocess(parsePrice, z.number().positive()),
-  currency: z.preprocess(
-    value => parseOptionalString(value)?.toUpperCase(),
-    z.string().length(3)
-  ),
+  currency: z.preprocess(value => parseOptionalString(value), catalogCurrencySchema),
   available: z.preprocess(parseAvailable, z.boolean().optional()),
   type: z.preprocess(
     value => parseOptionalString(value)?.toUpperCase(),
     z.nativeEnum(CatalogItemType).optional()
   ),
-  metadata: z.preprocess(parseMetadata, z.record(z.string(), z.unknown()).optional())
+  metadata: z.preprocess(parseMetadata, catalogMetadataSchema.optional())
 });
 
 export interface ProductImportParseResult {

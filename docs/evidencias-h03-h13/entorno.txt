@@ -1,0 +1,2 @@
+PostgreSQL: postgres (PostgreSQL) 18.4 @127.0.0.1:55441
+Redis: Redis server v=7.2.5 @127.0.0.1:56391 (db 15 orders, 13 auth, 12 notify)

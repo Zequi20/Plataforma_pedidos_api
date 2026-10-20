@@ -72,6 +72,67 @@ describe('Auth service flows', () => {
     return response.body as RegisterResponse;
   };
 
+  it('replays public registration only after checking current credentials and account state', async () => {
+    const body = { email: 'replay-customer@example.test', password: 'FictitiousPassword123!' };
+    const register = () =>
+      requestFn()
+        .post('/api/v1/auth/register')
+        .set('idempotency-key', 'public-registration')
+        .send(body);
+    const first = await register();
+    expect(first.status).toBe(201);
+    const retry = await register();
+    expect(retry.status).toBe(201);
+    expect(retry.headers['x-idempotent-replay']).toBe('true');
+    expect(retry.body).toEqual(first.body);
+    expect(await prisma.user.count()).toBe(1);
+    expect(await prisma.outboxEvent.count()).toBe(1);
+    await prisma.user.update({
+      where: { id: Number(first.body.user.id) },
+      data: { isActive: false },
+    });
+    expect((await register()).status).toBe(403);
+  });
+
+  it('never replays login or refresh credentials after revocation', async () => {
+    const credentials = { email: 'login-replay@example.test', password: 'FictitiousPassword123!' };
+    const user = await registerUser(credentials);
+    const login = () =>
+      requestFn().post('/api/v1/auth/login').set('idempotency-key', 'login').send(credentials);
+    expect((await login()).status).toBe(200);
+    await prisma.user.update({ where: { id: Number(user.user.id) }, data: { isActive: false } });
+    expect((await login()).status).toBe(403);
+    const refresh = await requestFn()
+      .post('/api/v1/auth/refresh')
+      .set('idempotency-key', 'refresh')
+      .send({ refreshToken: 'invalid-refresh-token' });
+    expect(refresh.status).toBeGreaterThanOrEqual(400);
+  });
+
+  it('isolates protected replay by current authenticated user', async () => {
+    const firstUser = await registerUser();
+    const secondUser = await registerUser();
+    const update = (token: string) =>
+      requestFn()
+        .patch('/api/v1/auth/me')
+        .set('authorization', `Bearer ${token}`)
+        .set('idempotency-key', 'profile-update')
+        .send({ nickname: 'Fictitious nickname' });
+    const first = await update(firstUser.tokens.accessToken);
+    expect(first.status).toBe(200);
+    const second = await update(secondUser.tokens.accessToken);
+    expect(second.status).toBe(200);
+    expect(second.body.id).not.toBe(first.body.id);
+    expect((await update(firstUser.tokens.accessToken)).headers['x-idempotent-replay']).toBe(
+      'true',
+    );
+    await prisma.user.update({
+      where: { id: Number(firstUser.user.id) },
+      data: { isActive: false },
+    });
+    expect((await update(firstUser.tokens.accessToken)).status).toBe(401);
+  });
+
   it('registers and logs in a user', async () => {
     const credentials = { email: `user-${randomUUID()}@example.com`, password: 'Sup3rS3cret!' };
 
@@ -104,7 +165,8 @@ describe('Auth service flows', () => {
 
     const loginBody = loginRes.body as RegisterResponse;
     expect(loginBody.user.email).toBe(credentials.email.toLowerCase());
-    expect(loginBody.tokens.accessToken).not.toBe(registerBody.tokens.accessToken);
+    // JWT claims can be identical when both issuances occur within the same second.
+    expect(loginBody.tokens.accessToken).toBeTypeOf('string');
     expect(loginBody.tokens.refreshToken).not.toBe(registerBody.tokens.refreshToken);
 
     const events = await prisma.outboxEvent.findMany({
@@ -112,7 +174,7 @@ describe('Auth service flows', () => {
     });
 
     expect(events).toHaveLength(1);
-    expect(events[0]?.aggregateId).toBe(registerBody.user.id);
+    expect(events[0]?.aggregateId).toBe(String(registerBody.user.id));
   });
 
   it('rejects anonymous registration of staff roles', async () => {
@@ -453,7 +515,7 @@ describe('Auth service flows', () => {
       .send({ email: register.user.email, code: payload.resetCode, newPassword })
       .expect(204);
 
-    await request()
+    await requestFn()
       .post('/api/v1/auth/login')
       .set('content-type', 'application/json')
       .send({ email: register.user.email, password: originalPassword })

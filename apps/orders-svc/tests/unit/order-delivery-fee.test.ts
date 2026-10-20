@@ -49,6 +49,7 @@ const baseOrder = (overrides: Record<string, unknown> = {}) => ({
 
 const buildService = (order: ReturnType<typeof baseOrder>) => {
   const transaction = {
+    $executeRaw: vi.fn(),
     order: {
       create: vi.fn().mockResolvedValue(order),
       findUnique: vi.fn().mockResolvedValue(order),

@@ -1,0 +1,227 @@
+# Pruebas de la decisión PYG/remuneración contra el estado del 19/10 (antes de aplicarla)
+
+ RUN  v1.6.1 <scratchpad>/baseline2/apps/orders-svc
+
+stdout | _log (<scratchpad>/baseline2/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: ⚙️  specify custom .env file path with { path: '/custom/path/.env' }
+
+ × tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > H12 · PYG only > keeps a historical USD order unchanged but does not let it grow
+   → expected 200 to be 409 // Object.is equality
+ × tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > H13 · courier daily figures > counts every effective delivery of the Asunción civil day, not a page
+   → expected { courierId: 501, …(7) } to match object { courierId: 501, …(6) }
+(1 matching property omitted from actual)
+ × tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > H13 · courier daily figures > exposes today in the dashboard summary with earnings pending
+   → expected { available: true, …(6) } to match object { todayDeliveries: 1, …(3) }
+(10 matching properties omitted from actual)
+stdout | _log (<scratchpad>/baseline2/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: ⚙️  override existing env vars with { override: true }
+
+ ✓ tests/unit/order-flow-corrections.test.ts > H04/H06/H12 · catalog checkout guards > rejects a USD catalog item for DELIVERY without creating anything
+ × tests/unit/order-flow-corrections.test.ts > H04/H06/H12 · catalog checkout guards > rejects a USD catalog item for PICKUP without creating anything
+   → expected 200 to be 409 // Object.is equality
+ × tests/unit/order-flow-corrections.test.ts > H04/H06/H12 · catalog checkout guards > rejects a requested currency other than PYG
+   → expected 'CURRENCY_MISMATCH' to be 'CURRENCY_NOT_SUPPORTED' // Object.is equality
+ ✓ tests/unit/order-flow-corrections.test.ts > H04/H06/H12 · catalog checkout guards > rejects a custom order labelled in another currency
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 5 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > H12 · PYG only > keeps a historical USD order unchanged but does not let it grow
+AssertionError: expected 200 to be 409 // Object.is equality
+
+- Expected
++ Received
+
+- 409
++ 200
+
+ ❯ tests/integration/order-flow-corrections.pg.test.ts:363:27
+    361|         .set(auth('customer-token'))
+    362|         .send({ expectedVersion: 0, items: [{ productId: 1010, quantit…
+    363|       expect(grow.status).toBe(409);
+       |                           ^
+    364|       expect(grow.body.code).toBe('CURRENCY_NOT_SUPPORTED');
+    365|       const stored = await prisma.order.findUniqueOrThrow({ where: { i…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/5]⎯
+
+ FAIL  tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > H13 · courier daily figures > counts every effective delivery of the Asunción civil day, not a page
+AssertionError: expected { courierId: 501, …(7) } to match object { courierId: 501, …(6) }
+(1 matching property omitted from actual)
+
+- Expected
++ Received
+
+  Object {
+    "courierEarnings": Object {
+      "amount": null,
+-     "status": "NOT_TRACKED",
++     "status": "NOT_DEFINED",
+    },
+    "courierId": 501,
+    "date": "2026-10-19",
+    "deliveredCount": 49,
+    "from": "2026-10-19T03:00:00.000Z",
+    "timeZone": "America/Asuncion",
+    "to": "2026-10-20T03:00:00.000Z",
+  }
+
+ ❯ tests/integration/order-flow-corrections.pg.test.ts:618:29
+    616|         .set(auth('courier-token'));
+    617|       expect(response.status).toBe(200);
+    618|       expect(response.body).toMatchObject({
+       |                             ^
+    619|         courierId: 501,
+    620|         date: '2026-10-19',
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/5]⎯
+
+ FAIL  tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > H13 · courier daily figures > exposes today in the dashboard summary with earnings pending
+AssertionError: expected { available: true, …(6) } to match object { todayDeliveries: 1, …(3) }
+(10 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  Object {
+    "currency": "PYG",
+    "todayDeliveries": 1,
+    "todayEarnings": null,
+-   "todayEarningsStatus": "NOT_TRACKED",
++   "todayEarningsStatus": "NOT_DEFINED",
+  }
+
+ ❯ tests/integration/order-flow-corrections.pg.test.ts:657:33
+    655|       const list = await request(app).get('/api/v1/orders?limit=1').se…
+    656|       expect(list.status).toBe(200);
+    657|       expect(list.body.summary).toMatchObject({
+       |                                 ^
+    658|         todayDeliveries: 1,
+    659|         todayEarnings: null,
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/5]⎯
+
+ FAIL  tests/unit/order-flow-corrections.test.ts > H04/H06/H12 · catalog checkout guards > rejects a USD catalog item for PICKUP without creating anything
+AssertionError: expected 200 to be 409 // Object.is equality
+
+- Expected
++ Received
+
+- 409
++ 200
+
+ ❯ tests/unit/order-flow-corrections.test.ts:540:33
+    538|           items: [{ productId: 1010, quantity: 1 }],
+    539|         });
+    540|         expect(response.status).toBe(409);
+       |                                 ^
+    541|         expect(response.body).toMatchObject({
+    542|           code: 'CURRENCY_NOT_SUPPORTED',
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/5]⎯
+
+ FAIL  tests/unit/order-flow-corrections.test.ts > H04/H06/H12 · catalog checkout guards > rejects a requested currency other than PYG
+AssertionError: expected 'CURRENCY_MISMATCH' to be 'CURRENCY_NOT_SUPPORTED' // Object.is equality
+
+- Expected
++ Received
+
+- CURRENCY_NOT_SUPPORTED
++ CURRENCY_MISMATCH
+
+ ❯ tests/unit/order-flow-corrections.test.ts:560:32
+    558|     });
+    559|     expect(response.status).toBe(409);
+    560|     expect(response.body.code).toBe('CURRENCY_NOT_SUPPORTED');
+       |                                ^
+    561|   });
+    562| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/5]⎯
+
+ Test Files  2 failed (2)
+      Tests  5 failed | 2 passed | 40 skipped (47)
+   Start at  00:36:38
+   Duration  2.90s (transform 563ms, setup 67ms, collect 1.71s, tests 568ms, environment 0ms, prepare 223ms)
+
+
+ RUN  v1.6.1 <scratchpad>/baseline2/apps/products-svc
+
+stdout | _log (<scratchpad>/baseline2/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: 🔐 encrypt with Dotenvx: https://dotenvx.com
+
+ × tests/product-fulfillment-mode.test.ts > catalog currency (H12: Y4pido operates only in PYG) > normalizes pyg and rejects other currencies on create and update
+   → expected 201 to be 400 // Object.is equality
+ × tests/product-fulfillment-mode.test.ts > catalog currency (H12: Y4pido operates only in PYG) > reports other currencies as import row errors
+   → expected [ [ 'C-1', 'PYG' ], [ 'C-2', 'USD' ] ] to deeply equal [ [ 'C-1', 'PYG' ] ]
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/product-fulfillment-mode.test.ts > catalog currency (H12: Y4pido operates only in PYG) > normalizes pyg and rejects other currencies on create and update
+AssertionError: expected 201 to be 400 // Object.is equality
+
+- Expected
++ Received
+
+- 400
++ 201
+
+ ❯ tests/product-fulfillment-mode.test.ts:204:24
+    202|       .post('/api/v1/products')
+    203|       .send({ ...createBody({}), currency: 'USD' });
+    204|     expect(usd.status).toBe(400);
+       |                        ^
+    205|     expect(usd.text).toContain('PYG');
+    206|     expect(create).toHaveBeenCalledTimes(1);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  tests/product-fulfillment-mode.test.ts > catalog currency (H12: Y4pido operates only in PYG) > reports other currencies as import row errors
+AssertionError: expected [ [ 'C-1', 'PYG' ], [ 'C-2', 'USD' ] ] to deeply equal [ [ 'C-1', 'PYG' ] ]
+
+- Expected
++ Received
+
+  Array [
+    Array [
+      "C-1",
+      "PYG",
+    ],
++   Array [
++     "C-2",
++     "USD",
++   ],
+  ]
+
+ ❯ tests/product-fulfillment-mode.test.ts:230:61
+    228|     const result = await parseProductImportWorkbook(Buffer.from(await …
+    229| 
+    230|     expect(result.rows.map(row => [row.sku, row.currency])).toEqual([[…
+       |                                                             ^
+    231|     expect(result.errors).toEqual([expect.objectContaining({ row: 3, f…
+    232|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 7 skipped (9)
+   Start at  00:36:42
+   Duration  1.65s (transform 300ms, setup 18ms, collect 853ms, tests 110ms, environment 0ms, prepare 155ms)
+
+
+ RUN  v1.6.1 <scratchpad>/baseline2/packages/shared
+
+ ❯ tests/currency.test.ts  (0 test)
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/currency.test.ts [ tests/currency.test.ts ]
+Error: Failed to load url ../src/money/currency (resolved id: ../src/money/currency) in <scratchpad>/baseline2/packages/shared/tests/currency.test.ts. Does the file exist?
+ ❯ loadAndTransform ../../node_modules/.pnpm/vite@5.4.21_@types+node@22.19.3/node_modules/vite/dist/node/chunks/dep-BK3b2jBa.js:51969:17
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+ Test Files  1 failed (1)
+      Tests  no tests
+   Start at  00:36:44
+   Duration  712ms (transform 47ms, setup 0ms, collect 0ms, tests 0ms, environment 0ms, prepare 127ms)
+

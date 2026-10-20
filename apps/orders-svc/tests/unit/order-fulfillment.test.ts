@@ -80,11 +80,25 @@ describe('order fulfillment compatibility', () => {
   });
 
   it('keeps both fulfillment types when service mode is unrestricted', () => {
-    const products = [product(1, 'PRODUCT'), product(2, 'SERVICE', 'DELIVERY_PICKUP')];
+    const products = [product(1, 'PRODUCT'), product(2, 'SERVICE', 'both')];
 
     expect(compatibleOrderFulfillmentTypes(products)).toEqual([
       OrderFulfillmentType.DELIVERY,
       OrderFulfillmentType.PICKUP,
     ]);
+  });
+
+  // H05: an unknown explicit value used to fall back to "both" and enable delivery.
+  it('enables no fulfillment type for an unknown explicit mode', () => {
+    const products = [product(1, 'PRODUCT'), product(2, 'SERVICE', 'DELIVERY_PICKUP')];
+
+    expect(compatibleOrderFulfillmentTypes(products)).toEqual([]);
+    expect(() =>
+      assertOrderFulfillmentCompatibility(products, OrderFulfillmentType.DELIVERY),
+    ).toThrow(
+      expect.objectContaining({
+        extensions: expect.objectContaining({ code: 'PRODUCT_FULFILLMENT_MODE_INVALID' }),
+      }),
+    );
   });
 });

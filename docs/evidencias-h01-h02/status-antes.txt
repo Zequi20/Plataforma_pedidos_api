@@ -1,0 +1,170 @@
+
+ RUN  v1.6.1 /tmp/h01-h02-type-baseline/apps/orders-svc
+
+ ❯ tests/unit/order-customer-cancellation.test.ts  (8 tests | 4 failed) 24ms
+   ❯ tests/unit/order-customer-cancellation.test.ts > same-status authorization (H01) > rejects unrelated [ 'COURIER' ] before returning the unchanged order
+     → promise resolved "{ id: 8001, customerId: 201, …(18) }" instead of rejecting
+   ❯ tests/unit/order-customer-cancellation.test.ts > same-status authorization (H01) > rejects unrelated [ 'MERCHANT' ] before returning the unchanged order
+     → promise resolved "{ id: 8001, customerId: 201, …(18) }" instead of rejecting
+   ❯ tests/unit/order-customer-cancellation.test.ts > same-status authorization (H01) > rejects unrelated [ 'CUSTOMER' ] before returning the unchanged order
+     → promise resolved "{ id: 8001, customerId: 201, …(18) }" instead of rejecting
+   ❯ tests/unit/order-customer-cancellation.test.ts > same-status authorization (H01) > repeats an own completed cancellation with an old version without effects
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "8001",
+      "orders.updated",
+      Object {
+        "courierId": null,
+        "customerId": 201,
+        "estimatedDeliveryAt": "2026-10-15T12:30:00.000Z",
+        "id": "8001",
+        "merchantId": 101,
+        "snapshot": Object {
+          "history": Array [],
+          "order": Object {
+            "address": "Av. Principal 123",
+            "courierId": null,
+            "createdAt": 2026-10-15T12:00:00.000Z,
+            "currency": "PYG",
+            "customRequest": null,
+            "customerId": 201,
+            "estimatedDeliveryAt": 2026-10-15T12:30:00.000Z,
+            "estimatedDeliveryCost": null,
+            "fulfillmentType": "DELIVERY",
+            "id": 8001,
+            "items": Array [],
+            "merchantId": 101,
+            "notes": null,
+            "orderType": "CATALOG",
+            "priceStatus": "CONFIRMED",
+            "status": "CANCELED",
+            "statusHistory": Array [],
+            "total": null,
+            "updatedAt": 2026-10-15T12:00:00.000Z,
+            "version": 1,
+          },
+        },
+        "status": "CANCELED",
+        "updatedAt": "2026-10-15T12:00:00.000Z",
+        "version": 1,
+      },
+    ]
+
+
+Number of calls: 1
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 4 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/unit/order-customer-cancellation.test.ts > same-status authorization (H01) > rejects unrelated [ 'COURIER' ] before returning the unchanged order
+ FAIL  tests/unit/order-customer-cancellation.test.ts > same-status authorization (H01) > rejects unrelated [ 'MERCHANT' ] before returning the unchanged order
+ FAIL  tests/unit/order-customer-cancellation.test.ts > same-status authorization (H01) > rejects unrelated [ 'CUSTOMER' ] before returning the unchanged order
+AssertionError: promise resolved "{ id: 8001, customerId: 201, …(18) }" instead of rejecting
+
+- Expected
++ Received
+
+- [Error: rejected promise]
++ Object {
++   "address": "Av. Principal 123",
++   "courierId": null,
++   "createdAt": 2026-10-15T12:00:00.000Z,
++   "currency": "PYG",
++   "customRequest": null,
++   "customerId": 201,
++   "estimatedDeliveryAt": 2026-10-15T12:30:00.000Z,
++   "estimatedDeliveryCost": null,
++   "fulfillmentType": "DELIVERY",
++   "id": 8001,
++   "items": Array [],
++   "merchantId": 101,
++   "notes": null,
++   "orderType": "CATALOG",
++   "priceStatus": "CONFIRMED",
++   "status": "PLACED",
++   "statusHistory": Array [],
++   "total": null,
++   "updatedAt": 2026-10-15T12:00:00.000Z,
++   "version": 0,
++ }
+
+ ❯ tests/unit/order-customer-cancellation.test.ts:164:5
+    162|         actorRoles: [...actor.actorRoles],
+    163|       }),
+    164|     ).rejects.toMatchObject({ status: 403 });
+       |     ^
+    165|     expect(transaction.order.update).not.toHaveBeenCalled();
+    166|     expect(gateway.emitToOrder).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/4]⎯
+
+ FAIL  tests/unit/order-customer-cancellation.test.ts > same-status authorization (H01) > repeats an own completed cancellation with an old version without effects
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "8001",
+      "orders.updated",
+      Object {
+        "courierId": null,
+        "customerId": 201,
+        "estimatedDeliveryAt": "2026-10-15T12:30:00.000Z",
+        "id": "8001",
+        "merchantId": 101,
+        "snapshot": Object {
+          "history": Array [],
+          "order": Object {
+            "address": "Av. Principal 123",
+            "courierId": null,
+            "createdAt": 2026-10-15T12:00:00.000Z,
+            "currency": "PYG",
+            "customRequest": null,
+            "customerId": 201,
+            "estimatedDeliveryAt": 2026-10-15T12:30:00.000Z,
+            "estimatedDeliveryCost": null,
+            "fulfillmentType": "DELIVERY",
+            "id": 8001,
+            "items": Array [],
+            "merchantId": 101,
+            "notes": null,
+            "orderType": "CATALOG",
+            "priceStatus": "CONFIRMED",
+            "status": "CANCELED",
+            "statusHistory": Array [],
+            "total": null,
+            "updatedAt": 2026-10-15T12:00:00.000Z,
+            "version": 1,
+          },
+        },
+        "status": "CANCELED",
+        "updatedAt": "2026-10-15T12:00:00.000Z",
+        "version": 1,
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ tests/unit/order-customer-cancellation.test.ts:186:37
+    184|     expect(transaction.courierOffer.findMany).not.toHaveBeenCalled();
+    185|     expect(transaction.automaticAssignmentJob.deleteMany).not.toHaveBe…
+    186|     expect(gateway.emitToOrder).not.toHaveBeenCalled();
+       |                                     ^
+    187|   });
+    188| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/4]⎯
+
+ Test Files  1 failed (1)
+      Tests  4 failed | 4 passed (8)
+   Start at  22:48:21
+   Duration  921ms (transform 302ms, setup 80ms, collect 356ms, tests 24ms, environment 0ms, prepare 146ms)
+

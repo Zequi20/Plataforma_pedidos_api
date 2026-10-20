@@ -1,0 +1,99 @@
+
+ RUN  v1.6.1 /home/epereira/Documentos/repos/Y4pido-api/apps/orders-svc
+
+ ❯ tests/unit/idempotency-middleware.test.ts  (5 tests | 4 failed) 68ms
+   ❯ tests/unit/idempotency-middleware.test.ts > shared idempotency middleware H02 > never replays a private response without an authenticated identity
+     → expected 201 to be 401 // Object.is equality
+   ❯ tests/unit/idempotency-middleware.test.ts > shared idempotency middleware H02 > isolates users and operations, and conflicts only within their own operation
+     → expected 1 to be 2 // Object.is equality
+   ❯ tests/unit/idempotency-middleware.test.ts > shared idempotency middleware H02 > uses user identity across renewed tokens and rechecks resource access
+     → expected 201 to be 403 // Object.is equality
+   ❯ tests/unit/idempotency-middleware.test.ts > shared idempotency middleware H02 > ignores legacy raw keys and expired responses
+     → expected undefined to be 1 // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 4 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/unit/idempotency-middleware.test.ts > shared idempotency middleware H02 > never replays a private response without an authenticated identity
+AssertionError: expected 201 to be 401 // Object.is equality
+
+- Expected
++ Received
+
+- 401
++ 201
+
+ ❯ tests/unit/idempotency-middleware.test.ts:50:30
+     48|     expect((await f.send(1)).status).toBe(201);
+     49|     const anonymous = await f.send();
+     50|     expect(anonymous.status).toBe(401);
+       |                              ^
+     51|     expect(anonymous.body.owner).toBeUndefined();
+     52|     expect(f.operation).toHaveBeenCalledTimes(1);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/4]⎯
+
+ FAIL  tests/unit/idempotency-middleware.test.ts > shared idempotency middleware H02 > isolates users and operations, and conflicts only within their own operation
+AssertionError: expected 1 to be 2 // Object.is equality
+
+- Expected
++ Received
+
+- 2
++ 1
+
+ ❯ tests/unit/idempotency-middleware.test.ts:57:42
+     55|     const f = fixture();
+     56|     expect((await f.send(1)).body.owner).toBe(1);
+     57|     expect((await f.send(2)).body.owner).toBe(2);
+       |                                          ^
+     58|     expect((await f.send(1, {item: 2})).status).toBe(409);
+     59|     expect((await f.send(1, {item: 2}, '/other-operation')).status).to…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/4]⎯
+
+ FAIL  tests/unit/idempotency-middleware.test.ts > shared idempotency middleware H02 > uses user identity across renewed tokens and rechecks resource access
+AssertionError: expected 201 to be 403 // Object.is equality
+
+- Expected
++ Received
+
+- 403
++ 201
+
+ ❯ tests/unit/idempotency-middleware.test.ts:70:38
+     68|     expect(f.operation).toHaveBeenCalledTimes(1);
+     69|     f.revoke();
+     70|     expect((await f.send(1)).status).toBe(403);
+       |                                      ^
+     71|   });
+     72|   it('ignores legacy raw keys and expired responses', async () => {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/4]⎯
+
+ FAIL  tests/unit/idempotency-middleware.test.ts > shared idempotency middleware H02 > ignores legacy raw keys and expired responses
+AssertionError: expected undefined to be 1 // Object.is equality
+
+- Expected: 
+1
+
++ Received: 
+undefined
+
+ ❯ tests/unit/idempotency-middleware.test.ts:75:42
+     73|     const f = fixture();
+     74|     f.records.set('same-key', {statusCode:201, headers:{}, body:'legac…
+     75|     expect((await f.send(1)).body.owner).toBe(1);
+       |                                          ^
+     76|     for (const [key, record] of f.records) if (key !== 'same-key') rec…
+     77|     expect((await f.send(1)).body.invocation).toBe(2);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯
+
+ Test Files  1 failed (1)
+      Tests  4 failed | 1 passed (5)
+   Start at  22:38:46
+   Duration  909ms (transform 168ms, setup 50ms, collect 294ms, tests 68ms, environment 0ms, prepare 128ms)
+
+undefined
+/home/epereira/Documentos/repos/Y4pido-api/apps/orders-svc:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run tests/unit/idempotency-middleware.test.ts --config vitest.h01-h02-before.config.ts

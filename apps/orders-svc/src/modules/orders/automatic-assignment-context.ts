@@ -31,23 +31,3 @@ export const loadMerchantAutomaticConfirmation = async (
   const merchant = references.merchants.find(candidate => candidate.id === merchantId);
   return merchant?.autoConfirmOrders === true;
 };
-
-export const loadCatalogAutomaticAssignmentContext = async (
-  authClient: AuthClient,
-  merchantId: number,
-): Promise<{
-  autoConfirmOrders: boolean;
-  merchantUserId?: number;
-  deliveryCost: number;
-}> => {
-  const references = await authClient.lookupReferences({
-    merchantIds: [merchantId],
-  });
-  const merchant = references.merchants.find(candidate => candidate.id === merchantId);
-
-  return {
-    autoConfirmOrders: merchant?.autoConfirmOrders === true,
-    ...(merchant?.userId ? { merchantUserId: merchant.userId } : {}),
-    deliveryCost: merchant?.deliveryCost ?? 0,
-  };
-};

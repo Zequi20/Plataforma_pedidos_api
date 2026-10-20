@@ -1,0 +1,36 @@
+
+ RUN  v1.6.1 /home/epereira/Documentos/repos/Y4pido-api/apps/auth-svc
+
+stdout | _log (/home/epereira/Documentos/repos/Y4pido-api/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: 👥 sync secrets across teammates & machines: https://dotenvx.com/ops
+
+ ✓ tests/auth.e2e.test.ts  (15 tests) 16384ms
+ ✓ tests/courier-management.test.ts  (10 tests) 15ms
+ ✓ tests/legal-pages.test.ts  (10 tests) 16ms
+ ✓ tests/account-self-service.test.ts  (6 tests) 15ms
+ ✓ tests/internal-lookup.test.ts  (6 tests) 35ms
+ ✓ tests/google-sign-in.test.ts  (8 tests) 10ms
+ ✓ tests/password-reset-code.test.ts  (6 tests) 408ms
+ ✓ tests/user-merchant-update.test.ts  (4 tests) 7ms
+ ✓ tests/merchant-update.test.ts  (5 tests) 9ms
+ ✓ tests/outbox-dispatcher.test.ts  (3 tests) 9ms
+ ✓ tests/favorite-couriers.test.ts  (4 tests) 9ms
+ ✓ tests/universal-courier-invariants.test.ts  (3 tests) 7ms
+ ✓ tests/admin-account-erasure.test.ts  (2 tests) 6ms
+ ✓ tests/google-token-verifier.test.ts  (4 tests) 6ms
+stdout | _log (/home/epereira/Documentos/repos/Y4pido-api/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: 🗂️ backup and recover secrets: https://dotenvx.com/ops
+
+ ✓ tests/token-introspection.test.ts  (2 tests) 10ms
+ ✓ tests/rbac.test.ts  (5 tests) 4ms
+ ✓ tests/merchant-guest-view.test.ts  (2 tests) 6ms
+stdout | tests/legal-routes.test.ts > legal routes > serves the privacy policy at the root, outside /api/v1
+[dotenv@17.2.3] injecting env (0) from .env -- tip: 🛠️  run anywhere with `dotenvx run -- yourcommand`
+
+ ✓ tests/legal-routes.test.ts  (3 tests) 321ms
+
+ Test Files  18 passed (18)
+      Tests  98 passed (98)
+   Start at  22:48:27
+   Duration  24.58s (transform 693ms, setup 53ms, collect 3.60s, tests 17.28s, environment 3ms, prepare 1.44s)
+

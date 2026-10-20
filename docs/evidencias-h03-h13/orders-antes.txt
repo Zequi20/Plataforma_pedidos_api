@@ -1,0 +1,1044 @@
+
+ RUN  v1.6.1 <baseline>/apps/orders-svc
+
+stdout | _log (<baseline>/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: 🛠️  run anywhere with `dotenvx run -- yourcommand`
+
+ ❯ tests/integration/order-flow-corrections.pg.test.ts  (16 tests | 12 failed) 798ms
+   ❯ tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > H04/H06 · purchase commitment > creates nothing when the fee or price changed before submission, then accepts the new amount
+     → expected undefined to be '30000' // Object.is equality
+   ❯ tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > H04/H06 · purchase commitment > rejects a closed merchant for DELIVERY and stores nothing
+     → expected 201 to be 409 // Object.is equality
+   ❯ tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > H04/H06 · purchase commitment > rejects a closed merchant for PICKUP and stores nothing
+     → expected 201 to be 409 // Object.is equality
+   ❯ tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > H05 · fulfillment contract and line snapshot (F01) > keeps a legacy local service out of delivery and snapshots it for pickup
+     → expected 201 to be 409 // Object.is equality
+   ❯ tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > H07/H08 · additions keep historical prices and consistent cash > adds a unit at G. 8.000 without repricing two at G. 5.000: total G. 25.000
+     → expected { id: 131, …(27) } to match object { subtotal: '18000', …(4) }
+(26 matching properties omitted from actual)
+   ❯ tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > H07/H08 · additions keep historical prices and consistent cash > rejects insufficient cash from the customer and stores nothing
+     → expected 200 to be 400 // Object.is equality
+   ❯ tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > H07/H08 · additions keep historical prices and consistent cash > lets only one of two concurrent additions with the same version win
+     → expected [ 200, 500 ] to deeply equal [ 200, 409 ]
+   ❯ tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > H11 · active orders survive pagination > reaches an old active order after 45 newer ones, without gaps or repeats
+     → expected 1 to be 3 // Object.is equality
+   ❯ tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > H11 · active orders survive pagination > applies the owner scope on every page, including legacy id cursors
+     → expected 200 to be 400 // Object.is equality
+   ❯ tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > F03 · offer acceptance against cancellation > ends every race in one outcome with one history entry and one status event
+     → expected [ 200, 500 ] to deeply equal [ 200, 409 ]
+   ❯ tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > H13 · courier daily figures > counts every effective delivery of the Asunción civil day, not a page
+     → expected 404 to be 200 // Object.is equality
+   ❯ tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > H13 · courier daily figures > exposes today in the dashboard summary with earnings pending
+     → expected { available: true, isOnline: true } to match object { todayDeliveries: 1, …(3) }
+(2 matching properties omitted from actual)
+stdout | _log (<baseline>/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: 🔐 prevent building .env in docker: https://dotenvx.com/prebuild
+
+ ❯ tests/unit/order-flow-corrections.test.ts  (25 tests | 25 failed) 129ms
+   ❯ tests/unit/order-flow-corrections.test.ts > H07 · adding units keeps the historical price > 2 × G. 5.000 + envío G. 7.000 + 1 × G. 8.000 = G. 25.000
+     → expected '31000' to be '25000' // Object.is equality
+   ❯ tests/unit/order-flow-corrections.test.ts > H07 · adding units keeps the historical price > merges units only into a line with the identical snapshot
+     → expected [ { productId: 1, sku: 'P1', …(3) } ] to deeply equal [ { lineId: 1, productId: 1, …(4) } ]
+   ❯ tests/unit/order-flow-corrections.test.ts > H07 · adding units keeps the historical price > rejects a total the customer did not accept and keeps the order unchanged
+     → promise resolved "{ id: 9001, customerId: 201, …(26) }" instead of rejecting
+   ❯ tests/unit/order-flow-corrections.test.ts > H07 · adding units keeps the historical price > requires accepted amounts when the rollout flag is on
+     → promise resolved "{ id: 9001, customerId: 201, …(26) }" instead of rejecting
+   ❯ tests/unit/order-flow-corrections.test.ts > H08 · cash stays consistent when the total grows > rejects a customer addition that leaves the declared cash short
+     → promise resolved "{ id: 9001, customerId: 201, …(26) }" instead of rejecting
+   ❯ tests/unit/order-flow-corrections.test.ts > H08 · cash stays consistent when the total grows > accepts the addition with a new cash amount from the customer
+     → expected { id: 9001, …(27) } to match object { total: '25000', …(3) }
+(27 matching properties omitted from actual)
+   ❯ tests/unit/order-flow-corrections.test.ts > H08 · cash stays consistent when the total grows > marks a merchant addition as pending payment without raising the cash
+     → expected { id: 9001, …(27) } to match object { total: '25000', …(3) }
+(27 matching properties omitted from actual)
+   ❯ tests/unit/order-flow-corrections.test.ts > H08 · cash stays consistent when the total grows > blocks pickup of a pending-cash order until the customer updates the payment
+     → promise resolved "{ id: 9001, customerId: 201, …(26) }" instead of rejecting
+   ❯ tests/unit/order-flow-corrections.test.ts > H08 · cash stays consistent when the total grows > keeps a custom price above the declared cash as pending, not covered
+     → expected undefined to be 'CASH_AMOUNT_PENDING' // Object.is equality
+   ❯ tests/unit/order-flow-corrections.test.ts > H09/H10 · payment and contact fields for older and newer orders > derives the payment status of {"paymentMethod":null,"cashAmount":null}
+     → expected { id: 9001, …(27) } to match object { Object (paymentStatus, contactPhone, ...) }
+(28 matching properties omitted from actual)
+   ❯ tests/unit/order-flow-corrections.test.ts > H09/H10 · payment and contact fields for older and newer orders > derives the payment status of {"paymentMethod":"TRANSFER","cashAmount":null}
+     → expected { id: 9001, …(27) } to match object { …(3) }
+(28 matching properties omitted from actual)
+   ❯ tests/unit/order-flow-corrections.test.ts > H09/H10 · payment and contact fields for older and newer orders > derives the payment status of {"paymentMethod":"CASH","cashAmount":null}
+     → expected { id: 9001, …(27) } to match object { …(3) }
+(28 matching properties omitted from actual)
+   ❯ tests/unit/order-flow-corrections.test.ts > H09/H10 · payment and contact fields for older and newer orders > derives the payment status of {"paymentMethod":"CASH","cashAmount":"20000"}
+     → expected { id: 9001, …(27) } to match object { paymentStatus: 'CASH_COVERED', …(2) }
+(28 matching properties omitted from actual)
+   ❯ tests/unit/order-flow-corrections.test.ts > H09/H10 · payment and contact fields for older and newer orders > presents legacy lines without type or line id
+     → expected [ { productId: 1, …(3) } ] to deeply equal [ ObjectContaining{…} ]
+   ❯ tests/unit/order-flow-corrections.test.ts > H05 · one fulfillment contract for every catalog item > reads the legacy local value as pickup only, never as both
+     → expected [ 'DELIVERY', 'PICKUP' ] to deeply equal [ 'PICKUP' ]
+   ❯ tests/unit/order-flow-corrections.test.ts > H05 · one fulfillment contract for every catalog item > rejects a mixed cart whose modes do not intersect
+     → expected [ 'DELIVERY' ] to deeply equal []
+   ❯ tests/unit/order-flow-corrections.test.ts > H04/H06/H12 · catalog checkout guards > rejects a closed merchant for DELIVERY
+     → expected 500 to be 409 // Object.is equality
+   ❯ tests/unit/order-flow-corrections.test.ts > H04/H06/H12 · catalog checkout guards > rejects a closed merchant for PICKUP
+     → expected 500 to be 409 // Object.is equality
+   ❯ tests/unit/order-flow-corrections.test.ts > H04/H06/H12 · catalog checkout guards > does not treat a failed merchant lookup as open
+     → expected 409 to be greater than or equal to 500
+   ❯ tests/unit/order-flow-corrections.test.ts > H04/H06/H12 · catalog checkout guards > rejects G. 27.000 shown with a fixed fee when the merchant charges G. 10.000
+     → expected 500 to be 409 // Object.is equality
+   ❯ tests/unit/order-flow-corrections.test.ts > H04/H06/H12 · catalog checkout guards > rejects a price that changed after the customer saw it
+     → expected undefined to deeply equal [ { field: 'unitPrice', …(3) } ]
+   ❯ tests/unit/order-flow-corrections.test.ts > H04/H06/H12 · catalog checkout guards > quotes the authoritative amounts without reserving stock
+     → expected 404 to be 200 // Object.is equality
+   ❯ tests/unit/order-flow-corrections.test.ts > H04/H06/H12 · catalog checkout guards > rejects USD catalog delivery because the fee is defined in PYG
+     → expected 404 to be 409 // Object.is equality
+   ❯ tests/unit/order-flow-corrections.test.ts > H04/H06/H12 · catalog checkout guards > rejects a custom order labelled in another currency
+     → expected 500 to be 409 // Object.is equality
+   ❯ tests/unit/order-flow-corrections.test.ts > H04/H06/H12 · catalog checkout guards > rejects an item whose stored mode is unknown
+     → expected 404 to be 409 // Object.is equality
+stdout | _log (<baseline>/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: ⚙️  enable debug logging with { debug: true }
+
+ ❯ tests/unit/openapi-contract.test.ts  (3 tests | 2 failed) 9ms
+   ❯ tests/unit/openapi-contract.test.ts > orders OpenAPI contract (H04–H13) > documents the new endpoints
+     → expected undefined not to be undefined
+   ❯ tests/unit/openapi-contract.test.ts > orders OpenAPI contract (H04–H13) > documents the fields the apps consume
+     → expected [ 'id', 'customer', 'merchant', …(25) ] to deeply equal ArrayContaining{…}
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 39 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > H04/H06 · purchase commitment > creates nothing when the fee or price changed before submission, then accepts the new amount
+AssertionError: expected undefined to be '30000' // Object.is equality
+
+- Expected: 
+"30000"
+
++ Received: 
+undefined
+
+ ❯ tests/integration/order-flow-corrections.pg.test.ts:166:32
+    164|           items: [{ productId: 1009, quantity: 1 }],
+    165|         });
+    166|       expect(quote.body.total).toBe('30000');
+       |                                ^
+    167| 
+    168|       // The merchant raises the price and the fee between the quote a…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/39]⎯
+
+ FAIL  tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > H04/H06 · purchase commitment > rejects a closed merchant for DELIVERY and stores nothing
+ FAIL  tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > H04/H06 · purchase commitment > rejects a closed merchant for PICKUP and stores nothing
+AssertionError: expected 201 to be 409 // Object.is equality
+
+- Expected
++ Received
+
+- 409
++ 201
+
+ ❯ tests/integration/order-flow-corrections.pg.test.ts:205:33
+    203|           items: [{ productId: 1008, quantity: 1 }],
+    204|         });
+    205|         expect(response.status).toBe(409);
+       |                                 ^
+    206|         expect(response.body.code).toBe('MERCHANT_CLOSED');
+    207|         expect(await prisma.order.count()).toBe(0);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/39]⎯
+
+ FAIL  tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > H05 · fulfillment contract and line snapshot (F01) > keeps a legacy local service out of delivery and snapshots it for pickup
+AssertionError: expected 201 to be 409 // Object.is equality
+
+- Expected
++ Received
+
+- 409
++ 201
+
+ ❯ tests/integration/order-flow-corrections.pg.test.ts:221:31
+    219|         items: [{ productId: 1012, quantity: 1 }],
+    220|       });
+    221|       expect(delivery.status).toBe(409);
+       |                               ^
+    222|       expect(delivery.body.allowedFulfillmentTypes).toEqual(['PICKUP']…
+    223| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/39]⎯
+
+ FAIL  tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > H07/H08 · additions keep historical prices and consistent cash > adds a unit at G. 8.000 without repricing two at G. 5.000: total G. 25.000
+AssertionError: expected { id: 131, …(27) } to match object { subtotal: '18000', …(4) }
+(26 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  Object {
+-   "changeDue": "5000",
++   "changeDue": null,
+    "deliveryFee": "7000",
+-   "paymentStatus": "CASH_COVERED",
+-   "subtotal": "18000",
+-   "total": "25000",
++   "subtotal": "24000",
++   "total": "31000",
+  }
+
+ ❯ tests/integration/order-flow-corrections.pg.test.ts:283:29
+    281|         });
+    282|       expect(response.status).toBe(200);
+    283|       expect(response.body).toMatchObject({
+       |                             ^
+    284|         subtotal: '18000',
+    285|         deliveryFee: '7000',
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/39]⎯
+
+ FAIL  tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > H07/H08 · additions keep historical prices and consistent cash > rejects insufficient cash from the customer and stores nothing
+AssertionError: expected 200 to be 400 // Object.is equality
+
+- Expected
++ Received
+
+- 400
++ 200
+
+ ❯ tests/integration/order-flow-corrections.pg.test.ts:311:31
+    309|         .set(auth('customer-token'))
+    310|         .send({ expectedVersion: order.version, items: [{ productId: 1…
+    311|       expect(response.status).toBe(400);
+       |                               ^
+    312|       expect(response.body.code).toBe('CASH_AMOUNT_TOO_LOW');
+    313|       const stored = await prisma.order.findUniqueOrThrow({ where: { i…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/39]⎯
+
+ FAIL  tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > H07/H08 · additions keep historical prices and consistent cash > lets only one of two concurrent additions with the same version win
+AssertionError: expected [ 200, 500 ] to deeply equal [ 200, 409 ]
+
+- Expected
++ Received
+
+  Array [
+    200,
+-   409,
++   500,
+  ]
+
+ ❯ tests/integration/order-flow-corrections.pg.test.ts:331:59
+    329|           });
+    330|       const results = await Promise.all([add(), add()]);
+    331|       expect(results.map(result => result.status).sort()).toEqual([200…
+       |                                                           ^
+    332|       const stored = await prisma.order.findUniqueOrThrow({ where: { i…
+    333|       expect(stored.total?.toString()).toBe('25000');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/39]⎯
+
+ FAIL  tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > H11 · active orders survive pagination > reaches an old active order after 45 newer ones, without gaps or repeats
+AssertionError: expected 1 to be 3 // Object.is equality
+
+- Expected
++ Received
+
+- 3
++ 1
+
+ ❯ tests/integration/order-flow-corrections.pg.test.ts:388:21
+    386|       } while (cursor);
+    387| 
+    388|       expect(pages).toBe(3);
+       |                     ^
+    389|       expect(new Set(seen).size).toBe(46);
+    390|       expect(seen).toContain(activeId);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/39]⎯
+
+ FAIL  tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > H11 · active orders survive pagination > applies the owner scope on every page, including legacy id cursors
+AssertionError: expected 200 to be 400 // Object.is equality
+
+- Expected
++ Received
+
+- 400
++ 200
+
+ ❯ tests/integration/order-flow-corrections.pg.test.ts:412:29
+    410|         .get(`/api/v1/orders?cursor=${foreign.id}`)
+    411|         .set(auth('customer-token'));
+    412|       expect(stolen.status).toBe(400);
+       |                             ^
+    413| 
+    414|       const first = await request(app).get('/api/v1/orders?limit=1').s…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/39]⎯
+
+ FAIL  tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > F03 · offer acceptance against cancellation > ends every race in one outcome with one history entry and one status event
+AssertionError: expected [ 200, 500 ] to deeply equal [ 200, 409 ]
+
+- Expected
++ Received
+
+  Array [
+    200,
+-   409,
++   500,
+  ]
+
+ ❯ tests/integration/order-flow-corrections.pg.test.ts:476:50
+    474|         expect(events).toBe(1);
+    475|         if (stored.status === 'ASSIGNED') {
+    476|           expect([accept.status, cancel.status]).toEqual([200, 409]);
+       |                                                  ^
+    477|           expect(stored.courierId).toBe(501);
+    478|           expect(stored.courierOffers[0]?.status).toBe('ACCEPTED');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/39]⎯
+
+ FAIL  tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > H13 · courier daily figures > counts every effective delivery of the Asunción civil day, not a page
+AssertionError: expected 404 to be 200 // Object.is equality
+
+- Expected
++ Received
+
+- 200
++ 404
+
+ ❯ tests/integration/order-flow-corrections.pg.test.ts:583:31
+    581|         .get('/api/v1/orders/courier/daily-summary?date=2026-10-19')
+    582|         .set(auth('courier-token'));
+    583|       expect(response.status).toBe(200);
+       |                               ^
+    584|       expect(response.body).toMatchObject({
+    585|         courierId: 501,
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/39]⎯
+
+ FAIL  tests/integration/order-flow-corrections.pg.test.ts > H03–H13 PostgreSQL + Redis + HTTP > H13 · courier daily figures > exposes today in the dashboard summary with earnings pending
+AssertionError: expected { available: true, isOnline: true } to match object { todayDeliveries: 1, …(3) }
+(2 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  Object {
+-   "currency": "PYG",
+-   "todayDeliveries": 1,
+-   "todayEarnings": null,
+-   "todayEarningsStatus": "NOT_DEFINED",
++   "available": true,
++   "isOnline": true,
+  }
+
+ ❯ tests/integration/order-flow-corrections.pg.test.ts:623:33
+    621|       const list = await request(app).get('/api/v1/orders?limit=1').se…
+    622|       expect(list.status).toBe(200);
+    623|       expect(list.body.summary).toMatchObject({
+       |                                 ^
+    624|         todayDeliveries: 1,
+    625|         todayEarnings: null,
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/39]⎯
+
+ FAIL  tests/unit/openapi-contract.test.ts > orders OpenAPI contract (H04–H13) > documents the new endpoints
+AssertionError: expected undefined not to be undefined
+ ❯ tests/unit/openapi-contract.test.ts:24:47
+     22| 
+     23|   it('documents the new endpoints', () => {
+     24|     expect(spec.paths['/orders/quote']?.post).toBeDefined();
+       |                                               ^
+     25|     expect(spec.paths['/orders/{orderId}/payment']?.patch).toBeDefined…
+     26|     expect(spec.paths['/orders/courier/daily-summary']?.get).toBeDefin…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/39]⎯
+
+ FAIL  tests/unit/openapi-contract.test.ts > orders OpenAPI contract (H04–H13) > documents the fields the apps consume
+AssertionError: expected [ 'id', 'customer', 'merchant', …(25) ] to deeply equal ArrayContaining{…}
+
+- Expected
++ Received
+
+- ArrayContaining [
+-   "paymentStatus",
++ Array [
++   "id",
++   "customer",
++   "merchant",
++   "courier",
++   "orderType",
++   "fulfillmentType",
++   "status",
++   "items",
++   "subtotal",
++   "deliveryFee",
++   "total",
++   "paymentMethod",
++   "cashAmount",
+    "changeDue",
++   "currency",
++   "address",
++   "addressReference",
++   "deliveryLocation",
+    "contactPhone",
+-   "addressReference",
++   "notes",
++   "customRequest",
++   "estimatedDeliveryCost",
++   "estimatedDeliveryAt",
++   "priceStatus",
++   "version",
++   "createdAt",
++   "updatedAt",
++   "history",
+  ]
+
+ ❯ tests/unit/openapi-contract.test.ts:31:58
+     29|   it('documents the fields the apps consume', () => {
+     30|     const { schemas } = spec.components;
+     31|     expect(Object.keys(schemas.Order?.properties ?? {})).toEqual(
+       |                                                          ^
+     32|       expect.arrayContaining(['paymentStatus', 'changeDue', 'contactPh…
+     33|     );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/39]⎯
+
+ FAIL  tests/unit/order-flow-corrections.test.ts > H07 · adding units keeps the historical price > 2 × G. 5.000 + envío G. 7.000 + 1 × G. 8.000 = G. 25.000
+AssertionError: expected '31000' to be '25000' // Object.is equality
+
+- Expected
++ Received
+
+- 25000
++ 31000
+
+ ❯ tests/unit/order-flow-corrections.test.ts:114:42
+    112|     });
+    113| 
+    114|     expect(f.current().total.toString()).toBe('25000');
+       |                                          ^
+    115|     const lines = presentOrder(f.current() as unknown as OrderWithHist…
+    116|     expect(lines.map(line => [line.lineId, line.quantity, line.unitPri…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[14/39]⎯
+
+ FAIL  tests/unit/order-flow-corrections.test.ts > H07 · adding units keeps the historical price > merges units only into a line with the identical snapshot
+AssertionError: expected [ { productId: 1, sku: 'P1', …(3) } ] to deeply equal [ { lineId: 1, productId: 1, …(4) } ]
+
+- Expected
++ Received
+
+  Array [
+    Object {
+-     "lineId": 1,
+      "name": "Producto",
+      "productId": 1,
+      "quantity": 5,
+      "sku": "P1",
+      "unitPrice": 5000,
+    },
+  ]
+
+ ❯ tests/unit/order-flow-corrections.test.ts:142:31
+    140|     });
+    141| 
+    142|     expect(f.current().items).toEqual([
+       |                               ^
+    143|       { lineId: 1, productId: 1, sku: 'P1', name: 'Producto', quantity…
+    144|     ]);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[15/39]⎯
+
+ FAIL  tests/unit/order-flow-corrections.test.ts > H07 · adding units keeps the historical price > rejects a total the customer did not accept and keeps the order unchanged
+AssertionError: promise resolved "{ id: 9001, customerId: 201, …(26) }" instead of rejecting
+
+- Expected
++ Received
+
+- [Error: rejected promise]
++ Object {
++   "address": "Dirección de prueba",
++   "addressReference": "Portón verde",
++   "automaticConfirmationEnabled": false,
++   "cashAmount": null,
++   "contactPhone": "0981000000",
++   "courierId": null,
++   "createdAt": 2026-10-19T12:00:00.000Z,
++   "currency": "PYG",
++   "customRequest": null,
++   "customerId": 201,
++   "deliveryFee": "7000",
++   "deliveryLatitude": null,
++   "deliveryLongitude": null,
++   "estimatedDeliveryAt": 2026-10-19T15:00:00.000Z,
++   "estimatedDeliveryCost": null,
++   "fulfillmentType": "DELIVERY",
++   "id": 9001,
++   "items": Array [
++     Object {
++       "name": "Producto",
++       "productId": 1,
++       "quantity": 3,
++       "sku": null,
++       "unitPrice": 8000,
++     },
++   ],
++   "merchantId": 101,
++   "notes": null,
++   "orderType": "CATALOG",
++   "paymentMethod": null,
++   "priceStatus": "CONFIRMED",
++   "status": "PLACED",
++   "statusHistory": Array [],
++   "total": "31000",
++   "updatedAt": 2026-10-19T12:00:00.000Z,
++   "version": 1,
++ }
+
+ ❯ tests/unit/order-flow-corrections.test.ts:158:5
+    156|         items: [{ productId: 1, name: 'Producto', quantity: 1, unitPri…
+    157|       }),
+    158|     ).rejects.toMatchObject({
+       |     ^
+    159|       status: 409,
+    160|       extensions: expect.objectContaining({
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[16/39]⎯
+
+ FAIL  tests/unit/order-flow-corrections.test.ts > H07 · adding units keeps the historical price > requires accepted amounts when the rollout flag is on
+AssertionError: promise resolved "{ id: 9001, customerId: 201, …(26) }" instead of rejecting
+
+- Expected
++ Received
+
+- [Error: rejected promise]
++ Object {
++   "address": "Dirección de prueba",
++   "addressReference": "Portón verde",
++   "automaticConfirmationEnabled": false,
++   "cashAmount": "20000",
++   "contactPhone": "0981000000",
++   "courierId": null,
++   "createdAt": 2026-10-19T12:00:00.000Z,
++   "currency": "PYG",
++   "customRequest": null,
++   "customerId": 201,
++   "deliveryFee": "7000",
++   "deliveryLatitude": null,
++   "deliveryLongitude": null,
++   "estimatedDeliveryAt": 2026-10-19T15:00:00.000Z,
++   "estimatedDeliveryCost": null,
++   "fulfillmentType": "DELIVERY",
++   "id": 9001,
++   "items": Array [
++     Object {
++       "name": "Producto",
++       "productId": 1,
++       "quantity": 3,
++       "sku": null,
++       "unitPrice": 8000,
++     },
++   ],
++   "merchantId": 101,
++   "notes": null,
++   "orderType": "CATALOG",
++   "paymentMethod": "CASH",
++   "priceStatus": "CONFIRMED",
++   "status": "PLACED",
++   "statusHistory": Array [],
++   "total": "31000",
++   "updatedAt": 2026-10-19T12:00:00.000Z,
++   "version": 1,
++ }
+
+ ❯ tests/unit/order-flow-corrections.test.ts:178:5
+    176|         items: [{ productId: 1, name: 'Producto', quantity: 1, unitPri…
+    177|       }),
+    178|     ).rejects.toMatchObject({ status: 428 });
+       |     ^
+    179|   });
+    180| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[17/39]⎯
+
+ FAIL  tests/unit/order-flow-corrections.test.ts > H08 · cash stays consistent when the total grows > rejects a customer addition that leaves the declared cash short
+AssertionError: promise resolved "{ id: 9001, customerId: 201, …(26) }" instead of rejecting
+
+- Expected
++ Received
+
+- [Error: rejected promise]
++ Object {
++   "address": "Dirección de prueba",
++   "addressReference": "Portón verde",
++   "automaticConfirmationEnabled": false,
++   "cashAmount": "20000",
++   "contactPhone": "0981000000",
++   "courierId": null,
++   "createdAt": 2026-10-19T12:00:00.000Z,
++   "currency": "PYG",
++   "customRequest": null,
++   "customerId": 201,
++   "deliveryFee": "7000",
++   "deliveryLatitude": null,
++   "deliveryLongitude": null,
++   "estimatedDeliveryAt": 2026-10-19T15:00:00.000Z,
++   "estimatedDeliveryCost": null,
++   "fulfillmentType": "DELIVERY",
++   "id": 9001,
++   "items": Array [
++     Object {
++       "name": "Producto",
++       "productId": 1,
++       "quantity": 2,
++       "sku": "P1",
++       "unitPrice": 5000,
++     },
++     Object {
++       "name": "Extra",
++       "productId": 2,
++       "quantity": 1,
++       "sku": null,
++       "unitPrice": 8000,
++     },
++   ],
++   "merchantId": 101,
++   "notes": null,
++   "orderType": "CATALOG",
++   "paymentMethod": "CASH",
++   "priceStatus": "CONFIRMED",
++   "status": "PLACED",
++   "statusHistory": Array [],
++   "total": "25000",
++   "updatedAt": 2026-10-19T12:00:00.000Z,
++   "version": 1,
++ }
+
+ ❯ tests/unit/order-flow-corrections.test.ts:192:5
+    190|         items: [{ productId: 2, name: 'Extra', quantity: 1, unitPrice:…
+    191|       }),
+    192|     ).rejects.toMatchObject({
+       |     ^
+    193|       status: 400,
+    194|       extensions: expect.objectContaining({ code: 'CASH_AMOUNT_TOO_LOW…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[18/39]⎯
+
+ FAIL  tests/unit/order-flow-corrections.test.ts > H08 · cash stays consistent when the total grows > accepts the addition with a new cash amount from the customer
+AssertionError: expected { id: 9001, …(27) } to match object { total: '25000', …(3) }
+(27 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  Object {
+-   "cashAmount": "30000",
+-   "changeDue": "5000",
+-   "paymentStatus": "CASH_COVERED",
++   "cashAmount": "20000",
++   "changeDue": null,
+    "total": "25000",
+  }
+
+ ❯ tests/unit/order-flow-corrections.test.ts:209:23
+    207|     });
+    208|     const presented = presentOrder(f.current() as unknown as OrderWith…
+    209|     expect(presented).toMatchObject({
+       |                       ^
+    210|       total: '25000',
+    211|       cashAmount: '30000',
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[19/39]⎯
+
+ FAIL  tests/unit/order-flow-corrections.test.ts > H08 · cash stays consistent when the total grows > marks a merchant addition as pending payment without raising the cash
+AssertionError: expected { id: 9001, …(27) } to match object { total: '25000', …(3) }
+(27 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  Object {
+    "cashAmount": "20000",
+    "changeDue": null,
+-   "paymentStatus": "CASH_AMOUNT_PENDING",
+    "total": "25000",
+  }
+
+ ❯ tests/unit/order-flow-corrections.test.ts:226:23
+    224|     });
+    225|     const presented = presentOrder(f.current() as unknown as OrderWith…
+    226|     expect(presented).toMatchObject({
+       |                       ^
+    227|       total: '25000',
+    228|       cashAmount: '20000',
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[20/39]⎯
+
+ FAIL  tests/unit/order-flow-corrections.test.ts > H08 · cash stays consistent when the total grows > blocks pickup of a pending-cash order until the customer updates the payment
+AssertionError: promise resolved "{ id: 9001, customerId: 201, …(26) }" instead of rejecting
+
+- Expected
++ Received
+
+- [Error: rejected promise]
++ Object {
++   "address": "Dirección de prueba",
++   "addressReference": "Portón verde",
++   "automaticConfirmationEnabled": false,
++   "cashAmount": "20000",
++   "contactPhone": "0981000000",
++   "courierId": 501,
++   "createdAt": 2026-10-19T12:00:00.000Z,
++   "currency": "PYG",
++   "customRequest": null,
++   "customerId": 201,
++   "deliveryFee": "7000",
++   "deliveryLatitude": null,
++   "deliveryLongitude": null,
++   "estimatedDeliveryAt": 2026-10-19T15:00:00.000Z,
++   "estimatedDeliveryCost": null,
++   "fulfillmentType": "DELIVERY",
++   "id": 9001,
++   "items": Array [
++     Object {
++       "name": "Producto",
++       "productId": 1,
++       "quantity": 2,
++       "sku": "P1",
++       "unitPrice": 5000,
++     },
++   ],
++   "merchantId": 101,
++   "notes": null,
++   "orderType": "CATALOG",
++   "paymentMethod": "CASH",
++   "priceStatus": "CONFIRMED",
++   "status": "PICKED_UP",
++   "statusHistory": Array [],
++   "total": "25000",
++   "updatedAt": 2026-10-19T12:00:00.000Z,
++   "version": 4,
++ }
+
+ ❯ tests/unit/order-flow-corrections.test.ts:251:5
+    249|     await expect(
+    250|       f.service.updateStatus({ ...courier, toStatus: 'PICKED_UP', expe…
+    251|     ).rejects.toMatchObject({
+       |     ^
+    252|       status: 409,
+    253|       extensions: expect.objectContaining({ code: 'PAYMENT_UPDATE_REQU…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[21/39]⎯
+
+ FAIL  tests/unit/order-flow-corrections.test.ts > H08 · cash stays consistent when the total grows > keeps a custom price above the declared cash as pending, not covered
+AssertionError: expected undefined to be 'CASH_AMOUNT_PENDING' // Object.is equality
+
+- Expected: 
+"CASH_AMOUNT_PENDING"
+
++ Received: 
+undefined
+
+ ❯ tests/unit/order-flow-corrections.test.ts:301:84
+    299| 
+    300|     expect(f.current().cashAmount.toString()).toBe('20000');
+    301|     expect(presentOrder(f.current() as unknown as OrderWithHistory).pa…
+       |                                                                                    ^
+    302|       'CASH_AMOUNT_PENDING',
+    303|     );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[22/39]⎯
+
+ FAIL  tests/unit/order-flow-corrections.test.ts > H09/H10 · payment and contact fields for older and newer orders > derives the payment status of {"paymentMethod":null,"cashAmount":null}
+AssertionError: expected { id: 9001, …(27) } to match object { Object (paymentStatus, contactPhone, ...) }
+(28 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  Object {
+    "addressReference": "Portón verde",
+    "contactPhone": "0981000000",
+-   "paymentStatus": "NOT_SPECIFIED",
+  }
+
+ ❯ tests/unit/order-flow-corrections.test.ts:326:70
+    324|   ])('derives the payment status of %j', (payment, status) => {
+    325|     const f = fixture(payment);
+    326|     expect(presentOrder(f.current() as unknown as OrderWithHistory)).t…
+       |                                                                      ^
+    327|       paymentStatus: status,
+    328|       contactPhone: '0981000000',
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[23/39]⎯
+
+ FAIL  tests/unit/order-flow-corrections.test.ts > H09/H10 · payment and contact fields for older and newer orders > derives the payment status of {"paymentMethod":"TRANSFER","cashAmount":null}
+ FAIL  tests/unit/order-flow-corrections.test.ts > H09/H10 · payment and contact fields for older and newer orders > derives the payment status of {"paymentMethod":"CASH","cashAmount":null}
+AssertionError: expected { id: 9001, …(27) } to match object { …(3) }
+(28 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  Object {
+    "addressReference": "Portón verde",
+    "contactPhone": "0981000000",
+-   "paymentStatus": "TRANSFER_SELECTED",
+  }
+
+ ❯ tests/unit/order-flow-corrections.test.ts:326:70
+    324|   ])('derives the payment status of %j', (payment, status) => {
+    325|     const f = fixture(payment);
+    326|     expect(presentOrder(f.current() as unknown as OrderWithHistory)).t…
+       |                                                                      ^
+    327|       paymentStatus: status,
+    328|       contactPhone: '0981000000',
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[24/39]⎯
+
+ FAIL  tests/unit/order-flow-corrections.test.ts > H09/H10 · payment and contact fields for older and newer orders > derives the payment status of {"paymentMethod":"CASH","cashAmount":"20000"}
+AssertionError: expected { id: 9001, …(27) } to match object { paymentStatus: 'CASH_COVERED', …(2) }
+(28 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  Object {
+    "addressReference": "Portón verde",
+    "contactPhone": "0981000000",
+-   "paymentStatus": "CASH_COVERED",
+  }
+
+ ❯ tests/unit/order-flow-corrections.test.ts:326:70
+    324|   ])('derives the payment status of %j', (payment, status) => {
+    325|     const f = fixture(payment);
+    326|     expect(presentOrder(f.current() as unknown as OrderWithHistory)).t…
+       |                                                                      ^
+    327|       paymentStatus: status,
+    328|       contactPhone: '0981000000',
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[25/39]⎯
+
+ FAIL  tests/unit/order-flow-corrections.test.ts > H09/H10 · payment and contact fields for older and newer orders > presents legacy lines without type or line id
+AssertionError: expected [ { productId: 1, …(3) } ] to deeply equal [ ObjectContaining{…} ]
+
+- Expected
++ Received
+
+  Array [
+-   ObjectContaining {
+-     "fulfillmentMode": null,
+-     "lineId": 1,
+-     "lineTotal": "100",
+-     "type": null,
++   Object {
++     "name": "Viejo",
++     "productId": 1,
++     "quantity": 1,
++     "unitPrice": 100,
+    },
+  ]
+
+ ❯ tests/unit/order-flow-corrections.test.ts:335:76
+    333|   it('presents legacy lines without type or line id', () => {
+    334|     const f = fixture({ items: [{ productId: 1, name: 'Viejo', quantit…
+    335|     expect(presentOrder(f.current() as unknown as OrderWithHistory).it…
+       |                                                                            ^
+    336|       expect.objectContaining({ lineId: 1, type: null, fulfillmentMode…
+    337|     ]);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[26/39]⎯
+
+ FAIL  tests/unit/order-flow-corrections.test.ts > H05 · one fulfillment contract for every catalog item > reads the legacy local value as pickup only, never as both
+AssertionError: expected [ 'DELIVERY', 'PICKUP' ] to deeply equal [ 'PICKUP' ]
+
+- Expected
++ Received
+
+  Array [
++   "DELIVERY",
+    "PICKUP",
+  ]
+
+ ❯ tests/unit/order-flow-corrections.test.ts:343:87
+    341| describe('H05 · one fulfillment contract for every catalog item', () =…
+    342|   it('reads the legacy local value as pickup only, never as both', () …
+    343|     expect(compatibleOrderFulfillmentTypes([{ metadata: { serviceMode:…
+       |                                                                                       ^
+    344|       'PICKUP',
+    345|     ]);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[27/39]⎯
+
+ FAIL  tests/unit/order-flow-corrections.test.ts > H05 · one fulfillment contract for every catalog item > rejects a mixed cart whose modes do not intersect
+AssertionError: expected [ 'DELIVERY' ] to deeply equal []
+
+- Expected
++ Received
+
+- Array []
++ Array [
++   "DELIVERY",
++ ]
+
+ ❯ tests/unit/order-flow-corrections.test.ts:358:7
+    356|         { metadata: { serviceMode: 'local' } },
+    357|       ]),
+    358|     ).toEqual([]);
+       |       ^
+    359|   });
+    360| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[28/39]⎯
+
+ FAIL  tests/unit/order-flow-corrections.test.ts > H04/H06/H12 · catalog checkout guards > rejects a closed merchant for DELIVERY
+ FAIL  tests/unit/order-flow-corrections.test.ts > H04/H06/H12 · catalog checkout guards > rejects a closed merchant for PICKUP
+AssertionError: expected 500 to be 409 // Object.is equality
+
+- Expected
++ Received
+
+- 409
++ 500
+
+ ❯ tests/unit/order-flow-corrections.test.ts:403:29
+    401|       items: [{ productId: 1008, quantity: 1 }],
+    402|     });
+    403|     expect(response.status).toBe(409);
+       |                             ^
+    404|     expect(response.body).toMatchObject({ code: 'MERCHANT_CLOSED', mer…
+    405|     expect(createOrder).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[29/39]⎯
+
+ FAIL  tests/unit/order-flow-corrections.test.ts > H04/H06/H12 · catalog checkout guards > does not treat a failed merchant lookup as open
+AssertionError: expected 409 to be greater than or equal to 500
+ ❯ tests/unit/order-flow-corrections.test.ts:415:29
+    413|       items: [{ productId: 1008, quantity: 1 }],
+    414|     });
+    415|     expect(response.status).toBeGreaterThanOrEqual(500);
+       |                             ^
+    416|     expect(createOrder).not.toHaveBeenCalled();
+    417|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[30/39]⎯
+
+ FAIL  tests/unit/order-flow-corrections.test.ts > H04/H06/H12 · catalog checkout guards > rejects G. 27.000 shown with a fixed fee when the merchant charges G. 10.000
+AssertionError: expected 500 to be 409 // Object.is equality
+
+- Expected
++ Received
+
+- 409
++ 500
+
+ ❯ tests/unit/order-flow-corrections.test.ts:428:29
+    426|       acceptedAmounts: { deliveryFee: 7000, total: 27000, currency: 'P…
+    427|     });
+    428|     expect(response.status).toBe(409);
+       |                             ^
+    429|     expect(response.body).toMatchObject({
+    430|       code: 'ORDER_AMOUNTS_CHANGED',
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[31/39]⎯
+
+ FAIL  tests/unit/order-flow-corrections.test.ts > H04/H06/H12 · catalog checkout guards > rejects a price that changed after the customer saw it
+AssertionError: expected undefined to deeply equal [ { field: 'unitPrice', …(3) } ]
+
+- Expected: 
+Array [
+  Object {
+    "accepted": "18000",
+    "current": "20000",
+    "field": "unitPrice",
+    "productId": 1009,
+  },
+]
+
++ Received: 
+undefined
+
+ ❯ tests/unit/order-flow-corrections.test.ts:451:35
+    449|     });
+    450|     expect(response.status).toBe(409);
+    451|     expect(response.body.changes).toEqual([
+       |                                   ^
+    452|       { field: 'unitPrice', productId: 1009, accepted: '18000', curren…
+    453|     ]);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[32/39]⎯
+
+ FAIL  tests/unit/order-flow-corrections.test.ts > H04/H06/H12 · catalog checkout guards > quotes the authoritative amounts without reserving stock
+AssertionError: expected 404 to be 200 // Object.is equality
+
+- Expected
++ Received
+
+- 200
++ 404
+
+ ❯ tests/unit/order-flow-corrections.test.ts:464:29
+    462|       items: [{ productId: 1009, quantity: 1 }],
+    463|     });
+    464|     expect(response.status).toBe(200);
+       |                             ^
+    465|     expect(response.body).toMatchObject({
+    466|       subtotal: '20000',
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[33/39]⎯
+
+ FAIL  tests/unit/order-flow-corrections.test.ts > H04/H06/H12 · catalog checkout guards > rejects USD catalog delivery because the fee is defined in PYG
+AssertionError: expected 404 to be 409 // Object.is equality
+
+- Expected
++ Received
+
+- 409
++ 404
+
+ ❯ tests/unit/order-flow-corrections.test.ts:482:29
+    480|       items: [{ productId: 1010, quantity: 1 }],
+    481|     });
+    482|     expect(response.status).toBe(409);
+       |                             ^
+    483|     expect(response.body).toMatchObject({ code: 'CURRENCY_NOT_SUPPORTE…
+    484|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[34/39]⎯
+
+ FAIL  tests/unit/order-flow-corrections.test.ts > H04/H06/H12 · catalog checkout guards > rejects a custom order labelled in another currency
+AssertionError: expected 500 to be 409 // Object.is equality
+
+- Expected
++ Received
+
+- 409
++ 500
+
+ ❯ tests/unit/order-flow-corrections.test.ts:495:29
+    493|       currency: 'USD',
+    494|     });
+    495|     expect(response.status).toBe(409);
+       |                             ^
+    496|     expect(response.body.code).toBe('CURRENCY_NOT_SUPPORTED');
+    497|     expect(createCustomOrder).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[35/39]⎯
+
+ FAIL  tests/unit/order-flow-corrections.test.ts > H04/H06/H12 · catalog checkout guards > rejects an item whose stored mode is unknown
+AssertionError: expected 404 to be 409 // Object.is equality
+
+- Expected
++ Received
+
+- 409
++ 404
+
+ ❯ tests/unit/order-flow-corrections.test.ts:507:29
+    505|       items: [{ productId: 1013, quantity: 1 }],
+    506|     });
+    507|     expect(response.status).toBe(409);
+       |                             ^
+    508|     expect(response.body.code).toBe('PRODUCT_FULFILLMENT_MODE_INVALID'…
+    509|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[36/39]⎯
+
+ Test Files  3 failed (3)
+      Tests  39 failed | 5 passed (44)
+   Start at  23:36:11
+   Duration  2.86s (transform 404ms, setup 62ms, collect 1.25s, tests 936ms, environment 0ms, prepare 230ms)
+

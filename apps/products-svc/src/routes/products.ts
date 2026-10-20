@@ -10,9 +10,10 @@ import {
 import type { Buffer as NodeBuffer } from 'node:buffer';
 import type { Redis } from 'ioredis';
 import type { Logger, AuthenticatedUser } from '@apipedidos/shared';
-import { HttpError } from '@apipedidos/shared';
+import { HttpError, createIdempotencyMiddleware } from '@apipedidos/shared';
 import { z } from 'zod';
 
+import { NamespacedIdempotencyStore } from '../infra/idempotency-store';
 import { env } from '../env';
 import { ensurePermission } from '../middleware/ensure-permission';
 import { createRateLimiter } from '../middleware/rate-limit';
@@ -35,6 +36,8 @@ import {
   type ProductReferenceLookup,
 } from '../modules/products/product-presenter';
 import type { ProductsGateway } from '../ws/products-gateway';
+import { catalogCurrencySchema } from '../modules/products/catalog-currency';
+import { catalogMetadataSchema } from '../modules/products/catalog-metadata';
 
 interface ProductsDependencies {
   logger: Logger;
@@ -67,10 +70,10 @@ const createProductSchema = z.object({
   name: z.string().min(1).max(255),
   description: z.string().max(2000).optional(),
   price: z.number().positive(),
-  currency: z.string().length(3),
+  currency: catalogCurrencySchema,
   available: z.boolean().optional(),
   availabilityStatus: productAvailabilityStatusSchema.optional(),
-  metadata: z.record(z.string(), z.unknown()).optional(),
+  metadata: catalogMetadataSchema.optional(),
 });
 
 const updateProductSchema = createProductSchema
@@ -308,7 +311,7 @@ const toCreateProductInput = (body: z.infer<typeof createProductSchema>): Create
   name: body.name,
   description: body.description,
   price: body.price,
-  currency: body.currency.toUpperCase(),
+  currency: body.currency,
   available: body.available,
   availabilityStatus: body.availabilityStatus,
   metadata: body.metadata,
@@ -325,7 +328,7 @@ const toUpdateProductInput = (
   name: body.name,
   description: body.description,
   price: body.price,
-  currency: body.currency?.toUpperCase(),
+  currency: body.currency,
   available: body.available,
   availabilityStatus: body.availabilityStatus,
   metadata: body.metadata,
@@ -363,6 +366,39 @@ export const registerProductRoutes = (app: Express, deps: ProductsDependencies):
   const router = Router();
   const productService = new ProductService(deps.prisma);
 
+  const idempotency = createIdempotencyMiddleware(
+    new NamespacedIdempotencyStore(deps.prisma, deps.redis),
+    {
+      fingerprint: req => ({
+        body: req.body as unknown,
+        file: req.file?.buffer.toString('base64'),
+        importMerchantId:
+          req.path === '/products/import'
+            ? resolveImportMerchantId(requireActor(req), importMerchantIdFromBody(req.body))
+            : undefined,
+      }),
+      beforeReplay: async (req, stored) => {
+        const actor = requireActor(req);
+        if (req.path === '/products/import') {
+          resolveImportMerchantId(actor, importMerchantIdFromBody(req.body));
+          return;
+        }
+        const saved = JSON.parse(stored.body || '{}') as { id?: number };
+        const productId = Number(req.params.productId ?? saved.id);
+        const product = await productService.getProductById(productId);
+        if (!product) {
+          if (req.method === 'DELETE' && stored.statusCode === 204) return;
+          throw new HttpError(404, { title: 'Product not found' });
+        }
+        if (actor.role !== 'ADMIN' && actor.merchantId !== product.merchantId) {
+          throw new HttpError(403, {
+            title: 'Forbidden',
+            detail: 'Product is no longer accessible',
+          });
+        }
+      },
+    },
+  );
   const createLimiter = wrapAsync(
     createRateLimiter(deps.redis, {
       keyPrefix: `${env.SERVICE_NAME}:products:create`,
@@ -410,6 +446,7 @@ export const registerProductRoutes = (app: Express, deps: ProductsDependencies):
     deps.authenticate,
     ensurePermission('products:create'),
     createLimiter,
+    idempotency,
     wrapAsync(async (req, res) => {
       const actor = requireActor(req);
       const body = createProductSchema.parse(req.body);
@@ -441,6 +478,7 @@ export const registerProductRoutes = (app: Express, deps: ProductsDependencies):
     ensurePermission('products:create'),
     importLimiter,
     uploadProductImportFile,
+    idempotency,
     wrapAsync(async (req, res) => {
       const actor = requireActor(req);
       const merchantId = resolveImportMerchantId(actor, importMerchantIdFromBody(req.body));
@@ -548,6 +586,7 @@ export const registerProductRoutes = (app: Express, deps: ProductsDependencies):
     deps.authenticate,
     ensurePermission('products:update'),
     mutateLimiter,
+    idempotency,
     wrapAsync(async (req, res) => {
       const actor = requireActor(req);
       const productId = requireProductId(req.params);
@@ -586,6 +625,7 @@ export const registerProductRoutes = (app: Express, deps: ProductsDependencies):
     deps.authenticate,
     ensurePermission('products:update'),
     mutateLimiter,
+    idempotency,
     wrapAsync(async (req, res) => {
       const actor = requireActor(req);
       const productId = requireProductId(req.params);

@@ -9,7 +9,6 @@ import swaggerUi from 'swagger-ui-express';
 import {
   createErrorHandler,
   createHttpMetrics,
-  createIdempotencyMiddleware,
   createNotFoundHandler,
   createRequestLogger,
   requestIdMiddleware,
@@ -19,7 +18,6 @@ import type { PrismaClient } from '#prisma/client';
 import type { Redis } from 'ioredis';
 
 import { env, isProduction } from './env';
-import { NamespacedIdempotencyStore } from './infra/idempotency-store';
 import { createAuthenticate } from './middleware/authenticate';
 import { AuthClient } from './modules/auth/auth-client';
 import { ProductsClient } from './modules/products/products-client';
@@ -49,7 +47,6 @@ export const createApp = ({
   const app = express();
   app.set('trust proxy', env.TRUST_PROXY_HOPS ?? (isProduction ? 1 : false));
   const metrics = createHttpMetrics(env.SERVICE_NAME);
-  const idempotencyStore = new NamespacedIdempotencyStore(prisma, redis);
   const authClient = existingAuthClient ?? new AuthClient(logger);
   const productsClient = new ProductsClient(logger);
   const authenticate = createAuthenticate(authClient);
@@ -63,7 +60,6 @@ export const createApp = ({
   app.use(requestIdMiddleware);
   app.use(createRequestLogger(logger) as unknown as RequestHandler);
   app.use(metrics.middleware);
-  app.use(createIdempotencyMiddleware(idempotencyStore));
 
   const document = buildOpenApiSpecification();
   registerHealthRoutes(app, { logger, prisma, metrics });

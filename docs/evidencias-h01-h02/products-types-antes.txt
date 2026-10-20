@@ -1,0 +1,18 @@
+prisma/seed.ts(47,5): error TS2322: Type '({ id: number; merchantId: number; catalogNumber: number; sku: string; name: string; description: string; price: Decimal; currency: string; available: boolean; metadata: { category: string; durationMinutes?: undefined; }; type?: undefined; } | { ...; })[]' is not assignable to type 'ProductCreateManyInput | ProductCreateManyInput[]'.
+  Type '({ id: number; merchantId: number; catalogNumber: number; sku: string; name: string; description: string; price: Decimal; currency: string; available: boolean; metadata: { category: string; durationMinutes?: undefined; }; type?: undefined; } | { ...; })[]' is not assignable to type 'ProductCreateManyInput[]'.
+    Type '{ id: number; merchantId: number; catalogNumber: number; sku: string; name: string; description: string; price: Decimal; currency: string; available: boolean; metadata: { category: string; durationMinutes?: undefined; }; type?: undefined; } | { ...; }' is not assignable to type 'ProductCreateManyInput'.
+      Type '{ id: number; merchantId: number; catalogNumber: number; type: string; sku: string; name: string; description: string; price: Prisma.Decimal; currency: string; available: boolean; metadata: { ...; }; }' is not assignable to type 'ProductCreateManyInput'.
+        Types of property 'type' are incompatible.
+          Type 'string' is not assignable to type 'CatalogItemType | undefined'.
+src/env.ts(1,24): error TS7016: Could not find a declaration file for module 'dotenv-safe'. '/home/epereira/Documentos/repos/Y4pido-api/node_modules/.pnpm/dotenv-safe@9.1.0_dotenv@17.2.3/node_modules/dotenv-safe/index.js' implicitly has an 'any' type.
+  Try `npm i --save-dev @types/dotenv-safe` if it exists or add a new declaration (.d.ts) file containing `declare module 'dotenv-safe';`
+src/modules/products/product-import-parser.ts(159,26): error TS2352: Conversion of type 'ArrayBuffer | SharedArrayBuffer' to type 'Buffer<ArrayBufferLike>' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+  Type 'SharedArrayBuffer' is missing the following properties from type 'Buffer<ArrayBufferLike>': subarray, write, toJSON, equals, and 94 more.
+src/modules/products/product-import-parser.ts(165,30): error TS2345: Argument of type 'Buffer<ArrayBufferLike>' is not assignable to parameter of type 'Buffer'.
+  The types of 'slice(...)[Symbol.toStringTag]' are incompatible between these types.
+    Type '"Uint8Array"' is not assignable to type '"ArrayBuffer"'.
+src/modules/products/product-service.ts(231,69): error TS2345: Argument of type 'number | undefined' is not assignable to parameter of type 'number'.
+  Type 'undefined' is not assignable to type 'number'.
+src/server.ts(59,11): error TS2769: No overload matches this call.
+  The last overload gave the following error.
+    Argument of type 'RequestLogger' is not assignable to parameter of type 'PathParams'.

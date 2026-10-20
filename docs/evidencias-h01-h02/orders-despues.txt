@@ -1,0 +1,87 @@
+
+ RUN  v1.6.1 /home/epereira/Documentos/repos/Y4pido-api/apps/orders-svc
+
+stdout | _log (/home/epereira/Documentos/repos/Y4pido-api/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: 🔐 prevent building .env in docker: https://dotenvx.com/prebuild
+
+ ✓ tests/integration/orders.e2e.test.ts  (37 tests) 9076ms
+stdout | _log (/home/epereira/Documentos/repos/Y4pido-api/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: ⚙️  override existing env vars with { override: true }
+
+ ✓ tests/unit/courier-offer-service.test.ts  (4 tests) 13ms
+stdout | _log (/home/epereira/Documentos/repos/Y4pido-api/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: 📡 add observability to secrets: https://dotenvx.com/ops
+
+ ✓ tests/integration/order-security.test.ts  (10 tests) 474ms
+stdout | _log (/home/epereira/Documentos/repos/Y4pido-api/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: 🔐 prevent building .env in docker: https://dotenvx.com/prebuild
+
+ ✓ tests/unit/operational-message-service.test.ts  (5 tests) 9ms
+stdout | _log (/home/epereira/Documentos/repos/Y4pido-api/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: 🛠️  run anywhere with `dotenvx run -- yourcommand`
+
+ ✓ tests/unit/order-customer-cancellation.test.ts  (9 tests) 13ms
+stdout | _log (/home/epereira/Documentos/repos/Y4pido-api/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: ✅ audit secrets and track compliance: https://dotenvx.com/ops
+
+ ✓ tests/unit/orders-gateway.test.ts  (3 tests) 64ms
+stdout | _log (/home/epereira/Documentos/repos/Y4pido-api/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: ⚙️  suppress all logs with { quiet: true }
+
+ ✓ tests/unit/order-estimated-delivery.test.ts  (3 tests) 9ms
+stdout | _log (/home/epereira/Documentos/repos/Y4pido-api/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: ⚙️  override existing env vars with { override: true }
+
+ ✓ tests/unit/customer-data-erasure.test.ts  (7 tests) 10ms
+ ✓ tests/unit/automatic-assignment-worker.test.ts  (4 tests) 32ms
+ ✓ tests/unit/idempotency-middleware.test.ts  (6 tests) 106ms
+stdout | _log (/home/epereira/Documentos/repos/Y4pido-api/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: 🛠️  run anywhere with `dotenvx run -- yourcommand`
+
+ ✓ tests/unit/order-payment-location.test.ts  (4 tests) 10ms
+stdout | _log (/home/epereira/Documentos/repos/Y4pido-api/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: ✅ audit secrets and track compliance: https://dotenvx.com/ops
+
+ ✓ tests/unit/order-preparation-assignment.test.ts  (1 test) 8ms
+stdout | _log (/home/epereira/Documentos/repos/Y4pido-api/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: 🔄 add secrets lifecycle management: https://dotenvx.com/ops
+
+ ✓ tests/unit/order-delivery-fee.test.ts  (3 tests) 7ms
+ ✓ tests/unit/outbox-dispatcher.test.ts  (3 tests) 9ms
+stdout | _log (/home/epereira/Documentos/repos/Y4pido-api/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: 📡 add observability to secrets: https://dotenvx.com/ops
+
+ ✓ tests/unit/courier-location-service.test.ts  (3 tests) 37ms
+stdout | _log (/home/epereira/Documentos/repos/Y4pido-api/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: 🔐 prevent committing .env to code: https://dotenvx.com/precommit
+
+ ✓ tests/unit/order-deletion-realtime.test.ts  (1 test) 9ms
+stdout | _log (/home/epereira/Documentos/repos/Y4pido-api/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: ⚙️  override existing env vars with { override: true }
+
+ ✓ tests/unit/order-fulfillment.test.ts  (7 tests) 21ms
+stdout | _log (/home/epereira/Documentos/repos/Y4pido-api/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: 👥 sync secrets across teammates & machines: https://dotenvx.com/ops
+
+ ✓ tests/unit/order-persistent-assignment.test.ts  (1 test) 6ms
+stdout | _log (/home/epereira/Documentos/repos/Y4pido-api/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: ⚙️  load multiple .env files with { path: ['.env.local', '.env'] }
+
+ ✓ tests/unit/order-items-status-policy.test.ts  (1 test) 4ms
+ ✓ tests/unit/courier-assignment.test.ts  (6 tests) 4ms
+stdout | _log (/home/epereira/Documentos/repos/Y4pido-api/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: 👥 sync secrets across teammates & machines: https://dotenvx.com/ops
+
+ ✓ tests/unit/custom-delivery-pricing.test.ts  (3 tests) 3ms
+ ✓ tests/unit/order-errors.test.ts  (1 test) 4ms
+ ✓ tests/unit/order-status-contract.test.ts  (2 tests) 3ms
+stdout | _log (/home/epereira/Documentos/repos/Y4pido-api/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: 🔄 add secrets lifecycle management: https://dotenvx.com/ops
+
+ ✓ tests/unit/product-availability.test.ts  (4 tests) 2ms
+
+ Test Files  24 passed (24)
+      Tests  128 passed (128)
+   Start at  22:49:51
+   Duration  18.62s (transform 672ms, setup 254ms, collect 3.83s, tests 9.93s, environment 4ms, prepare 1.84s)
+

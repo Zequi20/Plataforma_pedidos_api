@@ -6,6 +6,15 @@ config({
   example: '.env.example',
 });
 
+const isValidTimeZone = (value: string): boolean => {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   SERVICE_NAME: z.string().min(1).default('orders-svc'),
@@ -51,6 +60,18 @@ const envSchema = z.object({
   COURIER_PRESENCE_TTL_SECONDS: z.coerce.number().int().positive().default(90),
   CUSTOM_DELIVERY_BASE_COST: z.coerce.number().nonnegative().default(5000),
   CUSTOM_DELIVERY_COST_PER_KM: z.coerce.number().nonnegative().default(2500),
+  // When true, catalog creation and item additions must carry the amounts the customer accepted.
+  // Off by default so app versions that do not send them keep working during the rollout.
+  ORDERS_REQUIRE_ACCEPTED_AMOUNTS: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform(value => value === 'true'),
+  // Civil day used for courier daily figures; resolved through the IANA time zone database.
+  BUSINESS_TIME_ZONE: z
+    .string()
+    .min(1)
+    .refine(isValidTimeZone, { message: 'BUSINESS_TIME_ZONE must be an IANA time zone' })
+    .default('America/Asuncion'),
   SOCKET_PATH: z.string().min(1).default('/ws'),
   SOCKET_CORS_ORIGIN: z.string().optional(),
   // Stream where auth-svc publishes `auth.user.deleted`.

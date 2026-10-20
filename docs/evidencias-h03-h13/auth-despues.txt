@@ -1,0 +1,36 @@
+
+ RUN  v1.6.1 <repo>/apps/auth-svc
+
+stdout | _log (<repo>/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: 🔐 prevent building .env in docker: https://dotenvx.com/prebuild
+
+ ✓ tests/auth.e2e.test.ts  (15 tests) 16839ms
+ ✓ tests/courier-management.test.ts  (10 tests) 15ms
+ ✓ tests/legal-pages.test.ts  (10 tests) 21ms
+ ✓ tests/account-self-service.test.ts  (6 tests) 19ms
+ ✓ tests/internal-lookup.test.ts  (6 tests) 46ms
+ ✓ tests/google-sign-in.test.ts  (8 tests) 19ms
+ ✓ tests/password-reset-code.test.ts  (6 tests) 426ms
+ ✓ tests/user-merchant-update.test.ts  (4 tests) 9ms
+ ✓ tests/merchant-update.test.ts  (5 tests) 10ms
+ ✓ tests/outbox-dispatcher.test.ts  (3 tests) 10ms
+ ✓ tests/favorite-couriers.test.ts  (4 tests) 14ms
+ ✓ tests/universal-courier-invariants.test.ts  (3 tests) 9ms
+ ✓ tests/admin-account-erasure.test.ts  (2 tests) 11ms
+ ✓ tests/google-token-verifier.test.ts  (4 tests) 8ms
+stdout | _log (<repo>/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: ⚙️  suppress all logs with { quiet: true }
+
+ ✓ tests/token-introspection.test.ts  (2 tests) 11ms
+ ✓ tests/rbac.test.ts  (5 tests) 5ms
+ ✓ tests/merchant-guest-view.test.ts  (2 tests) 6ms
+stdout | tests/legal-routes.test.ts > legal routes > serves the privacy policy at the root, outside /api/v1
+[dotenv@17.2.3] injecting env (0) from .env -- tip: 🛠️  run anywhere with `dotenvx run -- yourcommand`
+
+ ✓ tests/legal-routes.test.ts  (3 tests) 450ms
+
+ Test Files  18 passed (18)
+      Tests  98 passed (98)
+   Start at  00:37:25
+   Duration  27.06s (transform 780ms, setup 61ms, collect 4.53s, tests 17.93s, environment 4ms, prepare 1.87s)
+

@@ -1,4 +1,10 @@
 import type { Product } from '#prisma/client';
+import {
+  resolveCatalogFulfillmentMode,
+  type CatalogFulfillmentMode,
+  type CatalogFulfillmentModeSource,
+  type OrderFulfillmentType,
+} from '@apipedidos/shared';
 
 export interface MerchantReference {
   id: number;
@@ -27,6 +33,12 @@ export interface ProductResponse {
   available: boolean;
   availabilityStatus: Product['availabilityStatus'];
   metadata?: Record<string, unknown> | null;
+  /** Fulfillment resolved with the shared contract; metadata keeps the stored value. */
+  fulfillment: {
+    mode: CatalogFulfillmentMode | null;
+    source: CatalogFulfillmentModeSource;
+    fulfillmentTypes: OrderFulfillmentType[];
+  };
   createdAt: string;
   updatedAt: string;
 }
@@ -36,6 +48,15 @@ const resolveMerchantReference = (
   map?: Record<number, MerchantReference>,
 ): MerchantReference => {
   return map?.[merchantId] ?? { id: merchantId };
+};
+
+const presentFulfillment = (metadata: unknown): ProductResponse['fulfillment'] => {
+  const resolution = resolveCatalogFulfillmentMode(metadata);
+  return {
+    mode: resolution.mode,
+    source: resolution.source,
+    fulfillmentTypes: [...resolution.fulfillmentTypes],
+  };
 };
 
 export const presentProduct = (
@@ -55,6 +76,7 @@ export const presentProduct = (
     available: product.available,
     availabilityStatus: product.availabilityStatus,
     metadata: product.metadata as Record<string, unknown> | null,
+    fulfillment: presentFulfillment(product.metadata),
     createdAt: product.createdAt.toISOString(),
     updatedAt: product.updatedAt.toISOString(),
   };

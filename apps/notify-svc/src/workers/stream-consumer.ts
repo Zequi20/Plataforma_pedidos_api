@@ -26,6 +26,7 @@ const RECIPIENT_EVENTS = new Set([
   'orders.order.status_changed',
   'orders.order.offer_created',
   'orders.order.offer_closed',
+  'orders.order.payment_updated',
 ]);
 const STREAM_BATCH_SIZE = 20;
 const USER_DELETED_EVENT = 'auth.user.deleted';

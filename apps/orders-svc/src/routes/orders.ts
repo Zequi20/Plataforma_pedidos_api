@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-
 import type { Express, Request, RequestHandler } from 'express';
 import { Router } from 'express';
 import {
@@ -12,6 +10,10 @@ import {
 } from '#prisma/client';
 import type { Redis } from 'ioredis';
 import {
+  createIdempotencyMiddleware,
+  getIdempotencyContext,
+  isSupportedCurrency,
+  OPERATING_CURRENCY,
   orderStatusContractPayload,
   ORDER_STATUS_CONTRACT_VERSION,
   type Logger,
@@ -21,7 +23,7 @@ import { z } from 'zod';
 import { HttpError, type AuthenticatedUser } from '@apipedidos/shared';
 
 import { env } from '../env';
-import { namespacedIdempotencyKey } from '../infra/idempotency-store';
+import { NamespacedIdempotencyStore } from '../infra/idempotency-store';
 import { ensurePermission } from '../middleware/ensure-permission';
 import { createRateLimiter } from '../middleware/rate-limit';
 import {
@@ -48,27 +50,28 @@ import {
   type OrderWithHistory,
   type SendOperationalMessageInput,
   type UpdateEstimatedDeliveryInput,
+  type UpdatePaymentInput,
   type UpdateStatusInput,
 } from '../modules/orders/order-service';
-import {
-  loadCatalogAutomaticAssignmentContext,
-  loadOperationalCourierCandidates,
-} from '../modules/orders/automatic-assignment-context';
+import { loadOperationalCourierCandidates } from '../modules/orders/automatic-assignment-context';
 import type { AuthClient } from '../modules/auth/auth-client';
 import {
   estimateCustomDeliveryCost,
   quoteCustomDelivery,
 } from '../modules/orders/custom-delivery-pricing';
-import { unavailableCatalogItemsError } from '../modules/orders/order-errors';
 import {
-  assertOrderFulfillmentCompatibility,
-  requiresAutomaticCourierAssignment,
-} from '../modules/orders/order-fulfillment';
-import {
-  isProductPurchasable,
-  type ProductSnapshot,
-  type ProductsClient,
-} from '../modules/products/products-client';
+  acceptedAmountsRequiredError,
+  amountsChangedError,
+  buildCatalogQuote,
+  diffAcceptedAmounts,
+  unsupportedCurrencyError,
+  validateCatalogItems,
+  type AcceptedAmounts,
+} from '../modules/orders/catalog-quote';
+import { businessDay, currentBusinessDay, type BusinessDay } from '../modules/orders/business-day';
+import { loadCourierDailySummary } from '../modules/orders/courier-daily-summary';
+import { assertOrderFulfillmentCompatibility } from '../modules/orders/order-fulfillment';
+import type { ProductsClient } from '../modules/products/products-client';
 import { CourierLocationService } from '../modules/tracking/courier-location-service';
 import type { OrdersGateway } from '../ws/orders-gateway';
 import { presentOperationalMessage } from '../modules/orders/operational-message-presenter';
@@ -114,6 +117,14 @@ const numericIdSchema = z
   .union([z.coerce.number().int().positive(), z.string().regex(/^\d+$/)])
   .transform(value => Number(value));
 
+// Amounts the customer saw and accepted; the server compares them and never prices from them.
+const acceptedAmountsSchema = z.object({
+  subtotal: z.coerce.number().nonnegative().optional(),
+  deliveryFee: z.coerce.number().nonnegative().optional(),
+  total: z.coerce.number().nonnegative().optional(),
+  currency: z.string().trim().length(3).optional(),
+});
+
 const createOrderSchema = z
   .object({
     merchantId: numericIdSchema,
@@ -129,7 +140,8 @@ const createOrderSchema = z
     contactPhone: z.string().trim().min(6).max(30).optional(),
     ...paymentFields,
     items: z.array(orderItemSchema).min(1),
-    // Fee the app showed to the customer; a mismatch is rejected so the total never surprises.
+    acceptedAmounts: acceptedAmountsSchema.optional(),
+    // Legacy alias of acceptedAmounts.deliveryFee.
     deliveryFee: z.coerce.number().nonnegative().optional(),
     currency: z.string().length(3).optional(),
     notes: z.string().max(1000).optional(),
@@ -150,6 +162,13 @@ const customLocationSchema = z.object({
   address: z.string().trim().min(1).max(1024).optional(),
   latitude: z.coerce.number().min(-90).max(90),
   longitude: z.coerce.number().min(-180).max(180),
+});
+
+const quoteOrderSchema = z.object({
+  merchantId: numericIdSchema,
+  fulfillmentType: z.nativeEnum(OrderFulfillmentType).default(OrderFulfillmentType.DELIVERY),
+  items: z.array(orderItemSchema).min(1),
+  currency: z.string().length(3).optional(),
 });
 
 const createCustomOrderSchema = z
@@ -198,9 +217,29 @@ const confirmCustomPriceSchema = z.object({
   expectedVersion: z.number().int().nonnegative(),
 });
 
-const addOrderItemsSchema = z.object({
-  items: z.array(orderItemSchema).min(1),
-  expectedVersion: z.number().int().nonnegative(),
+const addOrderItemsSchema = z
+  .object({
+    items: z.array(orderItemSchema).min(1),
+    expectedVersion: z.number().int().nonnegative(),
+    acceptedAmounts: acceptedAmountsSchema.pick({ total: true, currency: true }).optional(),
+    ...paymentFields,
+  })
+  .superRefine(refinePayment);
+
+const updatePaymentSchema = z
+  .object({
+    expectedVersion: z.number().int().nonnegative(),
+    paymentMethod: z.nativeEnum(PaymentMethod),
+    cashAmount: z.coerce.number().positive().optional(),
+  })
+  .superRefine(refinePayment);
+
+const courierDailySummaryQuerySchema = z.object({
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+  courierId: numericIdSchema.optional(),
 });
 
 const courierLocationSchema = z.object({
@@ -262,7 +301,9 @@ const listOrdersQuerySchema = z.object({
       return valid;
     }),
   limit: z.coerce.number().int().positive().max(100).optional(),
-  cursor: numericIdSchema.optional(),
+  // Opaque `nextCursor`; a numeric id from older clients is still accepted.
+  cursor: z.string().trim().min(1).max(512).optional(),
+  scope: z.enum(['active', 'history', 'all']).optional(),
   roleScope: z.enum(['customer', 'merchant', 'courier', 'admin']).optional(),
 });
 
@@ -288,7 +329,6 @@ const parseOrderExpand = (value: unknown): Set<OrderExpandField> => {
   return expanded;
 };
 
-type OrderItemRequest = z.infer<typeof orderItemSchema>;
 type CreateOrderBody = z.infer<typeof createOrderSchema>;
 type CreateCustomOrderBody = z.infer<typeof createCustomOrderSchema>;
 type OperationalMessageBody = z.infer<typeof operationalMessageSchema>;
@@ -366,54 +406,6 @@ const requireCourierId = (actor: AuthenticatedUser): number => {
   }
 
   return actor.courierId;
-};
-
-const persistIdempotencyRecord = async (
-  prisma: PrismaClient,
-  key: string | undefined,
-  requestBody: unknown,
-  responseBody: unknown,
-  statusCode: number,
-): Promise<void> => {
-  if (!key) {
-    return;
-  }
-
-  const sanitized = key.trim();
-  if (!sanitized) {
-    return;
-  }
-
-  const namespacedKey = namespacedIdempotencyKey(sanitized);
-  const requestHash = createHash('sha256')
-    .update(JSON.stringify(requestBody ?? {}))
-    .digest('hex');
-  const bodyString = JSON.stringify(responseBody);
-  const headers = {
-    'content-type': 'application/json; charset=utf-8',
-  } satisfies Record<string, string>;
-  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
-
-  await prisma.idempotencyKey.upsert({
-    where: { key: namespacedKey },
-    update: {
-      requestHash,
-      responseBody: bodyString,
-      responseHeaders: headers,
-      isBase64Encoded: false,
-      statusCode,
-      expiresAt,
-    },
-    create: {
-      key: namespacedKey,
-      requestHash,
-      responseBody: bodyString,
-      responseHeaders: headers,
-      isBase64Encoded: false,
-      statusCode,
-      expiresAt,
-    },
-  });
 };
 
 const normalizeCurrency = (currency?: string): string | undefined => {
@@ -577,148 +569,6 @@ const assertOrderItemsUpdateAccess = (
   });
 };
 
-const pricesMatch = (candidate: number | undefined, expected: number): boolean => {
-  if (candidate === undefined) return true;
-  return Math.abs(candidate - expected) < 0.0001;
-};
-
-const loadProductsById = async (
-  items: OrderItemRequest[],
-  productsClient: ProductsClient,
-  authorization: string,
-): Promise<Map<number, ProductSnapshot>> => {
-  const ids = Array.from(new Set(items.map(item => item.productId)));
-  const results = await Promise.all(
-    ids.map(async id => ({
-      id,
-      product: await productsClient.getProductById(id, authorization),
-    })),
-  );
-
-  const missing = results.filter(result => !result.product).map(result => result.id);
-  if (missing.length > 0) {
-    throw unavailableCatalogItemsError(
-      missing.map(productId => ({ productId, availabilityStatus: 'NOT_FOUND' })),
-    );
-  }
-
-  return new Map(results.map(result => [result.id, result.product!] as const));
-};
-
-const readOrderItemProductIds = (items: unknown): number[] => {
-  if (!Array.isArray(items)) {
-    return [];
-  }
-
-  return items.flatMap(item => {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) {
-      return [];
-    }
-
-    const productId = Number((item as Record<string, unknown>).productId);
-    return Number.isInteger(productId) && productId > 0 ? [productId] : [];
-  });
-};
-
-const buildValidatedOrderItems = async (
-  items: OrderItemRequest[],
-  merchantId: number,
-  currency: string | undefined,
-  productsClient: ProductsClient,
-  authorization: string,
-): Promise<{ items: OrderItemInput[]; currency: string; products: ProductSnapshot[] }> => {
-  const productMap = await loadProductsById(items, productsClient, authorization);
-
-  const unavailable = Array.from(productMap.values()).filter(
-    product => !isProductPurchasable(product),
-  );
-  if (unavailable.length > 0) {
-    throw unavailableCatalogItemsError(
-      unavailable.map(product => ({
-        productId: product.id,
-        name: product.name,
-        availabilityStatus: product.availabilityStatus,
-      })),
-    );
-  }
-
-  const wrongMerchant = Array.from(productMap.values())
-    .filter(product => product.merchantId !== merchantId)
-    .map(product => product.id);
-  if (wrongMerchant.length > 0) {
-    throw new HttpError(409, {
-      title: 'Invalid items',
-      detail: `Catalog items do not belong to merchant ${merchantId}: ${wrongMerchant.join(', ')}`,
-    });
-  }
-
-  const normalizedCurrency = normalizeCurrency(currency);
-  const productCurrencies = Array.from(
-    new Set(Array.from(productMap.values()).map(product => product.currency.toUpperCase())),
-  );
-
-  if (productCurrencies.length > 1) {
-    throw new HttpError(409, {
-      title: 'Mixed currency',
-      detail: 'All order items must use the same currency',
-    });
-  }
-
-  const resolvedCurrency = productCurrencies[0] ?? normalizedCurrency ?? 'PYG';
-
-  if (normalizedCurrency && normalizedCurrency !== resolvedCurrency) {
-    throw new HttpError(409, {
-      title: 'Currency mismatch',
-      detail: `Order currency ${normalizedCurrency} does not match catalog currency ${resolvedCurrency}`,
-    });
-  }
-
-  const validatedItems = items.map(item => {
-    const product = productMap.get(item.productId);
-    if (!product) {
-      throw new HttpError(409, {
-        title: 'Invalid items',
-        detail: `Catalog item ${item.productId} not found`,
-      });
-    }
-
-    if (item.sku && item.sku !== product.sku) {
-      throw new HttpError(409, {
-        title: 'Invalid items',
-        detail: `SKU mismatch for catalog item ${item.productId}`,
-      });
-    }
-
-    if (item.name && item.name !== product.name) {
-      throw new HttpError(409, {
-        title: 'Invalid items',
-        detail: `Name mismatch for catalog item ${item.productId}`,
-      });
-    }
-
-    if (!pricesMatch(item.unitPrice, product.price)) {
-      throw new HttpError(409, {
-        title: 'Invalid items',
-        detail: `Price mismatch for catalog item ${item.productId}`,
-      });
-    }
-
-    return {
-      productId: product.id,
-      sku: product.sku,
-      name: product.name,
-      quantity: item.quantity,
-      unitPrice: product.price,
-    } satisfies OrderItemInput;
-  });
-
-  return {
-    items: validatedItems,
-    currency: resolvedCurrency,
-    products: Array.from(productMap.values()),
-  };
-};
-
 const toOrderPaymentInput = (body: {
   paymentMethod?: PaymentMethod;
   cashAmount?: number;
@@ -787,20 +637,41 @@ const toAssignCourierInput = (
   ...(actor.roles.includes('MERCHANT') && actor.merchantId ? { merchantUserId: actor.id } : {}),
 });
 
+const resolveBusinessDay = (date?: string): BusinessDay => {
+  if (!date) return currentBusinessDay(env.BUSINESS_TIME_ZONE);
+  try {
+    return businessDay(date, env.BUSINESS_TIME_ZONE);
+  } catch {
+    throw new HttpError(400, {
+      title: 'Invalid date',
+      detail: 'date must be a valid civil date (YYYY-MM-DD)',
+    });
+  }
+};
+
+/**
+ * Courier dashboard figures. todayDeliveries counts every delivery of the civil day in
+ * BUSINESS_TIME_ZONE; todayEarnings stays null because remuneration is not tracked for now.
+ */
 const loadCourierDashboardSummary = async (
   authClient: AuthClient,
-  courierId: number | undefined,
-): Promise<{ available: boolean; isOnline: boolean } | undefined> => {
-  if (!courierId) {
-    return undefined;
-  }
-
-  const references = await authClient.lookupReferences({ courierIds: [courierId] });
+  prisma: PrismaClient,
+  courierId: number,
+): Promise<Record<string, unknown>> => {
+  const [references, today] = await Promise.all([
+    authClient.lookupReferences({ courierIds: [courierId] }),
+    loadCourierDailySummary(prisma, courierId, currentBusinessDay(env.BUSINESS_TIME_ZONE)),
+  ]);
   const courier = references.couriers.find(candidate => candidate.id === courierId);
 
   return {
     available: courier?.available === true,
     isOnline: courier?.isOnline === true,
+    todayDeliveries: today.deliveredCount,
+    todayEarnings: null,
+    todayEarningsStatus: today.courierEarnings.status,
+    currency: today.byCurrency.length === 1 ? (today.byCurrency[0]?.currency ?? null) : null,
+    today,
   };
 };
 
@@ -899,7 +770,31 @@ const toAddOrderItemsInput = (
   actorId: actor.id,
   actorRoles: actor.roles,
   merchantId: actor.merchantId,
+  acceptedAmounts: body.acceptedAmounts,
+  requireAcceptedAmounts: env.ORDERS_REQUIRE_ACCEPTED_AMOUNTS,
+  payment: toOrderPaymentInput(body),
 });
+
+const toUpdatePaymentInput = (
+  orderId: number,
+  body: z.infer<typeof updatePaymentSchema>,
+  actor: AuthenticatedUser,
+): UpdatePaymentInput => ({
+  orderId,
+  expectedVersion: body.expectedVersion,
+  actorId: actor.id,
+  actorRoles: actor.roles,
+  payment: { method: body.paymentMethod, cashAmount: body.cashAmount ?? null },
+});
+
+/** Legacy top-level deliveryFee is the fee the app showed; acceptedAmounts wins when both exist. */
+const resolveAcceptedAmounts = (body: CreateOrderBody): AcceptedAmounts | undefined => {
+  if (!body.acceptedAmounts && body.deliveryFee === undefined) return undefined;
+  return {
+    ...body.acceptedAmounts,
+    deliveryFee: body.acceptedAmounts?.deliveryFee ?? body.deliveryFee,
+  };
+};
 
 const resolveListFilters = (
   query: z.infer<typeof listOrdersQuerySchema>,
@@ -973,6 +868,10 @@ const resolveListFilters = (
     filters.cursor = query.cursor;
   }
 
+  if (query.scope) {
+    filters.scope = query.scope;
+  }
+
   return filters;
 };
 
@@ -993,6 +892,47 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
       },
       merchantId => loadOperationalCourierCandidates(deps.authClient, merchantId),
     );
+  const idempotency = createIdempotencyMiddleware(
+    new NamespacedIdempotencyStore(deps.prisma, deps.redis),
+    {
+      beforeReplay: async (req, stored) => {
+        const actor = requireActor(req);
+        if (req.params.offerId) {
+          const offer = await deps.prisma.courierOffer.findUnique({
+            where: { id: requireOfferId(req.params) },
+          });
+          if (!offer || offer.courierId !== requireCourierId(actor)) {
+            throw new HttpError(403, {
+              title: 'Forbidden',
+              detail: 'Offer is no longer accessible',
+            });
+          }
+          if (req.path.endsWith('/accept')) {
+            const order = await orderService.getOrderByIdOrThrow(offer.orderId);
+            if (order.courierId !== actor.courierId)
+              throw new HttpError(403, { title: 'Forbidden' });
+          }
+          return;
+        }
+        const saved = JSON.parse(stored.body || '{}') as { id?: number | string };
+        const orderId = req.params.orderId ? requireOrderId(req.params) : Number(saved.id);
+        if (!Number.isSafeInteger(orderId) || orderId <= 0) return;
+        const order = await orderService.getOrderById(orderId);
+        if (!order) {
+          if (req.method === 'DELETE' && stored.statusCode === 204) return;
+          throw new HttpError(404, { title: 'Order not found' });
+        }
+        if (
+          !actor.roles.includes('ADMIN') &&
+          order.customerId !== actor.id &&
+          !(actor.merchantId && order.merchantId === actor.merchantId) &&
+          !(actor.courierId && order.courierId === actor.courierId)
+        ) {
+          throw new HttpError(403, { title: 'Forbidden', detail: 'Order is no longer accessible' });
+        }
+      },
+    },
+  );
   const courierLocationService = new CourierLocationService(deps.prisma, deps.redis, deps.gateway);
 
   const createOrderLimiter = wrapAsync(
@@ -1056,6 +996,7 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
     deps.authenticate,
     ensurePermission('orders:respond-offer'),
     mutateOrderLimiter,
+    idempotency,
     wrapAsync(async (req, res) => {
       const actor = requireActor(req);
       const order = await orderService.acceptCourierOffer(
@@ -1075,6 +1016,7 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
     deps.authenticate,
     ensurePermission('orders:respond-offer'),
     mutateOrderLimiter,
+    idempotency,
     wrapAsync(async (req, res) => {
       const actor = requireActor(req);
       const offer = await orderService.rejectCourierOffer(
@@ -1092,6 +1034,7 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
     deps.authenticate,
     ensurePermission('orders:create'),
     createOrderLimiter,
+    idempotency,
     wrapAsync(async (req, res) => {
       const actor = requireActor(req);
       const body = createOrderSchema.parse(req.body);
@@ -1104,49 +1047,64 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
       }
 
       assertMerchantScopeForOrder(actor, body.merchantId);
-      const validated = await buildValidatedOrderItems(
-        body.items,
-        body.merchantId,
-        body.currency,
-        deps.productsClient,
+      const resolved = await buildCatalogQuote(body, {
+        productsClient: deps.productsClient,
+        authClient: deps.authClient,
         authorization,
-      );
-      assertOrderFulfillmentCompatibility(validated.products, body.fulfillmentType);
-
-      const automaticAssignmentContext = requiresAutomaticCourierAssignment(body.fulfillmentType)
-        ? await loadCatalogAutomaticAssignmentContext(deps.authClient, body.merchantId)
-        : { autoConfirmOrders: false, merchantUserId: undefined, deliveryCost: 0 };
-      const deliveryFee = automaticAssignmentContext.deliveryCost;
-      if (body.deliveryFee !== undefined && !pricesMatch(body.deliveryFee, deliveryFee)) {
-        throw new HttpError(409, {
-          title: 'Delivery fee changed',
-          detail: `The delivery fee for this order is ${deliveryFee}`,
-          extensions: { deliveryFee },
-        });
+      });
+      const accepted = resolveAcceptedAmounts(body);
+      if (env.ORDERS_REQUIRE_ACCEPTED_AMOUNTS && accepted?.total === undefined) {
+        throw acceptedAmountsRequiredError(resolved.quote);
+      }
+      // Any difference is a conflict: the order is only created with the amounts accepted.
+      const changes = diffAcceptedAmounts(resolved.quote, accepted, body.items);
+      if (changes.length > 0) {
+        throw amountsChangedError(changes, resolved.quote);
       }
 
       const order = await orderService.createOrder(
         toCreateOrderInput(
           body,
           actor,
-          validated.items,
-          validated.currency,
-          automaticAssignmentContext.autoConfirmOrders,
-          deliveryFee,
-          automaticAssignmentContext.merchantUserId,
+          resolved.items,
+          resolved.quote.currency,
+          resolved.merchant.autoConfirmOrders === true &&
+            body.fulfillmentType === OrderFulfillmentType.DELIVERY,
+          Number(resolved.quote.deliveryFee),
+          resolved.merchant.userId,
         ),
+        getIdempotencyContext(req),
       );
       const response = presentOrder(order);
 
-      await persistIdempotencyRecord(
-        deps.prisma,
-        req.header('idempotency-key'),
-        req.body,
-        response,
-        201,
-      );
-
       res.status(201).json(response);
+    }),
+  );
+
+  // Authoritative catalog quote: prices, fee, total and currency the order will be created with.
+  router.post(
+    '/orders/quote',
+    deps.authenticate,
+    ensurePermission('orders:create'),
+    mutateOrderLimiter,
+    wrapAsync(async (req, res) => {
+      const actor = requireActor(req);
+      const body = quoteOrderSchema.parse(req.body);
+      const authorization = req.header('authorization');
+      if (!authorization) {
+        throw new HttpError(401, {
+          title: 'Unauthorized',
+          detail: 'Authorization header missing',
+        });
+      }
+      assertMerchantScopeForOrder(actor, body.merchantId);
+      const resolved = await buildCatalogQuote(body, {
+        productsClient: deps.productsClient,
+        authClient: deps.authClient,
+        authorization,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).json(resolved.quote);
     }),
   );
 
@@ -1155,19 +1113,19 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
     deps.authenticate,
     ensurePermission('orders:create'),
     createOrderLimiter,
+    idempotency,
     wrapAsync(async (req, res) => {
       const actor = requireActor(req);
       const body = createCustomOrderSchema.parse(req.body);
-      const order = await orderService.createCustomOrder(toCreateCustomOrderInput(body, actor));
-      const response = presentOrder(order);
-
-      await persistIdempotencyRecord(
-        deps.prisma,
-        req.header('idempotency-key'),
-        req.body,
-        response,
-        201,
+      const currency = normalizeCurrency(body.currency) ?? OPERATING_CURRENCY;
+      if (!isSupportedCurrency(currency)) {
+        throw unsupportedCurrencyError(currency);
+      }
+      const order = await orderService.createCustomOrder(
+        toCreateCustomOrderInput(body, actor),
+        getIdempotencyContext(req),
       );
+      const response = presentOrder(order);
 
       res.status(201).json(response);
     }),
@@ -1179,11 +1137,12 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
     deps.authenticate,
     ensurePermission('orders:create'),
     mutateOrderLimiter,
+    idempotency,
     (req, res) => {
       const body = quoteCustomOrderSchema.parse(req.body);
       res.status(200).json({
         ...quoteCustomDelivery(body.origin, body.destination),
-        currency: 'PYG',
+        currency: OPERATING_CURRENCY,
       });
     },
   );
@@ -1193,6 +1152,7 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
     deps.authenticate,
     ensurePermission('orders:assign'),
     mutateOrderLimiter,
+    idempotency,
     wrapAsync(async (req, res) => {
       const actor = requireActor(req);
       const orderId = requireOrderId(req.params);
@@ -1221,6 +1181,7 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
     deps.authenticate,
     ensurePermission('orders:update-status'),
     mutateOrderLimiter,
+    idempotency,
     wrapAsync(async (req, res) => {
       const actor = requireActor(req);
       const orderId = requireOrderId(req.params);
@@ -1257,6 +1218,7 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
     deps.authenticate,
     ensurePermission('orders:update-items'),
     mutateOrderLimiter,
+    idempotency,
     wrapAsync(async (req, res) => {
       const actor = requireActor(req);
       const orderId = requireOrderId(req.params);
@@ -1277,24 +1239,16 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
           detail: 'Custom orders do not use catalog items',
         });
       }
-      const incomingProductIds = new Set(body.items.map(item => item.productId));
-      const existingItemRequests = readOrderItemProductIds(order.items)
-        .filter(productId => !incomingProductIds.has(productId))
-        .map(productId => ({ productId, quantity: 1 }));
-      const [validated, existingProductMap] = await Promise.all([
-        buildValidatedOrderItems(
-          body.items,
-          order.merchantId,
-          order.currency,
-          deps.productsClient,
-          authorization,
-        ),
-        loadProductsById(existingItemRequests, deps.productsClient, authorization),
-      ]);
-      assertOrderFulfillmentCompatibility(
-        [...existingProductMap.values(), ...validated.products],
-        order.fulfillmentType,
+      // Added lines are priced by the catalog now; existing lines keep their stored snapshot and
+      // were checked against the order's fulfillment when they were added.
+      const validated = await validateCatalogItems(
+        body.items,
+        order.merchantId,
+        order.currency,
+        deps.productsClient,
+        authorization,
       );
+      assertOrderFulfillmentCompatibility(validated.products, order.fulfillmentType);
 
       const updatedOrder = await orderService.addItems(
         toAddOrderItemsInput(orderId, body, actor, validated.items),
@@ -1308,6 +1262,7 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
     deps.authenticate,
     ensurePermission('orders:update-status'),
     mutateOrderLimiter,
+    idempotency,
     wrapAsync(async (req, res) => {
       const actor = requireActor(req);
       const orderId = requireOrderId(req.params);
@@ -1319,11 +1274,28 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
     }),
   );
 
+  // Customer updates the payment, e.g. cash after a total increase (CASH_AMOUNT_PENDING).
+  router.patch(
+    '/orders/:orderId/payment',
+    deps.authenticate,
+    ensurePermission('orders:create'),
+    mutateOrderLimiter,
+    idempotency,
+    wrapAsync(async (req, res) => {
+      const actor = requireActor(req);
+      const orderId = requireOrderId(req.params);
+      const body = updatePaymentSchema.parse(req.body);
+      const order = await orderService.updatePayment(toUpdatePaymentInput(orderId, body, actor));
+      res.status(200).json(presentOrder(order));
+    }),
+  );
+
   router.patch(
     '/orders/:orderId/estimated-delivery',
     deps.authenticate,
     ensurePermission('orders:update-estimate'),
     mutateOrderLimiter,
+    idempotency,
     wrapAsync(async (req, res) => {
       const actor = requireActor(req);
       const orderId = requireOrderId(req.params);
@@ -1340,6 +1312,7 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
     deps.authenticate,
     ensurePermission('orders:update-status'),
     mutateOrderLimiter,
+    idempotency,
     wrapAsync(async (req, res) => {
       const actor = requireActor(req);
       const orderId = requireOrderId(req.params);
@@ -1357,6 +1330,7 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
     deps.authenticate,
     ensurePermission('orders:create'),
     mutateOrderLimiter,
+    idempotency,
     wrapAsync(async (req, res) => {
       const actor = requireActor(req);
       const orderId = requireOrderId(req.params);
@@ -1384,6 +1358,7 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
     '/orders/:orderId/courier-location',
     deps.authenticate,
     updateLocationLimiter,
+    idempotency,
     wrapAsync(async (req, res) => {
       const actor = requireActor(req);
       const orderId = requireOrderId(req.params);
@@ -1414,15 +1389,56 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
       const query = listOrdersQuerySchema.parse(req.query);
       const expand = parseOrderExpand(req.query.expand);
       const filters = resolveListFilters(query, actor);
-      const [orders, summary] = await Promise.all([
+      const [page, summary] = await Promise.all([
         orderService.listOrders(filters),
-        loadCourierDashboardSummary(deps.authClient, actor.courierId),
+        filters.courierId
+          ? loadCourierDashboardSummary(deps.authClient, deps.prisma, filters.courierId)
+          : undefined,
       ]);
-      const references = await resolveOrderReferences(orders, expand, deps.authClient);
+      const references = await resolveOrderReferences(page.orders, expand, deps.authClient);
+      const last = page.orders[page.orders.length - 1];
       res.status(200).json({
-        data: presentOrders(orders, references),
-        cursor: orders.length > 0 ? orders[orders.length - 1]?.id : null,
+        data: presentOrders(page.orders, references),
+        nextCursor: page.nextCursor,
+        hasMore: page.hasMore,
+        // Legacy: id of the last order when another page exists.
+        cursor: page.hasMore && last ? last.id : null,
         ...(summary ? { summary } : {}),
+      });
+    }),
+  );
+
+  // Courier figures for one civil day, from every effective delivery of that day.
+  router.get(
+    '/orders/courier/daily-summary',
+    deps.authenticate,
+    ensurePermission('orders:read'),
+    wrapAsync(async (req, res) => {
+      const actor = requireActor(req);
+      const query = courierDailySummaryQuerySchema.parse(req.query);
+      const courierId = actor.roles.includes('ADMIN')
+        ? (query.courierId ?? actor.courierId)
+        : actor.courierId;
+      if (
+        !actor.roles.includes('ADMIN') &&
+        query.courierId &&
+        query.courierId !== actor.courierId
+      ) {
+        throw new HttpError(403, {
+          title: 'Forbidden',
+          detail: 'Couriers can only read their own figures',
+        });
+      }
+      if (!courierId || (!actor.roles.includes('ADMIN') && !actor.roles.includes('COURIER'))) {
+        throw new HttpError(403, {
+          title: 'Forbidden',
+          detail: 'Only couriers or admins can read courier figures',
+        });
+      }
+      const day = resolveBusinessDay(query.date);
+      res.status(200).json({
+        courierId,
+        ...(await loadCourierDailySummary(deps.prisma, courierId, day)),
       });
     }),
   );
@@ -1468,6 +1484,7 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
     deps.authenticate,
     ensurePermission('orders:manage'),
     mutateOrderLimiter,
+    idempotency,
     wrapAsync(async (req, res) => {
       const actor = requireActor(req);
       const orderId = requireOrderId(req.params);

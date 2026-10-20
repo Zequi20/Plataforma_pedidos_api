@@ -78,7 +78,30 @@ interface OrderPriceConfirmedPayload {
   customerId: number | string;
   total: string;
   currency: string;
+  paymentStatus?: string;
 }
+
+interface OrderItemsUpdatedPayload {
+  orderId: string;
+  customerId: number | string;
+  total: string;
+  currency: string;
+  paymentStatus?: string;
+  updatedByRole?: string;
+}
+
+interface OrderPaymentUpdatedPayload {
+  orderId: string;
+  courierUserId?: number | string | null;
+  paymentMethod?: string | null;
+  cashAmount?: string | null;
+  changeDue?: string | null;
+  paymentStatus?: string;
+}
+
+// The declared cash no longer covers the total: the customer has to update it in the app.
+const CASH_PENDING = 'CASH_AMOUNT_PENDING';
+const CASH_PENDING_TEXT = 'El efectivo que indicaste no alcanza; actualízalo en la app.';
 
 interface PasswordResetPayload {
   userId: number | string;
@@ -117,6 +140,10 @@ const buildOrderNotifications = (event: StreamEvent): NotificationJob[] => {
       );
     case 'orders.order.price_confirmed':
       return buildOrderPriceConfirmed(event as StreamEvent<OrderPriceConfirmedPayload>);
+    case ORDER_EVENT_TYPES.ORDER_ITEMS_UPDATED:
+      return buildOrderItemsUpdated(event as StreamEvent<OrderItemsUpdatedPayload>);
+    case ORDER_EVENT_TYPES.ORDER_PAYMENT_UPDATED:
+      return buildOrderPaymentUpdated(event as StreamEvent<OrderPaymentUpdatedPayload>);
     default:
       return [];
   }
@@ -306,11 +333,80 @@ const buildOrderPriceConfirmed = ({
       template: 'order.price_confirmed.customer',
       channel: NOTIFICATION_CHANNEL.push,
       title: 'Precio confirmado',
-      body: `El precio final de tu pedido es ${payload.total} ${payload.currency}.`,
+      body:
+        payload.paymentStatus === CASH_PENDING
+          ? `El precio final de tu pedido es ${payload.total} ${payload.currency}. ${CASH_PENDING_TEXT}`
+          : `El precio final de tu pedido es ${payload.total} ${payload.currency}.`,
       data: {
         orderId: payload.orderId,
         total: payload.total,
         currency: payload.currency,
+        ...(payload.paymentStatus ? { paymentStatus: payload.paymentStatus } : {}),
+      },
+    },
+  ];
+};
+
+// Customers are told when the merchant or an admin changes their order; their own changes are not
+// echoed back.
+const buildOrderItemsUpdated = ({
+  payload,
+}: StreamEvent<OrderItemsUpdatedPayload>): NotificationJob[] => {
+  const customerId = Number(payload.customerId);
+  if (!Number.isFinite(customerId) || payload.updatedByRole === 'CUSTOMER') {
+    return [];
+  }
+
+  const pending = payload.paymentStatus === CASH_PENDING;
+  return [
+    {
+      userId: customerId,
+      template: pending
+        ? 'order.items_updated.payment_pending.customer'
+        : 'order.items_updated.customer',
+      channel: NOTIFICATION_CHANNEL.push,
+      title: 'Tu pedido cambió',
+      body: `El comercio actualizó tu pedido. Nuevo total: ${payload.total} ${payload.currency}.${
+        pending ? ` ${CASH_PENDING_TEXT}` : ''
+      }`,
+      data: {
+        orderId: payload.orderId,
+        total: payload.total,
+        currency: payload.currency,
+        ...(payload.paymentStatus ? { paymentStatus: payload.paymentStatus } : {}),
+      },
+    },
+  ];
+};
+
+// The assigned courier needs the new cash amount to bring change.
+const buildOrderPaymentUpdated = ({
+  payload,
+}: StreamEvent<OrderPaymentUpdatedPayload>): NotificationJob[] => {
+  const courierUserId = Number(payload.courierUserId);
+  if (
+    payload.courierUserId === null ||
+    payload.courierUserId === undefined ||
+    !Number.isFinite(courierUserId)
+  ) {
+    return [];
+  }
+
+  return [
+    {
+      userId: courierUserId,
+      template: 'order.payment_updated.courier',
+      channel: NOTIFICATION_CHANNEL.push,
+      title: 'Cambió el pago del pedido',
+      body: payload.cashAmount
+        ? `El cliente pagará con ${payload.cashAmount}. Revisa el vuelto en la app.`
+        : 'El cliente actualizó la forma de pago. Revisa el pedido en la app.',
+      data: {
+        orderId: payload.orderId,
+        ...(payload.paymentMethod ? { paymentMethod: payload.paymentMethod } : {}),
+        ...(payload.cashAmount ? { cashAmount: payload.cashAmount } : {}),
+        ...(payload.changeDue ? { changeDue: payload.changeDue } : {}),
+        ...(payload.paymentStatus ? { paymentStatus: payload.paymentStatus } : {}),
       },
     },
   ];

@@ -6,6 +6,8 @@ import type {
   PriceStatus,
 } from '#prisma/client';
 
+import { presentOrderItems, type OrderItemResponse } from './order-items';
+import { changeDue, derivePaymentStatus, type OrderPaymentStatus } from './order-payment';
 import type { OrderWithHistory } from './order-service';
 
 export interface EntityReference {
@@ -41,13 +43,7 @@ export interface OrderHistoryEntryResponse {
   changedAt: string;
 }
 
-export interface OrderItemResponse {
-  productId: number;
-  sku?: string | null;
-  name: string;
-  quantity: number;
-  unitPrice: number;
-}
+export type { OrderItemResponse } from './order-items';
 
 export interface OrderResponse {
   id: number;
@@ -64,6 +60,7 @@ export interface OrderResponse {
   paymentMethod: PaymentMethod | null;
   cashAmount: string | null;
   changeDue: string | null;
+  paymentStatus: OrderPaymentStatus;
   currency: string;
   address: string | null;
   addressReference: string | null;
@@ -117,22 +114,14 @@ const presentAmounts = (
   };
 };
 
-// Change is only known once the total is final and covered by the cash the customer has.
 const presentPayment = (
   order: OrderWithHistory,
-): Pick<OrderResponse, 'paymentMethod' | 'cashAmount' | 'changeDue'> => {
-  const cashAmount = order.cashAmount;
-  const changeDue =
-    cashAmount && order.total && cashAmount.greaterThanOrEqualTo(order.total)
-      ? cashAmount.sub(order.total).toString()
-      : null;
-
-  return {
-    paymentMethod: order.paymentMethod ?? null,
-    cashAmount: cashAmount?.toString() ?? null,
-    changeDue,
-  };
-};
+): Pick<OrderResponse, 'paymentMethod' | 'cashAmount' | 'changeDue' | 'paymentStatus'> => ({
+  paymentMethod: order.paymentMethod ?? null,
+  cashAmount: order.cashAmount?.toString() ?? null,
+  changeDue: changeDue(order)?.toString() ?? null,
+  paymentStatus: derivePaymentStatus(order),
+});
 
 export const presentOrder = (
   order: OrderWithHistory,
@@ -146,7 +135,7 @@ export const presentOrder = (
     orderType: order.orderType,
     fulfillmentType: order.fulfillmentType,
     status: order.status,
-    items: (order.items as unknown as OrderItemResponse[]) ?? [],
+    items: presentOrderItems(order.items),
     ...presentAmounts(order),
     total: order.total?.toString() ?? null,
     ...presentPayment(order),

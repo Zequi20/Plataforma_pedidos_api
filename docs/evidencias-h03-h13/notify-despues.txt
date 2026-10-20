@@ -1,0 +1,326 @@
+
+ RUN  v1.6.1 <repo>/apps/notify-svc
+
+ ✓ tests/unit/template-builder.test.ts  (18 tests) 18ms
+stdout | _log (<repo>/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: 🔄 add secrets lifecycle management: https://dotenvx.com/ops
+
+ ✓ tests/unit/stream-consumer.test.ts  (5 tests) 23ms
+stdout | _log (<repo>/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: 🔐 prevent building .env in docker: https://dotenvx.com/prebuild
+
+ ❯ tests/integration/stream-consumer.test.ts  (1 test | 1 failed) 1206ms
+   ❯ tests/integration/stream-consumer.test.ts > StreamConsumer > enqueues push jobs and deduplicates repeated events
+     → expected "spy" to be called with arguments: [ { …(4) } ]
+
+Received: 
+
+  1st spy call:
+
+  Array [
+    Object {
+-     "jobId": "evt-estimated-delivery:201",
++     "jobId": "evt-123-401",
+      "payload": Object {
+-       "body": "La hora estimada de tu pedido fue actualizada. Toca para ver los detalles.",
++       "body": "Tienes una nueva entrega. Revisa los detalles para comenzar.",
+        "data": Object {
+-         "estimatedDeliveryAt": "2026-09-10T18:30:00.000Z",
++         "fulfillmentType": "DELIVERY",
+          "orderId": "order-1",
+-         "previousEstimatedDeliveryAt": "2026-09-10T18:00:00.000Z",
+-         "source": "orders.order.estimated_delivery_updated",
+-         "template": "order.estimated_delivery_updated.customer",
+-         "updatedAt": "2026-09-10T17:00:00.000Z",
++         "source": "orders.order.assigned",
++         "status": "ASSIGNED",
++         "template": "order.assigned.courier",
+        },
+-       "title": "Cambió la hora estimada",
++       "title": "Nueva entrega asignada",
+      },
+-     "template": "order.estimated_delivery_updated.customer",
+-     "userId": 201,
++     "template": "order.assigned.courier",
++     "userId": 401,
+    },
+  ]
+
+  2nd spy call:
+
+  Array [
+    Object {
+-     "jobId": "evt-estimated-delivery:201",
++     "jobId": "evt-123-201",
+      "payload": Object {
+-       "body": "La hora estimada de tu pedido fue actualizada. Toca para ver los detalles.",
++       "body": "Un repartidor fue asignado y pronto pasará a retirarlo.",
+        "data": Object {
+-         "estimatedDeliveryAt": "2026-09-10T18:30:00.000Z",
++         "courierId": "501",
++         "fulfillmentType": "DELIVERY",
+          "orderId": "order-1",
+-         "previousEstimatedDeliveryAt": "2026-09-10T18:00:00.000Z",
+-         "source": "orders.order.estimated_delivery_updated",
+-         "template": "order.estimated_delivery_updated.customer",
+-         "updatedAt": "2026-09-10T17:00:00.000Z",
++         "source": "orders.order.assigned",
++         "status": "ASSIGNED",
++         "template": "order.assigned.customer",
+        },
+-       "title": "Cambió la hora estimada",
++       "title": "¡Tu pedido ya tiene repartidor!",
+      },
+-     "template": "order.estimated_delivery_updated.customer",
++     "template": "order.assigned.customer",
+      "userId": 201,
+    },
+  ]
+
+  3rd spy call:
+
+  Array [
+    Object {
+-     "jobId": "evt-estimated-delivery:201",
++     "jobId": "evt-123-301",
+      "payload": Object {
+-       "body": "La hora estimada de tu pedido fue actualizada. Toca para ver los detalles.",
++       "body": "Un repartidor pasará a retirar el pedido cuando esté listo.",
+        "data": Object {
+-         "estimatedDeliveryAt": "2026-09-10T18:30:00.000Z",
++         "courierId": "501",
++         "fulfillmentType": "DELIVERY",
+          "orderId": "order-1",
+-         "previousEstimatedDeliveryAt": "2026-09-10T18:00:00.000Z",
+-         "source": "orders.order.estimated_delivery_updated",
+-         "template": "order.estimated_delivery_updated.customer",
+-         "updatedAt": "2026-09-10T17:00:00.000Z",
++         "source": "orders.order.assigned",
++         "status": "ASSIGNED",
++         "template": "order.assigned.merchant",
+        },
+-       "title": "Cambió la hora estimada",
++       "title": "Repartidor asignado",
+      },
+-     "template": "order.estimated_delivery_updated.customer",
+-     "userId": 201,
++     "template": "order.assigned.merchant",
++     "userId": 301,
+    },
+  ]
+
+  4th spy call:
+
+  Array [
+    Object {
+-     "jobId": "evt-estimated-delivery:201",
++     "jobId": "evt-estimated-delivery-201",
+      "payload": Object {
+        "body": "La hora estimada de tu pedido fue actualizada. Toca para ver los detalles.",
+        "data": Object {
+          "estimatedDeliveryAt": "2026-09-10T18:30:00.000Z",
+          "orderId": "order-1",
+          "previousEstimatedDeliveryAt": "2026-09-10T18:00:00.000Z",
+          "source": "orders.order.estimated_delivery_updated",
+          "template": "order.estimated_delivery_updated.customer",
+          "updatedAt": "2026-09-10T17:00:00.000Z",
+        },
+        "title": "Cambió la hora estimada",
+      },
+      "template": "order.estimated_delivery_updated.customer",
+      "userId": 201,
+    },
+  ]
+
+
+Number of calls: 4
+
+stdout | _log (<repo>/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: 🔄 add secrets lifecycle management: https://dotenvx.com/ops
+
+ ❯ tests/integration/feedback.e2e.test.ts  (7 tests) 1262ms
+stdout | _log (<repo>/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: ⚙️  enable debug logging with { debug: true }
+
+ ✓ tests/unit/push-queue.test.ts  (3 tests) 9ms
+stdout | _log (<repo>/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: 🔄 add secrets lifecycle management: https://dotenvx.com/ops
+
+ ✓ tests/unit/email-provider.test.ts  (5 tests) 26ms
+stdout | _log (<repo>/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: 🔐 prevent committing .env to code: https://dotenvx.com/precommit
+
+ ✓ tests/unit/feedback-route.test.ts  (4 tests) 84ms
+stdout | _log (<repo>/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: 🗂️ backup and recover secrets: https://dotenvx.com/ops
+
+ ✓ tests/unit/push-provider.test.ts  (2 tests) 4ms
+ ✓ tests/unit/feedback-service.test.ts  (3 tests) 7ms
+stdout | _log (<repo>/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: ⚙️  load multiple .env files with { path: ['.env.local', '.env'] }
+
+ ❯ tests/integration/devices.e2e.test.ts  (3 tests) 1292ms
+ ✓ tests/unit/order-status-copy.test.ts  (4 tests) 10ms
+stdout | _log (<repo>/node_modules/.pnpm/dotenv@17.2.3/node_modules/dotenv/lib/main.js:142:11)
+[dotenv@17.2.3] injecting env (0) from .env -- tip: 🔑 add access controls to secrets: https://dotenvx.com/ops
+
+ ✓ tests/unit/error-contract.test.ts  (2 tests) 59ms
+ ✓ tests/unit/notification-service.test.ts  (2 tests) 6ms
+ ✓ tests/unit/device-service.test.ts  (1 test) 5ms
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/integration/devices.e2e.test.ts [ tests/integration/devices.e2e.test.ts ]
+ FAIL  tests/integration/feedback.e2e.test.ts [ tests/integration/feedback.e2e.test.ts ]
+Error: Server is not running.
+ ❯ Server.close node:net:2284:12
+ ❯ Object.onceWrapper node:events:638:28
+ ❯ Server.emit node:events:524:28
+ ❯ emitCloseNT node:net:2344:8
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+Serialized Error: { code: 'ERR_SERVER_NOT_RUNNING' }
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/integration/stream-consumer.test.ts > StreamConsumer > enqueues push jobs and deduplicates repeated events
+AssertionError: expected "spy" to be called with arguments: [ { …(4) } ]
+
+Received: 
+
+  1st spy call:
+
+  Array [
+    Object {
+-     "jobId": "evt-estimated-delivery:201",
++     "jobId": "evt-123-401",
+      "payload": Object {
+-       "body": "La hora estimada de tu pedido fue actualizada. Toca para ver los detalles.",
++       "body": "Tienes una nueva entrega. Revisa los detalles para comenzar.",
+        "data": Object {
+-         "estimatedDeliveryAt": "2026-09-10T18:30:00.000Z",
++         "fulfillmentType": "DELIVERY",
+          "orderId": "order-1",
+-         "previousEstimatedDeliveryAt": "2026-09-10T18:00:00.000Z",
+-         "source": "orders.order.estimated_delivery_updated",
+-         "template": "order.estimated_delivery_updated.customer",
+-         "updatedAt": "2026-09-10T17:00:00.000Z",
++         "source": "orders.order.assigned",
++         "status": "ASSIGNED",
++         "template": "order.assigned.courier",
+        },
+-       "title": "Cambió la hora estimada",
++       "title": "Nueva entrega asignada",
+      },
+-     "template": "order.estimated_delivery_updated.customer",
+-     "userId": 201,
++     "template": "order.assigned.courier",
++     "userId": 401,
+    },
+  ]
+
+  2nd spy call:
+
+  Array [
+    Object {
+-     "jobId": "evt-estimated-delivery:201",
++     "jobId": "evt-123-201",
+      "payload": Object {
+-       "body": "La hora estimada de tu pedido fue actualizada. Toca para ver los detalles.",
++       "body": "Un repartidor fue asignado y pronto pasará a retirarlo.",
+        "data": Object {
+-         "estimatedDeliveryAt": "2026-09-10T18:30:00.000Z",
++         "courierId": "501",
++         "fulfillmentType": "DELIVERY",
+          "orderId": "order-1",
+-         "previousEstimatedDeliveryAt": "2026-09-10T18:00:00.000Z",
+-         "source": "orders.order.estimated_delivery_updated",
+-         "template": "order.estimated_delivery_updated.customer",
+-         "updatedAt": "2026-09-10T17:00:00.000Z",
++         "source": "orders.order.assigned",
++         "status": "ASSIGNED",
++         "template": "order.assigned.customer",
+        },
+-       "title": "Cambió la hora estimada",
++       "title": "¡Tu pedido ya tiene repartidor!",
+      },
+-     "template": "order.estimated_delivery_updated.customer",
++     "template": "order.assigned.customer",
+      "userId": 201,
+    },
+  ]
+
+  3rd spy call:
+
+  Array [
+    Object {
+-     "jobId": "evt-estimated-delivery:201",
++     "jobId": "evt-123-301",
+      "payload": Object {
+-       "body": "La hora estimada de tu pedido fue actualizada. Toca para ver los detalles.",
++       "body": "Un repartidor pasará a retirar el pedido cuando esté listo.",
+        "data": Object {
+-         "estimatedDeliveryAt": "2026-09-10T18:30:00.000Z",
++         "courierId": "501",
++         "fulfillmentType": "DELIVERY",
+          "orderId": "order-1",
+-         "previousEstimatedDeliveryAt": "2026-09-10T18:00:00.000Z",
+-         "source": "orders.order.estimated_delivery_updated",
+-         "template": "order.estimated_delivery_updated.customer",
+-         "updatedAt": "2026-09-10T17:00:00.000Z",
++         "source": "orders.order.assigned",
++         "status": "ASSIGNED",
++         "template": "order.assigned.merchant",
+        },
+-       "title": "Cambió la hora estimada",
++       "title": "Repartidor asignado",
+      },
+-     "template": "order.estimated_delivery_updated.customer",
+-     "userId": 201,
++     "template": "order.assigned.merchant",
++     "userId": 301,
+    },
+  ]
+
+  4th spy call:
+
+  Array [
+    Object {
+-     "jobId": "evt-estimated-delivery:201",
++     "jobId": "evt-estimated-delivery-201",
+      "payload": Object {
+        "body": "La hora estimada de tu pedido fue actualizada. Toca para ver los detalles.",
+        "data": Object {
+          "estimatedDeliveryAt": "2026-09-10T18:30:00.000Z",
+          "orderId": "order-1",
+          "previousEstimatedDeliveryAt": "2026-09-10T18:00:00.000Z",
+          "source": "orders.order.estimated_delivery_updated",
+          "template": "order.estimated_delivery_updated.customer",
+          "updatedAt": "2026-09-10T17:00:00.000Z",
+        },
+        "title": "Cambió la hora estimada",
+      },
+      "template": "order.estimated_delivery_updated.customer",
+      "userId": 201,
+    },
+  ]
+
+
+Number of calls: 4
+
+ ❯ tests/integration/stream-consumer.test.ts:116:21
+    114| 
+    115|     expect(enqueue).toHaveBeenCalledTimes(4);
+    116|     expect(enqueue).toHaveBeenCalledWith({
+       |                     ^
+    117|       jobId: 'evt-estimated-delivery:201',
+    118|       userId: 201,
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ Test Files  3 failed | 11 passed (14)
+      Tests  1 failed | 59 passed (60)
+   Start at  00:37:53
+   Duration  11.43s (transform 466ms, setup 183ms, collect 3.78s, tests 4.01s, environment 3ms, prepare 1.38s)
+

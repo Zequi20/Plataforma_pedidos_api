@@ -104,6 +104,10 @@ model Order {
   @@index([merchantId])
   @@index([courierId])
   @@index([status])
+  // Keyset pages ordered by createdAt DESC, id DESC within each owner scope.
+  @@index([customerId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([merchantId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([courierId, createdAt(sort: Desc), id(sort: Desc)])
 }
 
 model OrderOperationalMessage {
@@ -175,6 +179,8 @@ model OrderStatusHistory {
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@index([orderId, changedAt])
+  // Effective delivery date for daily courier figures.
+  @@index([toStatus, changedAt])
 }
 
 model OrderEstimatedDeliveryHistory {

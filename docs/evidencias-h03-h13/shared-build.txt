@@ -1,0 +1,22 @@
+
+> @apipedidos/shared@0.1.0 build <repo>/packages/shared
+> tsup src/index.ts --format esm,cjs --dts --clean --sourcemap
+
+CLI Building entry: src/index.ts
+CLI Using tsconfig: tsconfig.json
+CLI tsup v8.5.1
+CLI Using tsup config: <repo>/packages/shared/tsup.config.ts
+CLI Target: node20
+CLI Cleaning output folder
+ESM Build start
+CJS Build start
+ESM dist/index.js     42.47 KB
+ESM dist/index.js.map 97.65 KB
+ESM ⚡️ Build success in 376ms
+CJS dist/index.cjs     44.26 KB
+CJS dist/index.cjs.map 97.80 KB
+CJS ⚡️ Build success in 376ms
+DTS Build start
+DTS ⚡️ Build success in 1691ms
+DTS dist/index.d.ts  13.83 KB
+DTS dist/index.d.cts 13.83 KB

@@ -76,6 +76,7 @@ const buildService = (initialStatus: OrderStatus) => {
     service: new OrderService(prisma, logger, gateway),
     updateOrder,
     transaction,
+    gateway,
   };
 };
 
@@ -141,5 +142,65 @@ describe('OrderService customer cancellation', () => {
       }),
     ).rejects.toMatchObject({ status: 403 });
     expect(updateOrder).not.toHaveBeenCalled();
+  });
+});
+
+describe('same-status authorization (H01)', () => {
+  it.each([
+    { actorRoles: ['COURIER'] as const, courierId: 999 },
+    { actorRoles: ['MERCHANT'] as const, merchantId: 999 },
+    { actorRoles: ['CUSTOMER'] as const },
+  ])('rejects unrelated $actorRoles before returning the unchanged order', async actor => {
+    const { service, transaction, gateway } = buildService(OrderStatus.PLACED);
+    await expect(
+      service.updateStatus({
+        orderId: 8001,
+        toStatus: OrderStatus.PLACED,
+        expectedVersion: 999,
+        actorId: 999,
+        ...actor,
+        actorRoles: [...actor.actorRoles],
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(transaction.order.update).not.toHaveBeenCalled();
+    expect(gateway.emitToOrder).not.toHaveBeenCalled();
+  });
+
+  it('does not return a later snapshot after ownership changed', async () => {
+    const { service, transaction, gateway } = buildService(OrderStatus.CANCELED);
+    const original = await transaction.order.findUnique();
+    transaction.order.findUnique
+      .mockResolvedValueOnce(original)
+      .mockResolvedValueOnce({ ...original, customerId: 999 });
+    await expect(
+      service.updateStatus({
+        orderId: 8001,
+        toStatus: OrderStatus.CANCELED,
+        expectedVersion: 0,
+        actorId: CUSTOMER_ID,
+        actorRoles: ['CUSTOMER'],
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(gateway.emitToOrder).not.toHaveBeenCalled();
+  });
+
+  it('repeats an own completed cancellation with an old version without effects', async () => {
+    const { service, transaction, gateway } = buildService(OrderStatus.PLACED);
+    const input = {
+      orderId: 8001,
+      toStatus: OrderStatus.CANCELED,
+      expectedVersion: 0,
+      actorId: CUSTOMER_ID,
+      actorRoles: ['CUSTOMER'] as const,
+    };
+    await service.updateStatus({ ...input, actorRoles: [...input.actorRoles] });
+    vi.clearAllMocks();
+    const result = await service.updateStatus({ ...input, actorRoles: [...input.actorRoles] });
+    expect(result.status).toBe(OrderStatus.CANCELED);
+    expect(transaction.order.update).not.toHaveBeenCalled();
+    expect(transaction.outboxEvent.create).not.toHaveBeenCalled();
+    expect(transaction.courierOffer.findMany).not.toHaveBeenCalled();
+    expect(transaction.automaticAssignmentJob.deleteMany).not.toHaveBeenCalled();
+    expect(gateway.emitToOrder).not.toHaveBeenCalled();
   });
 });
