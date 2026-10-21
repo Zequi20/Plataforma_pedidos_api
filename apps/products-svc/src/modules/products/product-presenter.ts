@@ -1,5 +1,6 @@
 import type { Product } from '#prisma/client';
 import {
+  catalogItemFulfillmentTypes,
   resolveCatalogFulfillmentMode,
   type CatalogFulfillmentMode,
   type CatalogFulfillmentModeSource,
@@ -33,7 +34,10 @@ export interface ProductResponse {
   available: boolean;
   availabilityStatus: Product['availabilityStatus'];
   metadata?: Record<string, unknown> | null;
-  /** Fulfillment resolved with the shared contract; metadata keeps the stored value. */
+  /**
+   * Fulfillment resolved with the shared contract; metadata keeps the stored value. For a SERVICE,
+   * `mode` says where it is performed and `fulfillmentTypes` is always PICKUP.
+   */
   fulfillment: {
     mode: CatalogFulfillmentMode | null;
     source: CatalogFulfillmentModeSource;
@@ -50,12 +54,15 @@ const resolveMerchantReference = (
   return map?.[merchantId] ?? { id: merchantId };
 };
 
-const presentFulfillment = (metadata: unknown): ProductResponse['fulfillment'] => {
+const presentFulfillment = (
+  type: Product['type'],
+  metadata: unknown,
+): ProductResponse['fulfillment'] => {
   const resolution = resolveCatalogFulfillmentMode(metadata);
   return {
     mode: resolution.mode,
     source: resolution.source,
-    fulfillmentTypes: [...resolution.fulfillmentTypes],
+    fulfillmentTypes: [...catalogItemFulfillmentTypes(type, resolution)],
   };
 };
 
@@ -76,7 +83,7 @@ export const presentProduct = (
     available: product.available,
     availabilityStatus: product.availabilityStatus,
     metadata: product.metadata as Record<string, unknown> | null,
-    fulfillment: presentFulfillment(product.metadata),
+    fulfillment: presentFulfillment(product.type, product.metadata),
     createdAt: product.createdAt.toISOString(),
     updatedAt: product.updatedAt.toISOString(),
   };

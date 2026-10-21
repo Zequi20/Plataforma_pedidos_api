@@ -6,6 +6,8 @@ import {
 } from '@apipedidos/shared';
 import {
   getOrderStatusNotificationCopy,
+  isServiceOrder,
+  orderStatusProfile,
   type OrderNotificationAudience,
 } from './order-status-copy';
 
@@ -32,6 +34,7 @@ interface OrderCreatedPayload {
   merchantUserId?: number | string | null;
   orderType?: 'CATALOG' | 'CUSTOM';
   fulfillmentType?: string;
+  items?: unknown;
   status: string;
   total: string | null;
   currency: string;
@@ -66,6 +69,7 @@ interface OrderStatusChangedPayload {
   merchantUserId?: number | string | null;
   courierUserId?: number | string | null;
   fulfillmentType?: string;
+  items?: unknown;
   fromStatus: string;
   toStatus: string;
   changedBy: number | string;
@@ -266,17 +270,16 @@ const buildAuthNotifications = (event: StreamEvent): NotificationJob[] => {
   return [];
 };
 
+// Lets the apps pick the same service copy when they render the notification themselves.
+const serviceOrderData = (payload: {
+  fulfillmentType?: string;
+  items?: unknown;
+}): Record<string, string> => (isServiceOrder(payload) ? { serviceOrder: 'true' } : {});
+
 const buildOrderCreated = ({ payload }: StreamEvent<OrderCreatedPayload>): NotificationJob[] => {
-  const merchantCopy = getOrderStatusNotificationCopy(
-    payload.status,
-    'merchant',
-    payload.fulfillmentType,
-  );
-  const customerCopy = getOrderStatusNotificationCopy(
-    payload.status,
-    'customer',
-    payload.fulfillmentType,
-  );
+  const profile = orderStatusProfile(payload);
+  const merchantCopy = getOrderStatusNotificationCopy(payload.status, 'merchant', profile);
+  const customerCopy = getOrderStatusNotificationCopy(payload.status, 'customer', profile);
   const bodyCustomer =
     payload.orderType === 'CUSTOM'
       ? 'Tu pedido libre fue registrado. El precio final está pendiente de confirmación.'
@@ -299,6 +302,7 @@ const buildOrderCreated = ({ payload }: StreamEvent<OrderCreatedPayload>): Notif
             orderId: payload.orderId,
             status: payload.status,
             ...(payload.fulfillmentType ? { fulfillmentType: payload.fulfillmentType } : {}),
+            ...serviceOrderData(payload),
           },
         }
       : null,
@@ -313,6 +317,7 @@ const buildOrderCreated = ({ payload }: StreamEvent<OrderCreatedPayload>): Notif
             orderId: payload.orderId,
             status: payload.status,
             ...(payload.fulfillmentType ? { fulfillmentType: payload.fulfillmentType } : {}),
+            ...serviceOrderData(payload),
           },
         }
       : null,
@@ -512,7 +517,7 @@ const buildOrderStatusChanged = ({
     const copy = getOrderStatusNotificationCopy(
       payload.toStatus,
       target.audience,
-      payload.fulfillmentType,
+      orderStatusProfile(payload),
     );
     jobs.push({
       userId,
@@ -524,6 +529,7 @@ const buildOrderStatusChanged = ({
         orderId: payload.orderId,
         status: payload.toStatus,
         ...(payload.fulfillmentType ? { fulfillmentType: payload.fulfillmentType } : {}),
+        ...serviceOrderData(payload),
       },
     });
   }

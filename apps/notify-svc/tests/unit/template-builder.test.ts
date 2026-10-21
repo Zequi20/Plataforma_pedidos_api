@@ -378,6 +378,79 @@ describe('order notification templates', () => {
     expect(jobs.map(job => `${job.title} ${job.body}`).join(' ')).not.toContain('repartidor');
   });
 
+  it('uses service wording for a pickup order with service lines', () => {
+    const items = [{ productId: 1004, name: 'Plomería', type: 'SERVICE' }];
+    const created = buildNotificationsForEvent({
+      id: 'event-service-created',
+      type: 'orders.order.created',
+      payload: {
+        orderId: '110',
+        orderType: 'CATALOG',
+        customerId: 210,
+        merchantId: 110,
+        merchantUserId: 310,
+        fulfillmentType: 'PICKUP',
+        items,
+        status: 'PLACED',
+        total: '150000',
+        currency: 'PYG',
+      },
+    });
+    const completed = buildNotificationsForEvent({
+      id: 'event-service-done',
+      type: 'orders.order.status_changed',
+      payload: {
+        orderId: '110',
+        customerId: 210,
+        merchantId: 110,
+        merchantUserId: 310,
+        courierId: null,
+        fulfillmentType: 'PICKUP',
+        items,
+        fromStatus: 'CONFIRMED',
+        toStatus: 'DELIVERED',
+        changedBy: 110,
+        changedAt: new Date().toISOString(),
+      },
+    });
+
+    expect(created).toContainEqual(
+      expect.objectContaining({ userId: 310, title: '¡Tienes un nuevo pedido de servicio!' }),
+    );
+    expect(completed).toContainEqual(
+      expect.objectContaining({ userId: 210, title: '¡Servicio realizado!' }),
+    );
+    const jobs = [...created, ...completed];
+    expect(jobs.every(job => job.data?.serviceOrder === 'true')).toBe(true);
+    expect(jobs.map(job => `${job.title} ${job.body}`).join(' ')).not.toMatch(/retir|repartidor/i);
+  });
+
+  it('keeps courier wording for an older delivery order with services', () => {
+    const jobs = buildNotificationsForEvent({
+      id: 'event-legacy-service',
+      type: 'orders.order.status_changed',
+      payload: {
+        orderId: '111',
+        customerId: 211,
+        merchantId: 111,
+        courierId: null,
+        fulfillmentType: 'DELIVERY',
+        items: [{ productId: 1004, type: 'SERVICE' }],
+        fromStatus: 'PICKED_UP',
+        toStatus: 'DELIVERED',
+        changedBy: 111,
+        changedAt: new Date().toISOString(),
+      },
+    });
+
+    expect(jobs).toEqual([
+      expect.objectContaining({
+        title: '¡Pedido entregado!',
+        data: expect.not.objectContaining({ serviceOrder: 'true' }),
+      }),
+    ]);
+  });
+
   it('never exposes an unknown order status', () => {
     const jobs = buildNotificationsForEvent({
       id: 'event-6',

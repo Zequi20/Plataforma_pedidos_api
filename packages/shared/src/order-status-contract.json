@@ -45,15 +45,18 @@
   "visualTimelines": {
     "customer": {
       "DELIVERY": ["CREATED", "CONFIRMED", "ASSIGNED", "IN_TRANSIT", "DELIVERED"],
-      "PICKUP": ["CREATED", "CONFIRMED", "DELIVERED"]
+      "PICKUP": ["CREATED", "CONFIRMED", "DELIVERED"],
+      "SERVICE": ["CREATED", "CONFIRMED", "DELIVERED"]
     },
     "merchant": {
       "DELIVERY": ["PLACED", "CONFIRMED", "ASSIGNED", "PICKED_UP", "DELIVERED"],
-      "PICKUP": ["PLACED", "CONFIRMED", "DELIVERED"]
+      "PICKUP": ["PLACED", "CONFIRMED", "DELIVERED"],
+      "SERVICE": ["PLACED", "CONFIRMED", "DELIVERED"]
     },
     "courier": {
       "DELIVERY": ["ASSIGNED", "PICKED_UP", "DELIVERED"],
-      "PICKUP": ["ASSIGNED", "PICKED_UP", "DELIVERED"]
+      "PICKUP": ["ASSIGNED", "PICKED_UP", "DELIVERED"],
+      "SERVICE": ["ASSIGNED", "PICKED_UP", "DELIVERED"]
     }
   },
   "terminalStatuses": ["DELIVERED", "CANCELED"],
@@ -75,6 +78,14 @@
         "PICKED_UP": "Listo para retirar",
         "DELIVERED": "Retirado",
         "CANCELED": "Cancelado"
+      },
+      "SERVICE": {
+        "PLACED": "Recibido",
+        "CONFIRMED": "Confirmado",
+        "ASSIGNED": "Confirmado",
+        "PICKED_UP": "Confirmado",
+        "DELIVERED": "Realizado",
+        "CANCELED": "Cancelado"
       }
     },
     "merchant": {
@@ -93,6 +104,14 @@
         "PICKED_UP": "Retirado",
         "DELIVERED": "Retirado",
         "CANCELED": "Cancelado"
+      },
+      "SERVICE": {
+        "PLACED": "Creado",
+        "CONFIRMED": "Confirmado",
+        "ASSIGNED": "Confirmado",
+        "PICKED_UP": "Confirmado",
+        "DELIVERED": "Realizado",
+        "CANCELED": "Cancelado"
       }
     },
     "courier": {
@@ -105,6 +124,14 @@
         "CANCELED": "Cancelado"
       },
       "PICKUP": {
+        "PLACED": "Recibido",
+        "CONFIRMED": "Listo para retirar en local",
+        "ASSIGNED": "Repartidor asignado",
+        "PICKED_UP": "En camino",
+        "DELIVERED": "Entregado",
+        "CANCELED": "Cancelado"
+      },
+      "SERVICE": {
         "PLACED": "Recibido",
         "CONFIRMED": "Listo para retirar en local",
         "ASSIGNED": "Repartidor asignado",

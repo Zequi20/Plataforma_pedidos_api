@@ -23,11 +23,11 @@ const merchant: AuthenticatedUser = {
   merchantId: 101,
 };
 
-const storedProduct = (metadata: unknown): Product => ({
+const storedProduct = (metadata: unknown, type: Product['type'] = 'SERVICE'): Product => ({
   id: 1,
   merchantId: 101,
   catalogNumber: 1,
-  type: 'SERVICE',
+  type,
   sku: 'SKU-1',
   name: 'Servicio de prueba',
   description: null,
@@ -183,9 +183,21 @@ describe('catalog fulfillment mode on read (historical data)', () => {
     [null, { mode: 'BOTH', source: 'DEFAULT', fulfillmentTypes: ['DELIVERY', 'PICKUP'] }],
     [{ serviceMode: 'anywhere' }, { mode: null, source: 'INVALID', fulfillmentTypes: [] }],
   ])('resolves %j without rewriting stored metadata', (metadata, fulfillment) => {
-    const presented = presentProduct(storedProduct(metadata));
+    const presented = presentProduct(storedProduct(metadata, 'PRODUCT'));
     expect(presented.fulfillment).toEqual(fulfillment);
     expect(presented.metadata).toEqual(metadata);
+  });
+
+  // The mode of a service says where it is performed; it is never ordered with a courier.
+  it.each([
+    [
+      { serviceMode: 'DELIVERY' },
+      { mode: 'DELIVERY', source: 'EXPLICIT', fulfillmentTypes: ['PICKUP'] },
+    ],
+    [null, { mode: 'BOTH', source: 'DEFAULT', fulfillmentTypes: ['PICKUP'] }],
+    [{ serviceMode: 'anywhere' }, { mode: null, source: 'INVALID', fulfillmentTypes: [] }],
+  ])('orders a service with %j only as pickup', (metadata, fulfillment) => {
+    expect(presentProduct(storedProduct(metadata)).fulfillment).toEqual(fulfillment);
   });
 });
 

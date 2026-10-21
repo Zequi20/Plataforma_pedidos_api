@@ -211,26 +211,43 @@ describe.skipIf(!databaseUrl || !redisUrl)('H03–H13 PostgreSQL + Redis + HTTP'
   });
 
   describe('H05 · fulfillment contract and line snapshot (F01)', () => {
-    it('keeps a legacy local service out of delivery and snapshots it for pickup', async () => {
-      const delivery = await createCatalogOrder({
-        merchantId: 101,
-        fulfillmentType: 'DELIVERY',
-        address: 'Calle ficticia 123',
-        items: [{ productId: 1012, quantity: 1 }],
-      });
-      expect(delivery.status).toBe(409);
-      expect(delivery.body.allowedFulfillmentTypes).toEqual(['PICKUP']);
+    it('keeps services out of delivery and snapshots them for pickup', async () => {
+      for (const productId of [1004, 1012]) {
+        const delivery = await createCatalogOrder({
+          merchantId: 101,
+          fulfillmentType: 'DELIVERY',
+          address: 'Calle ficticia 123',
+          items: [{ productId, quantity: 1 }],
+        });
+        expect(delivery.status).toBe(409);
+        expect(delivery.body.allowedFulfillmentTypes).toEqual(['PICKUP']);
+      }
 
       const mixed = await createCatalogOrder({
         merchantId: 101,
         fulfillmentType: 'PICKUP',
         items: [
-          { productId: 1004, quantity: 1 },
+          { productId: 1001, quantity: 1 },
           { productId: 1012, quantity: 1 },
         ],
       });
       expect(mixed.status).toBe(409);
-      expect(mixed.body.code).toBe('FULFILLMENT_TYPES_INCOMPATIBLE');
+      expect(mixed.body.code).toBe('SERVICE_ORDER_MIXED_ITEMS');
+
+      // A service at the customer's address keeps the address and the pin for the visit.
+      const atHome = await createCatalogOrder({
+        merchantId: 101,
+        fulfillmentType: 'PICKUP',
+        address: 'Calle ficticia 123',
+        deliveryLocation: { latitude: -25.3, longitude: -57.6 },
+        items: [{ productId: 1004, quantity: 1 }],
+      });
+      expect(atHome.status).toBe(201);
+      expect(atHome.body).toMatchObject({
+        address: 'Calle ficticia 123',
+        deliveryLocation: { latitude: -25.3, longitude: -57.6 },
+        courier: null,
+      });
 
       const pickup = await createCatalogOrder({
         merchantId: 101,

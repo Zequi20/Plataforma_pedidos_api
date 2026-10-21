@@ -1,5 +1,9 @@
 import { OrderFulfillmentType } from '#prisma/client';
-import { HttpError, resolveCatalogFulfillmentMode } from '@apipedidos/shared';
+import {
+  catalogItemFulfillmentTypes,
+  HttpError,
+  resolveCatalogFulfillmentMode,
+} from '@apipedidos/shared';
 
 import type { ProductSnapshot } from '../products/products-client';
 
@@ -8,25 +12,40 @@ const ORDER_FULFILLMENT_TYPES: readonly OrderFulfillmentType[] = [
   OrderFulfillmentType.PICKUP,
 ];
 
-type FulfillmentProduct = Pick<ProductSnapshot, 'metadata'> &
-  Partial<Pick<ProductSnapshot, 'id' | 'name'>>;
+type TypedProduct = Pick<ProductSnapshot, 'metadata'> & Partial<Pick<ProductSnapshot, 'type'>>;
+
+type FulfillmentProduct = TypedProduct & Partial<Pick<ProductSnapshot, 'id' | 'name'>>;
 
 export const requiresAutomaticCourierAssignment = (
   fulfillmentType: OrderFulfillmentType,
 ): boolean => fulfillmentType === OrderFulfillmentType.DELIVERY;
 
-// The same contract applies to PRODUCT and SERVICE items; an unknown explicit mode enables nothing.
-export const productFulfillmentTypes = (
-  product: Pick<ProductSnapshot, 'metadata'>,
-): readonly OrderFulfillmentType[] =>
-  resolveCatalogFulfillmentMode(product.metadata).fulfillmentTypes as OrderFulfillmentType[];
+// An unknown explicit mode enables nothing; a SERVICE is always PICKUP, whatever its mode says.
+export const productFulfillmentTypes = (product: TypedProduct): readonly OrderFulfillmentType[] =>
+  catalogItemFulfillmentTypes(
+    product.type,
+    resolveCatalogFulfillmentMode(product.metadata),
+  ) as OrderFulfillmentType[];
 
-export const compatibleOrderFulfillmentTypes = (
-  products: Array<Pick<ProductSnapshot, 'metadata'>>,
-): OrderFulfillmentType[] =>
+export const compatibleOrderFulfillmentTypes = (products: TypedProduct[]): OrderFulfillmentType[] =>
   ORDER_FULFILLMENT_TYPES.filter(fulfillmentType =>
     products.every(product => productFulfillmentTypes(product).includes(fulfillmentType)),
   );
+
+/**
+ * Services are ordered on their own: the professional arranges the visit with the customer and
+ * cannot be counted on to carry products. Lines stored before item types existed are ignored.
+ */
+export const assertServiceOrderNotMixed = (types: Array<string | null | undefined>): void => {
+  if (!types.includes('SERVICE') || !types.includes('PRODUCT')) return;
+  throw new HttpError(409, {
+    type: 'urn:y4pido:problem:service-order-mixed-items',
+    title: 'Incompatible fulfillment',
+    detail:
+      'Los servicios se piden por separado. Haz un pedido para los servicios y otro para los productos.',
+    extensions: { code: 'SERVICE_ORDER_MIXED_ITEMS' },
+  });
+};
 
 export const assertOrderFulfillmentCompatibility = (
   products: FulfillmentProduct[],
@@ -51,6 +70,8 @@ export const assertOrderFulfillmentCompatibility = (
       },
     });
   }
+
+  assertServiceOrderNotMixed(products.map(product => product.type));
 
   const compatibleTypes = compatibleOrderFulfillmentTypes(products);
 

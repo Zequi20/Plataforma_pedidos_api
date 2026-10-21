@@ -70,7 +70,11 @@ import {
 } from '../modules/orders/catalog-quote';
 import { businessDay, currentBusinessDay, type BusinessDay } from '../modules/orders/business-day';
 import { loadCourierDailySummary } from '../modules/orders/courier-daily-summary';
-import { assertOrderFulfillmentCompatibility } from '../modules/orders/order-fulfillment';
+import {
+  assertOrderFulfillmentCompatibility,
+  assertServiceOrderNotMixed,
+} from '../modules/orders/order-fulfillment';
+import { presentOrderItems } from '../modules/orders/order-items';
 import type { ProductsClient } from '../modules/products/products-client';
 import { CourierLocationService } from '../modules/tracking/courier-location-service';
 import type { OrdersGateway } from '../ws/orders-gateway';
@@ -591,8 +595,12 @@ const toCreateOrderInput = (
   fulfillmentType: body.fulfillmentType,
   address: normalizeAddress(body.address),
   addressReference: body.addressReference ?? null,
+  // A service at the customer's address goes as PICKUP but still needs the pin for the visit.
   deliveryLocation:
-    body.fulfillmentType === OrderFulfillmentType.DELIVERY ? (body.deliveryLocation ?? null) : null,
+    body.fulfillmentType === OrderFulfillmentType.DELIVERY ||
+    items.some(item => item.type === 'SERVICE')
+      ? (body.deliveryLocation ?? null)
+      : null,
   contactPhone: body.contactPhone ?? null,
   payment: toOrderPaymentInput(body),
   items,
@@ -1248,6 +1256,10 @@ export const registerOrderRoutes = (app: Express, deps: OrdersDependencies): voi
         deps.productsClient,
         authorization,
       );
+      assertServiceOrderNotMixed([
+        ...presentOrderItems(order.items).map(item => item.type),
+        ...validated.products.map(product => product.type),
+      ]);
       assertOrderFulfillmentCompatibility(validated.products, order.fulfillmentType);
 
       const updatedOrder = await orderService.addItems(

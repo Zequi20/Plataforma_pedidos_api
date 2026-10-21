@@ -19,6 +19,8 @@ export const ORDER_STATUS_CONTRACT_VERSION = ${contract.schemaVersion} as const;
 export const ORDER_STATUS_VALUES = ${prettyJson(statuses)} as const;
 export type CanonicalOrderStatus = ${statusUnion};
 export type OrderFulfillmentType = "DELIVERY" | "PICKUP";
+/** SERVICE orders are PICKUP; the profile only changes how they are presented. */
+export type OrderStatusProfile = OrderFulfillmentType | "SERVICE";
 
 export const ORDER_STATUS_ALIASES: Readonly<Record<string, CanonicalOrderStatus>> = ${prettyJson(contract.aliases)};
 export const ORDER_STATUS_WORKFLOWS = ${prettyJson(contract.workflows)} as const;
@@ -39,10 +41,10 @@ export function normalizeCanonicalOrderStatus(value: unknown): CanonicalOrderSta
 export function orderStatusContractLabel(
   status: unknown,
   audience: "customer" | "merchant" | "courier" = "merchant",
-  fulfillmentType: OrderFulfillmentType = "DELIVERY",
+  profile: OrderStatusProfile = "DELIVERY",
 ): string {
   const canonical = normalizeCanonicalOrderStatus(status) ?? "PLACED";
-  return ORDER_STATUS_LABELS[audience][fulfillmentType][canonical];
+  return ORDER_STATUS_LABELS[audience][profile][canonical];
 }
 `;
 };

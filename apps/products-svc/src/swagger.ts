@@ -118,7 +118,7 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
               type: 'object',
               additionalProperties: true,
               description:
-                'Free-form JSON. metadata.serviceMode (alias service_mode) restricts fulfillment for PRODUCT and SERVICE items: DELIVERY, PICKUP or BOTH. Accepted aliases (case-insensitive): delivery, pickup, local (= PICKUP), both. It is stored in canonical form; an unknown value is rejected with 400. Absent means no restriction. SERVICE items may also carry durationMinutes and requiresAppointment (informative: nothing is booked).',
+                'Free-form JSON. metadata.serviceMode (alias service_mode) takes DELIVERY, PICKUP or BOTH. For a PRODUCT it restricts fulfillment; for a SERVICE it says where it is performed (at the customer address, at the merchant, or either) and the service is always ordered as PICKUP. Accepted aliases (case-insensitive): delivery, pickup, local (= PICKUP), both. It is stored in canonical form; an unknown value is rejected with 400. Absent means no restriction. SERVICE items may also carry durationMinutes and requiresAppointment (informative: nothing is booked).',
             },
           },
         },
@@ -143,7 +143,7 @@ export const buildOpenApiSpecification = (): Record<string, unknown> => {
               type: 'object',
               additionalProperties: true,
               description:
-                'Free-form JSON. metadata.serviceMode (alias service_mode) restricts fulfillment for PRODUCT and SERVICE items: DELIVERY, PICKUP or BOTH. Accepted aliases (case-insensitive): delivery, pickup, local (= PICKUP), both. It is stored in canonical form; an unknown value is rejected with 400. Absent means no restriction. SERVICE items may also carry durationMinutes and requiresAppointment (informative: nothing is booked).',
+                'Free-form JSON. metadata.serviceMode (alias service_mode) takes DELIVERY, PICKUP or BOTH. For a PRODUCT it restricts fulfillment; for a SERVICE it says where it is performed (at the customer address, at the merchant, or either) and the service is always ordered as PICKUP. Accepted aliases (case-insensitive): delivery, pickup, local (= PICKUP), both. It is stored in canonical form; an unknown value is rejected with 400. Absent means no restriction. SERVICE items may also carry durationMinutes and requiresAppointment (informative: nothing is booked).',
             },
           },
         },

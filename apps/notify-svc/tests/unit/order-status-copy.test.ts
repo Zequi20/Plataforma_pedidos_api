@@ -39,6 +39,21 @@ describe('order status notification copy', () => {
     });
   });
 
+  it('humanizes every status of a service order without pickup or courier wording', () => {
+    const statuses = ['PLACED', 'CONFIRMED', 'ASSIGNED', 'PICKED_UP', 'DELIVERED', 'CANCELED'];
+
+    for (const status of statuses) {
+      for (const audience of ['customer', 'merchant'] as const) {
+        const copy = getOrderStatusNotificationCopy(status, audience, 'SERVICE');
+        expect(`${copy.title} ${copy.body}`).not.toMatch(/retir|repartidor|PICKED_UP/i);
+      }
+    }
+    expect(getOrderStatusNotificationCopy('CONFIRMED', 'customer', 'SERVICE')).toEqual({
+      title: '¡Tu servicio fue confirmado!',
+      body: 'El comercio te contactará para acordar el día y la hora.',
+    });
+  });
+
   it('uses a neutral completion message when fulfillment context is absent', () => {
     expect(getOrderStatusNotificationCopy('DELIVERED', 'customer')).toEqual({
       title: '¡Pedido completado!',

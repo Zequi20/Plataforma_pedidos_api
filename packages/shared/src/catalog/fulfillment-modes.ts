@@ -81,6 +81,21 @@ export const resolveCatalogFulfillmentMode = (metadata: unknown): CatalogFulfill
   return { source: 'EXPLICIT', mode, fulfillmentTypes: FULFILLMENT_TYPES_BY_MODE[mode] };
 };
 
+const SERVICE_FULFILLMENT_TYPES: readonly OrderFulfillmentType[] = ['PICKUP'];
+
+/**
+ * Order fulfillment types an item can be ordered with. A SERVICE never travels with a courier:
+ * its mode only says where it is performed (the professional goes to the customer, or the
+ * customer attends the merchant) and the merchant arranges it by phone, so it is always PICKUP.
+ */
+export const catalogItemFulfillmentTypes = (
+  type: string | null | undefined,
+  resolution: CatalogFulfillmentResolution,
+): readonly OrderFulfillmentType[] => {
+  if (resolution.source === 'INVALID') return resolution.fulfillmentTypes;
+  return type === 'SERVICE' ? SERVICE_FULFILLMENT_TYPES : resolution.fulfillmentTypes;
+};
+
 /**
  * Normalizes the mode inside metadata before it is stored. Returns `null` when the stored value
  * would be invalid; metadata without a mode is returned unchanged.

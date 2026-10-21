@@ -7,7 +7,7 @@ export interface OrderStatusNotificationCopy {
   body: string;
 }
 
-type FulfillmentContext = 'delivery' | 'pickup' | 'unknown';
+type FulfillmentContext = 'delivery' | 'pickup' | 'service' | 'unknown';
 
 const normalizeStatus = (rawStatus: string): string => {
   const normalized = rawStatus
@@ -39,8 +39,54 @@ const fulfillmentContext = (rawFulfillmentType?: string): FulfillmentContext => 
       return 'delivery';
     case 'PICKUP':
       return 'pickup';
+    case 'SERVICE':
+      return 'service';
     default:
       return 'unknown';
+  }
+};
+
+const customerServiceCopy = (status: string): OrderStatusNotificationCopy => {
+  switch (status) {
+    case 'PLACED':
+      return {
+        title: '¡Recibimos tu pedido!',
+        body: 'El comercio lo revisará y te contactará para coordinar el servicio.',
+      };
+    case 'DELIVERED':
+      return {
+        title: '¡Servicio realizado!',
+        body: 'El comercio marcó tu servicio como realizado.',
+      };
+    case 'CANCELED':
+      return customerCopy(status, 'unknown');
+    default:
+      return {
+        title: '¡Tu servicio fue confirmado!',
+        body: 'El comercio te contactará para acordar el día y la hora.',
+      };
+  }
+};
+
+const merchantServiceCopy = (status: string): OrderStatusNotificationCopy => {
+  switch (status) {
+    case 'PLACED':
+      return {
+        title: '¡Tienes un nuevo pedido de servicio!',
+        body: 'Revísalo y llama al cliente para coordinar el día, la hora y el lugar.',
+      };
+    case 'DELIVERED':
+      return {
+        title: 'Servicio realizado',
+        body: 'El servicio quedó registrado como realizado.',
+      };
+    case 'CANCELED':
+      return merchantCopy(status, 'unknown');
+    default:
+      return {
+        title: 'Servicio confirmado',
+        body: 'Coordina con el cliente el día y la hora del servicio.',
+      };
   }
 };
 
@@ -229,20 +275,44 @@ const courierCopy = (status: string): OrderStatusNotificationCopy => {
   }
 };
 
+/** `rawProfile` is the fulfillment type, or SERVICE for a service order (see `orderStatusProfile`). */
 export const getOrderStatusNotificationCopy = (
   rawStatus: string,
   audience: OrderNotificationAudience,
-  rawFulfillmentType?: string,
+  rawProfile?: string,
 ): OrderStatusNotificationCopy => {
   const status = normalizeStatus(rawStatus);
-  const fulfillment = fulfillmentContext(rawFulfillmentType);
+  const fulfillment = fulfillmentContext(rawProfile);
 
   switch (audience) {
     case 'customer':
-      return customerCopy(status, fulfillment);
+      return fulfillment === 'service'
+        ? customerServiceCopy(status)
+        : customerCopy(status, fulfillment);
     case 'merchant':
-      return merchantCopy(status, fulfillment);
+      return fulfillment === 'service'
+        ? merchantServiceCopy(status)
+        : merchantCopy(status, fulfillment);
     case 'courier':
       return courierCopy(status);
   }
 };
+
+/**
+ * Service orders are PICKUP orders with service lines; the merchant arranges them with the
+ * customer, so they get their own copy. Older DELIVERY orders with services keep the courier copy.
+ */
+export const isServiceOrder = (payload: { fulfillmentType?: string; items?: unknown }): boolean =>
+  payload.fulfillmentType?.trim().toUpperCase() === 'PICKUP' &&
+  Array.isArray(payload.items) &&
+  payload.items.some(
+    item =>
+      Boolean(item) &&
+      typeof item === 'object' &&
+      (item as Record<string, unknown>).type === 'SERVICE',
+  );
+
+export const orderStatusProfile = (payload: {
+  fulfillmentType?: string;
+  items?: unknown;
+}): string | undefined => (isServiceOrder(payload) ? 'SERVICE' : payload.fulfillmentType);

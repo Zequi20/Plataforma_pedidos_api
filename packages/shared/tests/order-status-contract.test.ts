@@ -44,4 +44,13 @@ describe('order status contract', () => {
     expect(orderStatusLabel('CONFIRMED', 'customer', 'PICKUP')).toBe('En preparación');
     expect(orderStatusLabel('PICKED_UP', 'merchant', 'DELIVERY')).toBe('En camino');
   });
+
+  it('presents service orders with the pickup workflow but their own labels', () => {
+    expect(ORDER_STATUS_CONTRACT.visualTimelines.customer.SERVICE).toEqual(
+      ORDER_STATUS_CONTRACT.visualTimelines.customer.PICKUP,
+    );
+    expect(orderStatusLabel('CONFIRMED', 'customer', 'SERVICE')).toBe('Confirmado');
+    expect(orderStatusLabel('DELIVERED', 'customer', 'SERVICE')).toBe('Realizado');
+    expect(orderStatusLabel('DELIVERED', 'merchant', 'SERVICE')).toBe('Realizado');
+  });
 });

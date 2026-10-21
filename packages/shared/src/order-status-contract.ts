@@ -8,13 +8,15 @@ export type CanonicalOrderStatus =
   | 'DELIVERED'
   | 'CANCELED';
 export type OrderFulfillmentType = 'DELIVERY' | 'PICKUP';
+/**
+ * How an order is presented. SERVICE is not a fulfillment type: service orders are PICKUP and
+ * follow its workflow, but read as a service the merchant arranges with the customer.
+ */
+export type OrderStatusProfile = OrderFulfillmentType | 'SERVICE';
 export type OrderStatusAudience = 'customer' | 'merchant' | 'courier';
 
 type StatusLabels = Record<CanonicalOrderStatus, string>;
-type ContractLabels = Record<
-  OrderStatusAudience,
-  Record<OrderFulfillmentType, StatusLabels>
->;
+type ContractLabels = Record<OrderStatusAudience, Record<OrderStatusProfile, StatusLabels>>;
 export type OrderStatusContract = {
   readonly schemaVersion: number;
   readonly canonicalStatuses: readonly CanonicalOrderStatus[];
@@ -22,10 +24,7 @@ export type OrderStatusContract = {
   readonly aliases: Readonly<Record<string, CanonicalOrderStatus>>;
   readonly workflows: Readonly<Record<OrderFulfillmentType, readonly CanonicalOrderStatus[]>>;
   readonly visualTimelines: Readonly<
-    Record<
-      OrderStatusAudience,
-      Readonly<Record<OrderFulfillmentType, readonly string[]>>
-    >
+    Record<OrderStatusAudience, Readonly<Record<OrderStatusProfile, readonly string[]>>>
   >;
   readonly terminalStatuses: readonly CanonicalOrderStatus[];
   readonly courierTrackingStatuses: readonly CanonicalOrderStatus[];
@@ -61,10 +60,10 @@ export const normalizeOrderStatus = (value: unknown): CanonicalOrderStatus | und
 export const orderStatusLabel = (
   status: unknown,
   audience: OrderStatusAudience = 'merchant',
-  fulfillmentType: OrderFulfillmentType = 'DELIVERY',
+  profile: OrderStatusProfile = 'DELIVERY',
 ): string => {
   const canonical = normalizeOrderStatus(status) ?? 'PLACED';
-  return ORDER_STATUS_CONTRACT.labels[audience][fulfillmentType][canonical];
+  return ORDER_STATUS_CONTRACT.labels[audience][profile][canonical];
 };
 
 export const orderStatusContractPayload = (): OrderStatusContract => ORDER_STATUS_CONTRACT;
