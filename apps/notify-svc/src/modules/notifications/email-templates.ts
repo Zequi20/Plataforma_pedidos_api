@@ -21,14 +21,14 @@ export const buildPasswordResetEmail = ({
     text: [
       `Tu código para restablecer la contraseña es: ${code}`,
       '',
-      `Ingrésalo en la app. Vence en ${minutes} minutos y solo sirve una vez.`,
+      `Ingrésalo en la pantalla donde lo pediste. Vence en ${minutes} minutos y solo sirve una vez.`,
       'Si no pediste cambiar tu contraseña, ignora este mensaje: tu cuenta sigue segura.',
     ].join('\n'),
     html: [
       '<div style="font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#1f1f1f">',
       '<p>Tu código para restablecer la contraseña es:</p>',
       `<p style="font-size:32px;font-weight:bold;letter-spacing:6px;margin:16px 0">${code}</p>`,
-      `<p>Ingrésalo en la app. Vence en ${minutes} minutos y solo sirve una vez.</p>`,
+      `<p>Ingrésalo en la pantalla donde lo pediste. Vence en ${minutes} minutos y solo sirve una vez.</p>`,
       '<p style="color:#5f6368;font-size:14px">Si no pediste cambiar tu contraseña, ignora este mensaje: tu cuenta sigue segura.</p>',
       '</div>',
     ].join(''),
