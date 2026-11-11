@@ -21,7 +21,11 @@ export type Permission =
   | 'products:read'
   | 'products:update'
   | 'notifications:send'
-  | 'notifications:read';
+  | 'notifications:read'
+  // Logistics distribution (external shipments from carriers such as Fixy).
+  | 'logistics:manage'
+  | 'logistics:read'
+  | 'logistics:execute';
 
 export interface AuthenticatedUser {
   id: number;
@@ -54,6 +58,9 @@ const ROLE_PERMISSIONS: Record<RoleName, Permission[]> = {
     'products:update',
     'notifications:send',
     'notifications:read',
+    'logistics:manage',
+    'logistics:read',
+    'logistics:execute',
   ],
   MERCHANT: [
     'auth.users:read',
@@ -79,6 +86,8 @@ const ROLE_PERMISSIONS: Record<RoleName, Permission[]> = {
     'orders:update-status',
     'products:read',
     'notifications:read',
+    'logistics:read',
+    'logistics:execute',
   ],
   CUSTOMER: [
     'auth.users:read',
