@@ -77,6 +77,15 @@ const envSchema = z.object({
   // Stream where auth-svc publishes `auth.user.deleted`.
   AUTH_STREAM: z.string().min(1).default('auth.events'),
   CUSTOMER_ERASURE_SWEEP_INTERVAL_MS: z.coerce.number().int().positive().default(600000),
+  // Logistics distribution module (carrier sheets, delivery routes, collections). Off by default:
+  // its routes are not registered and its workers do not run until it is enabled.
+  LOGISTICS_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform(value => value === 'true'),
+  // Days after a route closes before recipient names, phones, addresses and coordinates are erased.
+  LOGISTICS_PII_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
+  LOGISTICS_PII_SWEEP_INTERVAL_MS: z.coerce.number().int().positive().default(3600000),
 });
 
 export const env = envSchema.parse(process.env);

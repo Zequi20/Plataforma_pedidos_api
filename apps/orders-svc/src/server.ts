@@ -24,6 +24,7 @@ import { ProductsClient } from './modules/products/products-client';
 import type { OrderService } from './modules/orders/order-service';
 import { registerOrderRoutes } from './routes/orders';
 import { registerHealthRoutes } from './routes/health';
+import { registerLogisticsRoutes, type LogisticsServices } from './routes/logistics';
 import { buildOpenApiSpecification } from './swagger';
 import type { OrdersGateway } from './ws/orders-gateway';
 
@@ -34,6 +35,9 @@ export interface AppDependencies {
   gateway: OrdersGateway;
   authClient?: AuthClient;
   orderService?: OrderService;
+  /** Overrides LOGISTICS_ENABLED (tests). */
+  logisticsEnabled?: boolean;
+  logisticsServices?: LogisticsServices;
 }
 
 export const createApp = ({
@@ -43,6 +47,8 @@ export const createApp = ({
   gateway,
   authClient: existingAuthClient,
   orderService,
+  logisticsEnabled = env.LOGISTICS_ENABLED,
+  logisticsServices,
 }: AppDependencies): Express => {
   const app = express();
   app.set('trust proxy', env.TRUST_PROXY_HOPS ?? (isProduction ? 1 : false));
@@ -73,6 +79,16 @@ export const createApp = ({
     authClient,
     orderService,
   });
+  if (logisticsEnabled) {
+    registerLogisticsRoutes(app, {
+      logger,
+      prisma,
+      redis,
+      authenticate,
+      authClient,
+      services: logisticsServices,
+    });
+  }
 
   app.use(
     '/docs',
