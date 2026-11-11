@@ -1,0 +1,671 @@
+import {
+  Prisma,
+  ShipmentCollectionStatus,
+  ShipmentImportStatus,
+  ShipmentStatus,
+  type PrismaClient,
+} from '#prisma/client';
+
+import {
+  isUniqueViolation,
+  lockFor,
+  logisticsError,
+  notFound,
+  requireAdmin,
+  writeAudit,
+  type LogisticsActor,
+} from './logistics-common';
+import { persistRouteAssignedEvent } from './logistics-events';
+import {
+  analyzeImportRows,
+  compareTotals,
+  computeTotals,
+  groupStops,
+  type DeclaredTotals,
+  type ExistingShipmentReference,
+  type ImportRowInput,
+  type NormalizedShipmentRow,
+  type RowIssue,
+  type ShipmentTotals,
+  type TotalsMismatch,
+} from './shipment-normalizer';
+
+export const MAX_IMPORT_ROWS = 800;
+
+export type ImportSourceFormat = 'XLSX' | 'CSV' | 'PDF' | 'JSON';
+
+export interface CreateImportInput {
+  carrierId: number;
+  sheetNumber: string;
+  sheetDate?: string | null;
+  sourceFormat: ImportSourceFormat;
+  fileSha256?: string | null;
+  declaredTotals?: DeclaredTotals | null;
+  rows: ImportRowInput[];
+}
+
+export interface ConfirmImportInput {
+  courierId: number;
+  courierUserId: number | null;
+  businessDate: string;
+  acceptTotalsMismatch: boolean;
+  expectedVersion?: number;
+}
+
+export interface ImportRowView {
+  rowNumber: number;
+  sourceOrder: string | null;
+  raw: unknown;
+  normalized: NormalizedShipmentRow | null;
+  errors: RowIssue[];
+  warnings: RowIssue[];
+  excluded: boolean;
+}
+
+export interface ImportDetail {
+  id: number;
+  carrier: { id: number; code: string; name: string; currency: string };
+  sheetNumber: string;
+  sheetDate: string | null;
+  sourceFormat: string;
+  fileSha256: string | null;
+  status: ShipmentImportStatus;
+  version: number;
+  createdBy: number;
+  createdAt: Date;
+  confirmedBy: number | null;
+  confirmedAt: Date | null;
+  discardedAt: Date | null;
+  routeId: number | null;
+  piiErased: boolean;
+  summary: {
+    totalRows: number;
+    rowsWithErrors: number;
+    rowsWithWarnings: number;
+    excludedRows: number;
+    includedRows: number;
+  };
+  totals: {
+    declared: DeclaredTotals | null;
+    parsed: ShipmentTotals;
+    included: ShipmentTotals;
+    mismatches: TotalsMismatch[];
+  };
+  importWarnings: RowIssue[];
+  canConfirm: boolean;
+  rows: ImportRowView[];
+}
+
+const asIssues = (value: Prisma.JsonValue): RowIssue[] =>
+  Array.isArray(value) ? (value as unknown as RowIssue[]) : [];
+
+const asNormalized = (value: Prisma.JsonValue | null): NormalizedShipmentRow | null =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as unknown as NormalizedShipmentRow)
+    : null;
+
+const asDeclared = (value: Prisma.JsonValue | null): DeclaredTotals | null =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as unknown as DeclaredTotals)
+    : null;
+
+const importWithRows = {
+  carrier: true,
+  route: { select: { id: true } },
+  rows: { orderBy: { rowNumber: 'asc' as const } },
+} satisfies Prisma.ShipmentImportInclude;
+
+type ImportWithRows = Prisma.ShipmentImportGetPayload<{ include: typeof importWithRows }>;
+
+const toDetail = (record: ImportWithRows): ImportDetail => {
+  const rows: ImportRowView[] = record.rows.map(row => ({
+    rowNumber: row.rowNumber,
+    sourceOrder: row.sourceOrder,
+    raw: row.raw,
+    normalized: asNormalized(row.normalized),
+    errors: asIssues(row.errors),
+    warnings: asIssues(row.warnings),
+    excluded: row.excluded,
+  }));
+  const parsedRows = rows.flatMap(row => (row.normalized ? [row.normalized] : []));
+  const includedRows = rows.filter(row => !row.excluded);
+  const included = includedRows.flatMap(row => (row.normalized ? [row.normalized] : []));
+  const declared = asDeclared(record.declaredTotals);
+  const includedTotals = computeTotals(included);
+  const includedWithErrors = includedRows.filter(row => row.errors.length > 0).length;
+
+  const importWarnings: RowIssue[] = [
+    {
+      code: 'CURRENCY_ASSUMED',
+      message: `Los importes se leen en ${record.carrier.currency}.`,
+      details: { currency: record.carrier.currency },
+    },
+  ];
+  if (parsedRows.some(row => row.weightRaw)) {
+    importWarnings.push({
+      code: 'WEIGHT_UNIT_UNKNOWN',
+      message: 'La planilla no indica la unidad del peso; se guarda tal cual.',
+    });
+  }
+
+  return {
+    id: record.id,
+    carrier: {
+      id: record.carrier.id,
+      code: record.carrier.code,
+      name: record.carrier.name,
+      currency: record.carrier.currency,
+    },
+    sheetNumber: record.sheetNumber,
+    sheetDate: record.sheetDate,
+    sourceFormat: record.sourceFormat,
+    fileSha256: record.fileSha256,
+    status: record.status,
+    version: record.version,
+    createdBy: record.createdBy,
+    createdAt: record.createdAt,
+    confirmedBy: record.confirmedBy,
+    confirmedAt: record.confirmedAt,
+    discardedAt: record.discardedAt,
+    routeId: record.route?.id ?? null,
+    piiErased: record.piiErasedAt !== null,
+    summary: {
+      totalRows: rows.length,
+      rowsWithErrors: rows.filter(row => row.errors.length > 0).length,
+      rowsWithWarnings: rows.filter(row => row.warnings.length > 0).length,
+      excludedRows: rows.length - includedRows.length,
+      includedRows: includedRows.length,
+    },
+    totals: {
+      declared,
+      parsed: computeTotals(parsedRows),
+      included: includedTotals,
+      mismatches: compareTotals(declared, includedTotals),
+    },
+    importWarnings,
+    canConfirm:
+      record.status === ShipmentImportStatus.DRAFT &&
+      includedRows.length > 0 &&
+      includedWithErrors === 0,
+    rows,
+  };
+};
+
+const sheetAlreadyExists = (importId: number, status: ShipmentImportStatus): Error =>
+  logisticsError(
+    409,
+    'IMPORT_SHEET_ALREADY_EXISTS',
+    'Sheet already imported',
+    'Esta planilla ya fue cargada. Descartá el borrador anterior para volver a importarla.',
+    { importId, status },
+  );
+
+const versionConflict = (): Error =>
+  logisticsError(409, 'VERSION_CONFLICT', 'Version conflict', 'La importación cambió; recargala.');
+
+export class ShipmentImportService {
+  constructor(private readonly prisma: PrismaClient) {}
+
+  async listCarriers(): Promise<{ id: number; code: string; name: string; currency: string }[]> {
+    return this.prisma.logisticsCarrier.findMany({
+      where: { active: true },
+      orderBy: { name: 'asc' },
+      select: { id: true, code: true, name: true, currency: true },
+    });
+  }
+
+  async listImports(
+    actor: LogisticsActor,
+    filters: { status?: ShipmentImportStatus; limit: number; cursor?: number },
+  ): Promise<{ data: Omit<ImportDetail, 'rows'>[]; nextCursor: number | null }> {
+    requireAdmin(actor);
+    const records = await this.prisma.shipmentImport.findMany({
+      where: {
+        ...(filters.status ? { status: filters.status } : {}),
+        ...(filters.cursor ? { id: { lt: filters.cursor } } : {}),
+      },
+      orderBy: { id: 'desc' },
+      take: filters.limit + 1,
+      include: importWithRows,
+    });
+    const page = records.slice(0, filters.limit);
+    return {
+      data: page.map(record => {
+        const { rows: _rows, ...detail } = toDetail(record);
+        return detail;
+      }),
+      nextCursor: records.length > filters.limit ? (page[page.length - 1]?.id ?? null) : null,
+    };
+  }
+
+  async getImport(importId: number, actor: LogisticsActor): Promise<ImportDetail> {
+    requireAdmin(actor);
+    const record = await this.prisma.shipmentImport.findUnique({
+      where: { id: importId },
+      include: importWithRows,
+    });
+    if (!record) throw notFound('Import');
+    return toDetail(record);
+  }
+
+  private async findExistingShipments(
+    client: Prisma.TransactionClient | PrismaClient,
+    carrierId: number,
+    trackingNumbers: string[],
+  ): Promise<Map<string, ExistingShipmentReference>> {
+    if (trackingNumbers.length === 0) return new Map();
+    const existing = await client.shipment.findMany({
+      where: { carrierId, trackingNumber: { in: trackingNumbers } },
+      select: { trackingNumber: true, import: { select: { id: true, sheetNumber: true } } },
+    });
+    return new Map(
+      existing.map(shipment => [
+        shipment.trackingNumber,
+        { importId: shipment.import.id, sheetNumber: shipment.import.sheetNumber },
+      ]),
+    );
+  }
+
+  async createDraft(input: CreateImportInput, actor: LogisticsActor): Promise<ImportDetail> {
+    requireAdmin(actor);
+    if (input.rows.length === 0 || input.rows.length > MAX_IMPORT_ROWS) {
+      throw logisticsError(
+        400,
+        'IMPORT_ROW_COUNT_INVALID',
+        'Invalid import',
+        `La planilla debe tener entre 1 y ${MAX_IMPORT_ROWS} filas.`,
+      );
+    }
+
+    const carrier = await this.prisma.logisticsCarrier.findUnique({
+      where: { id: input.carrierId },
+    });
+    if (!carrier || !carrier.active) throw notFound('Carrier');
+
+    const active = await this.prisma.shipmentImport.findFirst({
+      where: {
+        carrierId: carrier.id,
+        sheetNumber: input.sheetNumber,
+        status: { not: ShipmentImportStatus.DISCARDED },
+      },
+      select: { id: true, status: true },
+    });
+    if (active) throw sheetAlreadyExists(active.id, active.status);
+
+    // First pass only to learn the normalized guide numbers to look up.
+    const preview = analyzeImportRows(input.rows);
+    const existing = await this.findExistingShipments(
+      this.prisma,
+      carrier.id,
+      preview.flatMap(row => (row.normalized ? [row.normalized.trackingNumber] : [])),
+    );
+    const analyses = analyzeImportRows(input.rows, existing);
+    const rawByRow = new Map(input.rows.map(row => [row.rowNumber, row]));
+
+    try {
+      const importId = await this.prisma.$transaction(async tx => {
+        const created = await tx.shipmentImport.create({
+          data: {
+            carrierId: carrier.id,
+            sheetNumber: input.sheetNumber,
+            sheetDate: input.sheetDate ?? null,
+            sourceFormat: input.sourceFormat,
+            fileSha256: input.fileSha256 ?? null,
+            declaredTotals: input.declaredTotals
+              ? (input.declaredTotals as Prisma.InputJsonValue)
+              : Prisma.DbNull,
+            createdBy: actor.userId,
+            rows: {
+              createMany: {
+                data: analyses.map(analysis => ({
+                  rowNumber: analysis.rowNumber,
+                  sourceOrder: analysis.normalized?.sourceOrder ?? null,
+                  raw: (rawByRow.get(analysis.rowNumber) ?? {}) as Prisma.InputJsonValue,
+                  normalized: analysis.normalized
+                    ? (analysis.normalized as unknown as Prisma.InputJsonValue)
+                    : Prisma.DbNull,
+                  errors: analysis.errors as unknown as Prisma.InputJsonValue,
+                  warnings: analysis.warnings as unknown as Prisma.InputJsonValue,
+                })),
+              },
+            },
+          },
+        });
+        await writeAudit(tx, actor, [
+          {
+            entityType: 'IMPORT',
+            entityId: created.id,
+            action: 'IMPORT_CREATED',
+            toStatus: ShipmentImportStatus.DRAFT,
+            data: {
+              sheetNumber: input.sheetNumber,
+              rows: analyses.length,
+              rowsWithErrors: analyses.filter(analysis => analysis.errors.length > 0).length,
+              sourceFormat: input.sourceFormat,
+            },
+          },
+        ]);
+        return created.id;
+      });
+      return this.getImport(importId, actor);
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        const current = await this.prisma.shipmentImport.findFirst({
+          where: {
+            carrierId: carrier.id,
+            sheetNumber: input.sheetNumber,
+            status: { not: ShipmentImportStatus.DISCARDED },
+          },
+          select: { id: true, status: true },
+        });
+        if (current) throw sheetAlreadyExists(current.id, current.status);
+      }
+      throw error;
+    }
+  }
+
+  async setRowExcluded(
+    importId: number,
+    rowNumber: number,
+    excluded: boolean,
+    actor: LogisticsActor,
+  ): Promise<ImportDetail> {
+    requireAdmin(actor);
+    await this.prisma.$transaction(async tx => {
+      await lockFor(tx, 'logistics-import', importId);
+      const record = await tx.shipmentImport.findUnique({ where: { id: importId } });
+      if (!record) throw notFound('Import');
+      if (record.status !== ShipmentImportStatus.DRAFT) {
+        throw logisticsError(
+          409,
+          'IMPORT_NOT_DRAFT',
+          'Import is not a draft',
+          'Solo se pueden modificar filas de una importación en borrador.',
+          { status: record.status },
+        );
+      }
+      const row = await tx.shipmentImportRow.findUnique({
+        where: { importId_rowNumber: { importId, rowNumber } },
+      });
+      if (!row) throw notFound('Row');
+      if (row.excluded === excluded) return;
+
+      await tx.shipmentImportRow.update({ where: { id: row.id }, data: { excluded } });
+      await tx.shipmentImport.update({
+        where: { id: importId },
+        data: { version: { increment: 1 } },
+      });
+      await writeAudit(tx, actor, [
+        {
+          entityType: 'IMPORT',
+          entityId: importId,
+          action: excluded ? 'IMPORT_ROW_EXCLUDED' : 'IMPORT_ROW_INCLUDED',
+          data: { rowNumber },
+        },
+      ]);
+    });
+    return this.getImport(importId, actor);
+  }
+
+  async discard(importId: number, actor: LogisticsActor): Promise<ImportDetail> {
+    requireAdmin(actor);
+    await this.prisma.$transaction(async tx => {
+      await lockFor(tx, 'logistics-import', importId);
+      const record = await tx.shipmentImport.findUnique({ where: { id: importId } });
+      if (!record) throw notFound('Import');
+      if (record.status === ShipmentImportStatus.DISCARDED) return;
+      if (record.status !== ShipmentImportStatus.DRAFT) {
+        throw logisticsError(
+          409,
+          'IMPORT_NOT_DRAFT',
+          'Import is not a draft',
+          'Una importación confirmada no se puede descartar.',
+          { status: record.status },
+        );
+      }
+      await tx.shipmentImport.update({
+        where: { id: importId },
+        data: {
+          status: ShipmentImportStatus.DISCARDED,
+          discardedBy: actor.userId,
+          discardedAt: new Date(),
+          version: { increment: 1 },
+        },
+      });
+      await writeAudit(tx, actor, [
+        {
+          entityType: 'IMPORT',
+          entityId: importId,
+          action: 'IMPORT_DISCARDED',
+          fromStatus: ShipmentImportStatus.DRAFT,
+          toStatus: ShipmentImportStatus.DISCARDED,
+        },
+      ]);
+    });
+    return this.getImport(importId, actor);
+  }
+
+  /**
+   * Turns a reviewed draft into shipments, one route and its stops. Everything is validated again
+   * inside the transaction: a guide confirmed by another sheet meanwhile is rejected here, and the
+   * unique (carrier, guide) index is the last guard.
+   */
+  async confirm(
+    importId: number,
+    input: ConfirmImportInput,
+    actor: LogisticsActor,
+  ): Promise<{ routeId: number }> {
+    requireAdmin(actor);
+    try {
+      return await this.prisma.$transaction(async tx => {
+        await lockFor(tx, 'logistics-import', importId);
+        const record = await tx.shipmentImport.findUnique({
+          where: { id: importId },
+          include: importWithRows,
+        });
+        if (!record) throw notFound('Import');
+        if (record.status === ShipmentImportStatus.CONFIRMED) {
+          throw logisticsError(
+            409,
+            'IMPORT_ALREADY_CONFIRMED',
+            'Import already confirmed',
+            'Esta planilla ya fue confirmada.',
+            { routeId: record.route?.id ?? null },
+          );
+        }
+        if (record.status !== ShipmentImportStatus.DRAFT) {
+          throw logisticsError(
+            409,
+            'IMPORT_NOT_DRAFT',
+            'Import is not a draft',
+            'Solo se puede confirmar una importación en borrador.',
+            { status: record.status },
+          );
+        }
+        if (input.expectedVersion !== undefined && input.expectedVersion !== record.version) {
+          throw versionConflict();
+        }
+
+        const detail = toDetail(record);
+        const included = detail.rows.filter(row => !row.excluded);
+        if (included.length === 0) {
+          throw logisticsError(409, 'IMPORT_EMPTY', 'Nothing to confirm', 'No hay filas incluidas.');
+        }
+        const withErrors = included.filter(row => row.errors.length > 0 || !row.normalized);
+        if (withErrors.length > 0) {
+          throw logisticsError(
+            409,
+            'IMPORT_HAS_ERRORS',
+            'Import has errors',
+            'Hay filas con errores. Corregilas en el archivo o excluilas antes de confirmar.',
+            { rows: withErrors.map(row => row.rowNumber) },
+          );
+        }
+        if (detail.totals.mismatches.length > 0 && !input.acceptTotalsMismatch) {
+          throw logisticsError(
+            409,
+            'TOTALS_MISMATCH',
+            'Totals do not match',
+            'Los totales no coinciden con el encabezado de la planilla. Confirmá que lo aceptás.',
+            { mismatches: detail.totals.mismatches },
+          );
+        }
+
+        const rows = included.map(row => ({
+          rowNumber: row.rowNumber,
+          normalized: row.normalized as NormalizedShipmentRow,
+        }));
+        const duplicates = await this.findExistingShipments(
+          tx,
+          record.carrierId,
+          rows.map(row => row.normalized.trackingNumber),
+        );
+        if (duplicates.size > 0) {
+          throw logisticsError(
+            409,
+            'TRACKING_ALREADY_IMPORTED',
+            'Guides already imported',
+            'Algunas guías ya fueron importadas en otra planilla.',
+            {
+              shipments: Array.from(duplicates.entries()).map(([trackingNumber, reference]) => ({
+                trackingNumber,
+                ...reference,
+              })),
+            },
+          );
+        }
+
+        const route = await tx.deliveryRoute.create({
+          data: {
+            importId,
+            carrierId: record.carrierId,
+            courierId: input.courierId,
+            businessDate: input.businessDate,
+            assignedBy: actor.userId,
+          },
+        });
+
+        const groups = groupStops(rows);
+        const stops = await tx.routeStop.createManyAndReturn({
+          data: groups.map(group => ({
+            routeId: route.id,
+            sequence: group.sequence,
+            addressKey: group.addressKey,
+            addressText: group.addressText,
+            locality: group.locality,
+            latitude: group.latitude,
+            longitude: group.longitude,
+            plusCode: group.plusCode,
+          })),
+          select: { id: true, sequence: true },
+        });
+        const stopIdBySequence = new Map(stops.map(stop => [stop.sequence, stop.id]));
+
+        const shipments = await tx.shipment.createManyAndReturn({
+          data: groups.flatMap(group =>
+            group.items.map(({ rowNumber, normalized }) => ({
+              carrierId: record.carrierId,
+              importId,
+              importRowNumber: rowNumber,
+              trackingNumber: normalized.trackingNumber,
+              sourceOrder: normalized.sourceOrder,
+              senderName: normalized.senderName,
+              serviceName: normalized.serviceName,
+              remito: normalized.remito,
+              recipientName: normalized.recipientName,
+              recipientPhone: normalized.recipientPhone,
+              addressText: normalized.addressText,
+              locality: normalized.locality,
+              plusCode: normalized.plusCode,
+              latitude: normalized.latitude,
+              longitude: normalized.longitude,
+              locationSource: normalized.locationSource,
+              notes: normalized.notes,
+              packages: normalized.packages,
+              weightRaw: normalized.weightRaw,
+              amountToCollect: new Prisma.Decimal(normalized.amountToCollect),
+              currency: record.carrier.currency,
+              status: ShipmentStatus.PENDING_RECEIPT,
+              collectionStatus:
+                normalized.amountToCollect > 0
+                  ? ShipmentCollectionStatus.PENDING
+                  : ShipmentCollectionStatus.NOT_REQUIRED,
+              routeId: route.id,
+              stopId: stopIdBySequence.get(group.sequence) ?? null,
+            })),
+          ),
+          select: { id: true, trackingNumber: true },
+        });
+
+        await tx.shipmentImport.update({
+          where: { id: importId },
+          data: {
+            status: ShipmentImportStatus.CONFIRMED,
+            confirmedBy: actor.userId,
+            confirmedAt: new Date(),
+            version: { increment: 1 },
+          },
+        });
+
+        const totals = computeTotals(rows.map(row => row.normalized));
+        await writeAudit(tx, actor, [
+          {
+            entityType: 'IMPORT',
+            entityId: importId,
+            routeId: route.id,
+            action: 'IMPORT_CONFIRMED',
+            fromStatus: ShipmentImportStatus.DRAFT,
+            toStatus: ShipmentImportStatus.CONFIRMED,
+            data: {
+              shipments: totals.shipments,
+              packages: totals.packages,
+              amount: totals.amount,
+              excludedRows: detail.summary.excludedRows,
+              acceptedTotalsMismatch: detail.totals.mismatches.length > 0,
+            },
+          },
+          {
+            entityType: 'ROUTE',
+            entityId: route.id,
+            routeId: route.id,
+            action: 'ROUTE_CREATED',
+            toStatus: route.status,
+            data: { courierId: input.courierId, businessDate: input.businessDate, stops: stops.length },
+          },
+          ...shipments.map(shipment => ({
+            entityType: 'SHIPMENT' as const,
+            entityId: shipment.id,
+            routeId: route.id,
+            action: 'SHIPMENT_CREATED',
+            toStatus: ShipmentStatus.PENDING_RECEIPT,
+            data: { importId, sheetNumber: record.sheetNumber },
+          })),
+        ]);
+
+        await persistRouteAssignedEvent(tx, {
+          routeId: route.id,
+          courierId: input.courierId,
+          courierUserId: input.courierUserId,
+          carrierName: record.carrier.name,
+          businessDate: input.businessDate,
+          shipmentCount: shipments.length,
+          stopCount: stops.length,
+          assignedBy: actor.userId,
+          assignedAt: new Date().toISOString(),
+        });
+
+        return { routeId: route.id };
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw logisticsError(
+          409,
+          'TRACKING_ALREADY_IMPORTED',
+          'Guides already imported',
+          'Otra planilla confirmó alguna de estas guías al mismo tiempo. Recargá la importación.',
+        );
+      }
+      throw error;
+    }
+  }
+}
