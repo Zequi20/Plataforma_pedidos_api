@@ -233,3 +233,315 @@ model DeletedCustomer {
   deletedAt DateTime @db.Timestamptz(3)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
 }
+
+// ---------------------------------------------------------------------------------------------
+// Logistics distribution: external shipments (guías) that a carrier such as Fixy hands to a
+// distributor. Independent from Order; values of the enums match packages/shared logistics
+// contract.
+// ---------------------------------------------------------------------------------------------
+
+enum ShipmentImportStatus {
+  DRAFT
+  CONFIRMED
+  DISCARDED
+}
+
+enum DeliveryRouteStatus {
+  ASSIGNED
+  IN_PROGRESS
+  CLOSED
+}
+
+enum ShipmentStatus {
+  PENDING_RECEIPT
+  RECEIVED
+  MISSING
+  DELIVERED
+  FAILED
+  RETURN_PENDING
+}
+
+enum ShipmentCollectionStatus {
+  NOT_REQUIRED
+  PENDING
+  PARTIAL
+  COLLECTED
+}
+
+enum ShipmentLocationSource {
+  COORDINATES
+  PLUS_CODE
+  ADDRESS_TEXT
+}
+
+enum DeliveryAttemptResult {
+  DELIVERED
+  FAILED
+}
+
+enum DeliveryFailureReason {
+  RECIPIENT_ABSENT
+  REJECTED
+  ADDRESS_NOT_FOUND
+  NO_MONEY
+  RESCHEDULED
+  OTHER
+}
+
+enum CollectionMethod {
+  CASH
+}
+
+enum CollectionStatus {
+  RECORDED
+  VOIDED
+}
+
+model LogisticsCarrier {
+  id        Int      @id @default(autoincrement())
+  code      String   @unique @db.VarChar(40)
+  name      String   @db.VarChar(120)
+  // Amounts in the carrier's sheets are read in this currency ("$" in Fixy sheets means PYG).
+  currency  String   @default("PYG") @db.VarChar(3)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  imports   ShipmentImport[]
+  routes    DeliveryRoute[]
+  shipments Shipment[]
+}
+
+// One uploaded sheet. A carrier sheet number can only be active once: a partial unique index on
+// (carrierId, sheetNumber) WHERE status <> 'DISCARDED' lives in the migration SQL.
+model ShipmentImport {
+  id             Int                  @id @default(autoincrement())
+  carrierId      Int
+  sheetNumber    String               @db.VarChar(60)
+  // Civil date printed on the sheet (YYYY-MM-DD), if any.
+  sheetDate      String?              @db.VarChar(10)
+  sourceFormat   String               @db.VarChar(20)
+  fileSha256     String?              @db.VarChar(64)
+  declaredTotals Json?
+  status         ShipmentImportStatus @default(DRAFT)
+  createdBy      Int
+  confirmedBy    Int?
+  confirmedAt    DateTime?            @db.Timestamptz(3)
+  discardedBy    Int?
+  discardedAt    DateTime?            @db.Timestamptz(3)
+  // Recipient data in the rows is erased after the retention period.
+  piiErasedAt    DateTime?            @db.Timestamptz(3)
+  version        Int                  @default(0)
+  createdAt      DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime             @updatedAt @db.Timestamptz(3)
+
+  carrier   LogisticsCarrier    @relation(fields: [carrierId], references: [id])
+  rows      ShipmentImportRow[]
+  route     DeliveryRoute?
+  shipments Shipment[]
+
+  @@index([carrierId, sheetNumber])
+  @@index([status, createdAt])
+}
+
+model ShipmentImportRow {
+  id          Int      @id @default(autoincrement())
+  importId    Int
+  rowNumber   Int
+  sourceOrder String?  @db.VarChar(20)
+  raw         Json
+  normalized  Json?
+  errors      Json
+  warnings    Json
+  excluded    Boolean  @default(false)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  import ShipmentImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@unique([importId, rowNumber])
+}
+
+model DeliveryRoute {
+  id           Int                 @id @default(autoincrement())
+  importId     Int                 @unique
+  carrierId    Int
+  courierId    Int
+  businessDate String              @db.VarChar(10)
+  status       DeliveryRouteStatus @default(ASSIGNED)
+  assignedBy   Int
+  receivedAt   DateTime?           @db.Timestamptz(3)
+  receivedBy   Int?
+  closedAt     DateTime?           @db.Timestamptz(3)
+  closedBy     Int?
+  version      Int                 @default(0)
+  createdAt    DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime            @updatedAt @db.Timestamptz(3)
+
+  import      ShipmentImport    @relation(fields: [importId], references: [id])
+  carrier     LogisticsCarrier  @relation(fields: [carrierId], references: [id])
+  stops       RouteStop[]
+  shipments   Shipment[]
+  attempts    DeliveryAttempt[]
+  collections Collection[]
+  settlement  RouteSettlement?
+
+  @@index([courierId, status])
+  @@index([businessDate, status])
+  @@index([status, closedAt])
+}
+
+model RouteStop {
+  id          Int     @id @default(autoincrement())
+  routeId     Int
+  sequence    Int
+  addressKey  String  @db.VarChar(255)
+  addressText String?
+  locality    String? @db.VarChar(120)
+  latitude    Float?
+  longitude   Float?
+  plusCode    String? @db.VarChar(40)
+
+  route     DeliveryRoute @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  shipments Shipment[]
+
+  @@unique([routeId, sequence])
+}
+
+model Shipment {
+  id               Int                      @id @default(autoincrement())
+  carrierId        Int
+  importId         Int
+  importRowNumber  Int
+  // Carrier guide number; unique per carrier forever, so a guide can never be imported twice.
+  trackingNumber   String                   @db.VarChar(60)
+  sourceOrder      String?                  @db.VarChar(20)
+  senderName       String?                  @db.VarChar(160)
+  serviceName      String?                  @db.VarChar(80)
+  remito           String?                  @db.VarChar(80)
+  recipientName    String?                  @db.VarChar(160)
+  recipientPhone   String?                  @db.VarChar(30)
+  addressText      String?
+  locality         String?                  @db.VarChar(120)
+  plusCode         String?                  @db.VarChar(40)
+  latitude         Float?
+  longitude        Float?
+  locationSource   ShipmentLocationSource
+  notes            String?                  @db.VarChar(500)
+  packages         Int
+  // Weight exactly as the sheet prints it: the unit is not stated.
+  weightRaw        String?                  @db.VarChar(30)
+  amountToCollect  Decimal                  @db.Decimal(12, 2)
+  currency         String                   @db.VarChar(3)
+  status           ShipmentStatus           @default(PENDING_RECEIPT)
+  collectionStatus ShipmentCollectionStatus
+  routeId          Int?
+  stopId           Int?
+  deliveredAt      DateTime?                @db.Timestamptz(3)
+  piiErasedAt      DateTime?                @db.Timestamptz(3)
+  version          Int                      @default(0)
+  createdAt        DateTime                 @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime                 @updatedAt @db.Timestamptz(3)
+
+  carrier     LogisticsCarrier  @relation(fields: [carrierId], references: [id])
+  import      ShipmentImport    @relation(fields: [importId], references: [id])
+  route       DeliveryRoute?    @relation(fields: [routeId], references: [id])
+  stop        RouteStop?        @relation(fields: [stopId], references: [id])
+  attempts    DeliveryAttempt[]
+  collections Collection[]
+
+  @@unique([carrierId, trackingNumber])
+  @@index([routeId, status])
+  @@index([stopId])
+  @@index([importId])
+}
+
+model DeliveryAttempt {
+  id                Int                    @id @default(autoincrement())
+  shipmentId        Int
+  routeId           Int
+  result            DeliveryAttemptResult
+  reason            DeliveryFailureReason?
+  note              String?                @db.VarChar(300)
+  courierId         Int
+  actorUserId       Int
+  actorRole         String                 @db.VarChar(20)
+  // Device time of the attempt; recordedAt is when the server stored it.
+  occurredAt        DateTime               @db.Timestamptz(3)
+  recordedAt        DateTime               @default(now()) @db.Timestamptz(3)
+  latitude          Float?
+  longitude         Float?
+  // Generated on the device before the first send; a retry with the same id is the same attempt.
+  clientOperationId String                 @unique @db.VarChar(64)
+  requestHash       String                 @db.VarChar(64)
+
+  shipment    Shipment      @relation(fields: [shipmentId], references: [id])
+  route       DeliveryRoute @relation(fields: [routeId], references: [id])
+  collections Collection[]
+
+  @@index([shipmentId, recordedAt])
+  @@index([routeId, recordedAt])
+}
+
+// Money actually received. Never edited: a mistake is voided with a reason and recorded again.
+model Collection {
+  id                Int              @id @default(autoincrement())
+  shipmentId        Int
+  routeId           Int
+  attemptId         Int?
+  method            CollectionMethod @default(CASH)
+  amount            Decimal          @db.Decimal(12, 2)
+  currency          String           @db.VarChar(3)
+  status            CollectionStatus @default(RECORDED)
+  note              String?          @db.VarChar(300)
+  recordedBy        Int
+  actorRole         String           @db.VarChar(20)
+  occurredAt        DateTime         @db.Timestamptz(3)
+  recordedAt        DateTime         @default(now()) @db.Timestamptz(3)
+  clientOperationId String           @unique @db.VarChar(64)
+  requestHash       String           @db.VarChar(64)
+  voidedBy          Int?
+  voidedAt          DateTime?        @db.Timestamptz(3)
+  voidReason        String?          @db.VarChar(300)
+
+  shipment Shipment         @relation(fields: [shipmentId], references: [id])
+  route    DeliveryRoute    @relation(fields: [routeId], references: [id])
+  attempt  DeliveryAttempt? @relation(fields: [attemptId], references: [id])
+
+  @@index([routeId, status])
+  @@index([shipmentId, status])
+}
+
+// Frozen when the route closes; what the distributor hands over to the carrier.
+model RouteSettlement {
+  id               Int      @id @default(autoincrement())
+  routeId          Int      @unique
+  currency         String   @db.VarChar(3)
+  expectedAmount   Decimal  @db.Decimal(12, 2)
+  collectedAmount  Decimal  @db.Decimal(12, 2)
+  differenceAmount Decimal  @db.Decimal(12, 2)
+  snapshot         Json
+  generatedBy      Int
+  generatedAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  route DeliveryRoute @relation(fields: [routeId], references: [id])
+}
+
+// Permanent, append-only history of who did what. Outbox events are purged after 7 days and are
+// never the record of a collection.
+model LogisticsAuditLog {
+  id          Int      @id @default(autoincrement())
+  entityType  String   @db.VarChar(30)
+  entityId    Int
+  routeId     Int?
+  action      String   @db.VarChar(40)
+  fromStatus  String?  @db.VarChar(30)
+  toStatus    String?  @db.VarChar(30)
+  actorUserId Int
+  actorRole   String   @db.VarChar(20)
+  data        Json?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([entityType, entityId, createdAt])
+  @@index([routeId, createdAt])
+}
