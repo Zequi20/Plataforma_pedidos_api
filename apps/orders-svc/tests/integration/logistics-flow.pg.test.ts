@@ -1,0 +1,317 @@
+// Logistics phase 1 against a dedicated PostgreSQL database through the real HTTP routes.
+// Run with a migrated, disposable database:
+//   DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/logistics_test pnpm migrate
+//   LOGISTICS_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/logistics_test pnpm test
+// External auth is the fetch double from tests/setup-env.ts.
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import request from 'supertest';
+import pino from 'pino';
+import RedisMock from 'ioredis-mock';
+import type { Redis } from 'ioredis';
+import { PrismaClient } from '#prisma/client';
+
+import { createApp } from '../../src/server';
+import { AuthClient } from '../../src/modules/auth/auth-client';
+import { LogisticsDataEraser } from '../../src/modules/logistics/logistics-data-eraser';
+import type { OrdersGateway } from '../../src/ws/orders-gateway';
+
+const databaseUrl = process.env.LOGISTICS_TEST_DATABASE_URL;
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1']);
+
+interface Fixture {
+  sheet: {
+    sheetNumber: string;
+    sheetDate: string;
+    declaredTotals: Record<string, number>;
+  };
+  rows: Record<string, unknown>[];
+}
+
+const fixture = JSON.parse(
+  readFileSync(path.resolve(__dirname, '../fixtures/logistics/planilla-16523-anonimizada.json'), 'utf-8'),
+) as Fixture;
+
+describe.skipIf(!databaseUrl)('logistics phase 1 · PostgreSQL + HTTP', () => {
+  const logger = pino({ level: 'silent' });
+  const gateway = {
+    emitToOrder: vi.fn(),
+    emitToUser: vi.fn(),
+    emitToMerchant: vi.fn(),
+    emitToCourier: vi.fn(),
+    emitToAdmins: vi.fn(),
+    emitCourierOfferToCourier: vi.fn(),
+  } as unknown as OrdersGateway;
+  let prisma: PrismaClient;
+  let redis: Redis;
+  let app: ReturnType<typeof createApp>;
+  let carrierId: number;
+
+  const as = (token: string) => ({ authorization: `Bearer ${token}` });
+  const admin = as('admin-token');
+  const courier = as('courier-token');
+  const otherCourier = as('other-courier-token');
+
+  const importBody = (overrides: Record<string, unknown> = {}) => ({
+    carrierId,
+    sheetNumber: fixture.sheet.sheetNumber,
+    sheetDate: fixture.sheet.sheetDate,
+    sourceFormat: 'PDF',
+    declaredTotals: fixture.sheet.declaredTotals,
+    rows: fixture.rows,
+    ...overrides,
+  });
+
+  const createDraft = (overrides: Record<string, unknown> = {}) =>
+    request(app).post('/api/v1/logistics/imports').set(admin).send(importBody(overrides));
+
+  const confirm = (importId: number, body: Record<string, unknown> = {}) =>
+    request(app)
+      .post(`/api/v1/logistics/imports/${importId}/confirm`)
+      .set(admin)
+      .send({ courierId: 501, ...body });
+
+  const startRoute = async (): Promise<{ routeId: number; shipments: { id: number; amountToCollect: string; trackingNumber: string }[] }> => {
+    const draft = await createDraft();
+    expect(draft.status).toBe(201);
+    const route = await confirm(draft.body.id);
+    expect(route.status).toBe(201);
+    const shipments = (route.body.stops as { shipments: { id: number; amountToCollect: string; trackingNumber: string }[] }[]).flatMap(
+      stop => stop.shipments,
+    );
+    return { routeId: route.body.id as number, shipments };
+  };
+
+  const attempt = (shipmentId: number, body: Record<string, unknown>, headers = courier) =>
+    request(app)
+      .post(`/api/v1/logistics/shipments/${shipmentId}/attempts`)
+      .set(headers)
+      .send({ occurredAt: new Date().toISOString(), ...body });
+
+  beforeAll(async () => {
+    const url = new URL(databaseUrl!);
+    if (!LOOPBACK.has(url.hostname) || !/^\/[a-z0-9_]+_test$/.test(url.pathname)) {
+      throw new Error(`Refusing to use ${url.hostname}${url.pathname} as a logistics test database`);
+    }
+    prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+    redis = new RedisMock() as unknown as Redis;
+    app = createApp({
+      prisma,
+      redis,
+      logger,
+      gateway,
+      authClient: new AuthClient(logger),
+      logisticsEnabled: true,
+    });
+    const carrier = await prisma.logisticsCarrier.findUniqueOrThrow({ where: { code: 'FIXY' } });
+    carrierId = carrier.id;
+  });
+
+  beforeEach(async () => {
+    await prisma.logisticsAuditLog.deleteMany();
+    await prisma.routeSettlement.deleteMany();
+    await prisma.collection.deleteMany();
+    await prisma.deliveryAttempt.deleteMany();
+    await prisma.shipment.deleteMany();
+    await prisma.routeStop.deleteMany();
+    await prisma.deliveryRoute.deleteMany();
+    await prisma.shipmentImportRow.deleteMany();
+    await prisma.shipmentImport.deleteMany();
+    await prisma.outboxEvent.deleteMany();
+    await prisma.idempotencyKey.deleteMany();
+    await redis.flushall();
+  });
+
+  afterAll(async () => {
+    await prisma?.$disconnect();
+    await redis?.quit();
+  });
+
+  it('imports sheet 16523 and builds one route with 113 stops', async () => {
+    const draft = await createDraft();
+    expect(draft.status).toBe(201);
+    expect(draft.body.summary).toMatchObject({ totalRows: 115, rowsWithErrors: 0 });
+    expect(draft.body.totals.mismatches).toEqual([]);
+    expect(draft.body.canConfirm).toBe(true);
+
+    const route = await confirm(draft.body.id);
+    expect(route.status).toBe(201);
+    expect(route.body).toMatchObject({ status: 'ASSIGNED', courierId: 501, businessDate: '2026-10-29' });
+    expect(route.body.summary).toMatchObject({ shipments: 115, packages: 139, stops: 113, expectedAmount: '22641760' });
+
+    const events = await prisma.outboxEvent.findMany({ where: { type: 'orders.logistics.route_assigned' } });
+    expect(events).toHaveLength(1);
+    expect(events[0]?.payload).toMatchObject({ courierId: 501, courierUserId: 401, shipmentCount: 115 });
+    expect(JSON.stringify(events[0]?.payload)).not.toMatch(/Destinatario|Calle/);
+  });
+
+  it('never imports a guide twice, even after the idempotency window', async () => {
+    const draft = await createDraft();
+    await confirm(draft.body.id).expect(201);
+
+    const sameSheet = await createDraft();
+    expect(sameSheet.status).toBe(409);
+    expect(sameSheet.body.code).toBe('IMPORT_SHEET_ALREADY_EXISTS');
+
+    // Another sheet number carrying the same guides, once every idempotency record is gone.
+    await prisma.idempotencyKey.deleteMany();
+    await redis.flushall();
+    const otherSheet = await createDraft({ sheetNumber: '16524' });
+    expect(otherSheet.status).toBe(201);
+    expect(otherSheet.body.summary.rowsWithErrors).toBe(115);
+    expect(otherSheet.body.rows[0].errors[0]).toMatchObject({ code: 'TRACKING_ALREADY_IMPORTED' });
+    const rejected = await confirm(otherSheet.body.id);
+    expect(rejected.status).toBe(409);
+    expect(rejected.body.code).toBe('IMPORT_HAS_ERRORS');
+    expect(await prisma.shipment.count()).toBe(115);
+  });
+
+  it('lets only one of two simultaneous confirmations create the route', async () => {
+    const draft = await createDraft();
+    const results = await Promise.all([confirm(draft.body.id), confirm(draft.body.id)]);
+    expect(results.map(result => result.status).sort()).toEqual([201, 409]);
+    expect(await prisma.deliveryRoute.count()).toBe(1);
+    expect(await prisma.shipment.count()).toBe(115);
+  });
+
+  it('requires an explicit acceptance when the totals do not match', async () => {
+    const draft = await createDraft({ rows: fixture.rows.slice(1) });
+    const rejected = await confirm(draft.body.id);
+    expect(rejected.status).toBe(409);
+    expect(rejected.body.code).toBe('TOTALS_MISMATCH');
+    await confirm(draft.body.id, { acceptTotalsMismatch: true }).expect(201);
+  });
+
+  it('runs the courier day: receipt, attempts, collections, close and settlement', async () => {
+    const { routeId, shipments } = await startRoute();
+    const [first, second, third, missing] = shipments as [
+      (typeof shipments)[number],
+      (typeof shipments)[number],
+      (typeof shipments)[number],
+      (typeof shipments)[number],
+    ];
+
+    await request(app).get(`/api/v1/logistics/routes/${routeId}`).set(otherCourier).expect(403);
+    const early = await attempt(first.id, { clientOperationId: 'op-early-0001', result: 'DELIVERED' });
+    expect(early.body.code).toBe('ROUTE_NOT_RECEIVED');
+
+    const receipt = await request(app)
+      .post(`/api/v1/logistics/routes/${routeId}/receipt`)
+      .set(courier)
+      .send({ missingShipmentIds: [missing.id] });
+    expect(receipt.status).toBe(200);
+    expect(receipt.body.summary.byStatus).toMatchObject({ RECEIVED: 114, MISSING: 1 });
+
+    const delivered = {
+      clientOperationId: 'op-first-0001',
+      result: 'DELIVERED',
+      collection: { amount: Number(first.amountToCollect) },
+    };
+    const created = await attempt(first.id, delivered);
+    expect(created.status).toBe(201);
+    expect(created.body.data).toMatchObject({ status: 'DELIVERED', collectionStatus: 'COLLECTED' });
+    const repeated = await attempt(first.id, { ...delivered, occurredAt: created.body.data.lastAttempt.occurredAt });
+    expect(repeated.status).toBe(200);
+    expect(repeated.body.replayed).toBe(true);
+    expect(await prisma.collection.count({ where: { shipmentId: first.id } })).toBe(1);
+    const reused = await attempt(first.id, { ...delivered, collection: { amount: 1000, note: 'otro' } });
+    expect(reused.body.code).toBe('OPERATION_ID_REUSED');
+
+    const mismatch = await attempt(second.id, {
+      clientOperationId: 'op-second-0001',
+      result: 'DELIVERED',
+      collection: { amount: 1000 },
+    });
+    expect(mismatch.body.code).toBe('COLLECTION_NOTE_REQUIRED');
+    await attempt(second.id, {
+      clientOperationId: 'op-second-0002',
+      result: 'DELIVERED',
+      collection: { amount: 1000, note: 'Pagó una parte; el resto mañana' },
+    }).expect(201);
+    const wrong = await prisma.collection.findFirstOrThrow({ where: { shipmentId: second.id } });
+    const voided = await request(app)
+      .post(`/api/v1/logistics/collections/${wrong.id}/void`)
+      .set(courier)
+      .send({ reason: 'Monto mal cargado' });
+    expect(voided.body.data.collectionStatus).toBe('PENDING');
+
+    await attempt(third.id, { clientOperationId: 'op-third-0001', result: 'FAILED' }).expect(400);
+    await attempt(third.id, {
+      clientOperationId: 'op-third-0002',
+      result: 'FAILED',
+      reason: 'RECIPIENT_ABSENT',
+    }).expect(201);
+
+    const closed = await request(app).post(`/api/v1/logistics/routes/${routeId}/close`).set(courier);
+    expect(closed.status).toBe(200);
+    expect(closed.body).toMatchObject({
+      collectedAmount: first.amountToCollect,
+      expectedAmount: String(Number(first.amountToCollect) + Number(second.amountToCollect)),
+    });
+    expect(closed.body.snapshot.counts).toMatchObject({ delivered: 2, missing: 1, returnPending: 112 });
+    expect(closed.body.snapshot.toReturn).toContainEqual(
+      expect.objectContaining({ shipmentId: third.id, reason: 'RECIPIENT_ABSENT' }),
+    );
+
+    const late = await attempt(shipments[10]!.id, { clientOperationId: 'op-late-0001', result: 'DELIVERED' });
+    expect(late.body.code).toBe('ROUTE_CLOSED');
+    const again = await request(app).post(`/api/v1/logistics/routes/${routeId}/close`).set(courier);
+    expect(again.body.generatedAt).toBe(closed.body.generatedAt);
+  });
+
+  it('counts a collection racing the close or rejects it, never loses it', async () => {
+    const { routeId, shipments } = await startRoute();
+    await request(app).post(`/api/v1/logistics/routes/${routeId}/receipt`).set(courier).send({}).expect(200);
+    const target = shipments[0]!;
+    const [attemptResult, closeResult] = await Promise.all([
+      attempt(target.id, {
+        clientOperationId: 'op-race-0001',
+        result: 'DELIVERED',
+        collection: { amount: Number(target.amountToCollect) },
+      }),
+      request(app).post(`/api/v1/logistics/routes/${routeId}/close`).set(courier),
+    ]);
+    expect(closeResult.status).toBe(200);
+    if (attemptResult.status === 201) {
+      expect(closeResult.body.collectedAmount).toBe(target.amountToCollect);
+    } else {
+      expect(attemptResult.body.code).toBe('ROUTE_CLOSED');
+      expect(closeResult.body.collectedAmount).toBe('0');
+      expect(await prisma.collection.count()).toBe(0);
+    }
+  });
+
+  it('keeps courier order figures untouched by logistics deliveries', async () => {
+    const { routeId, shipments } = await startRoute();
+    await request(app).post(`/api/v1/logistics/routes/${routeId}/receipt`).set(courier).send({}).expect(200);
+    await attempt(shipments[0]!.id, {
+      clientOperationId: 'op-figures-0001',
+      result: 'DELIVERED',
+      collection: { amount: Number(shipments[0]!.amountToCollect) },
+    }).expect(201);
+    const summary = await request(app).get('/api/v1/orders/courier/daily-summary').set(courier);
+    expect(summary.status).toBe(200);
+    expect(summary.body.deliveredCount).toBe(0);
+  });
+
+  it('erases recipient data after the retention period and keeps the settlement', async () => {
+    const { routeId } = await startRoute();
+    await request(app).post(`/api/v1/logistics/routes/${routeId}/receipt`).set(courier).send({}).expect(200);
+    await request(app).post(`/api/v1/logistics/routes/${routeId}/close`).set(courier).expect(200);
+
+    const eraser = new LogisticsDataEraser(prisma, logger, 1);
+    expect(await eraser.sweep(new Date())).toEqual({ routes: 0, imports: 0 });
+    const later = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
+    expect((await eraser.sweep(later)).routes).toBe(1);
+
+    expect(await prisma.shipment.count({ where: { recipientName: { not: null } } })).toBe(0);
+    expect(await prisma.shipment.count({ where: { addressText: { not: null } } })).toBe(0);
+    const row = await prisma.shipmentImportRow.findFirstOrThrow();
+    expect(row.raw).toEqual({ piiErased: true });
+    const settlement = await request(app).get(`/api/v1/logistics/routes/${routeId}/settlement`).set(admin);
+    expect(settlement.status).toBe(200);
+    expect(settlement.body.snapshot.counts.shipments).toBe(115);
+  });
+});
