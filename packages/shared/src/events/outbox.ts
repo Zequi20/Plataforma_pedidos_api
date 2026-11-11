@@ -40,6 +40,24 @@ export const ORDER_EVENT_TYPES = {
   ORDER_OPERATIONAL_MESSAGE_CREATED: 'orders.order.operational_message_created',
 } as const;
 
+/** Published on orders.events; payloads carry ids and counts only, never recipient data. */
+export const LOGISTICS_EVENT_TYPES = {
+  ROUTE_ASSIGNED: 'orders.logistics.route_assigned',
+  ROUTE_CLOSED: 'orders.logistics.route_closed',
+} as const;
+
+export type LogisticsRouteAssignedPayload = {
+  routeId: number;
+  courierId: number;
+  courierUserId: number | null;
+  carrierName: string;
+  businessDate: string;
+  shipmentCount: number;
+  stopCount: number;
+  assignedBy: number;
+  assignedAt: string;
+};
+
 export type AuthEventType = (typeof AUTH_EVENT_TYPES)[keyof typeof AUTH_EVENT_TYPES];
 export type OrderEventType = (typeof ORDER_EVENT_TYPES)[keyof typeof ORDER_EVENT_TYPES];
 
