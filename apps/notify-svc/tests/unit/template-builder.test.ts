@@ -569,3 +569,53 @@ describe('order notification templates', () => {
     });
   });
 });
+
+describe('logistics notification templates', () => {
+  it('tells the courier about an assigned route without recipient data', () => {
+    const jobs = buildNotificationsForEvent({
+      id: 'event-route-assigned',
+      type: 'orders.logistics.route_assigned',
+      payload: {
+        routeId: 9,
+        courierId: 501,
+        courierUserId: 401,
+        carrierName: 'Fixy Logística',
+        businessDate: '2026-10-29',
+        shipmentCount: 115,
+        stopCount: 113,
+        assignedBy: 1,
+        assignedAt: '2026-10-29T10:00:00.000Z',
+      },
+    });
+
+    expect(jobs).toEqual([
+      expect.objectContaining({
+        userId: 401,
+        template: 'logistics.route_assigned.courier',
+        title: 'Nuevo recorrido asignado',
+        body: 'Tenés un recorrido de 115 entregas de Fixy Logística. Confirmá los paquetes recibidos para empezar.',
+        data: { routeId: '9', businessDate: '2026-10-29', shipmentCount: '115' },
+      }),
+    ]);
+  });
+
+  it('ignores a route event without a courier user', () => {
+    expect(
+      buildNotificationsForEvent({
+        id: 'event-route-no-user',
+        type: 'orders.logistics.route_assigned',
+        payload: { routeId: 9, courierId: 501, courierUserId: null, shipmentCount: 1 },
+      }),
+    ).toEqual([]);
+  });
+
+  it('does not notify on route close', () => {
+    expect(
+      buildNotificationsForEvent({
+        id: 'event-route-closed',
+        type: 'orders.logistics.route_closed',
+        payload: { routeId: 9, courierId: 501 },
+      }),
+    ).toEqual([]);
+  });
+});

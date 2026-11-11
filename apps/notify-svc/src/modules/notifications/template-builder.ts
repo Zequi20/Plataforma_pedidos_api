@@ -1,6 +1,8 @@
 import { NOTIFICATION_CHANNEL, type NotificationChannel } from './notification-service';
 import {
+  LOGISTICS_EVENT_TYPES,
   ORDER_EVENT_TYPES,
+  type LogisticsRouteAssignedPayload,
   type OrderEstimatedDeliveryUpdatedPayload,
   type OrderOperationalMessageCreatedPayload,
 } from '@apipedidos/shared';
@@ -121,7 +123,43 @@ export const buildNotificationsForEvent = (event: StreamEvent): NotificationJob[
     return buildAuthNotifications(event);
   }
 
+  if (event.type === LOGISTICS_EVENT_TYPES.ROUTE_ASSIGNED) {
+    return buildLogisticsRouteAssigned(event as StreamEvent<LogisticsRouteAssignedPayload>);
+  }
+
   return [];
+};
+
+/** Tells the courier a carrier route is waiting; ids and counts only, no recipient data. */
+const buildLogisticsRouteAssigned = ({
+  payload,
+}: StreamEvent<LogisticsRouteAssignedPayload>): NotificationJob[] => {
+  const courierUserId = Number(payload.courierUserId);
+  const routeId = Number(payload.routeId);
+  const shipmentCount = Number(payload.shipmentCount);
+  if (!Number.isInteger(courierUserId) || courierUserId <= 0 || !Number.isInteger(routeId)) {
+    return [];
+  }
+  const carrier = typeof payload.carrierName === 'string' ? payload.carrierName.trim() : '';
+  const count =
+    Number.isInteger(shipmentCount) && shipmentCount > 0
+      ? `${shipmentCount} ${shipmentCount === 1 ? 'entrega' : 'entregas'}`
+      : 'entregas';
+
+  return [
+    {
+      userId: courierUserId,
+      template: 'logistics.route_assigned.courier',
+      channel: NOTIFICATION_CHANNEL.push,
+      title: 'Nuevo recorrido asignado',
+      body: `Tenés un recorrido de ${count}${carrier ? ` de ${carrier}` : ''}. Confirmá los paquetes recibidos para empezar.`,
+      data: {
+        routeId: String(routeId),
+        businessDate: typeof payload.businessDate === 'string' ? payload.businessDate : '',
+        shipmentCount: String(Number.isInteger(shipmentCount) ? shipmentCount : 0),
+      },
+    },
+  ];
 };
 
 const buildOrderNotifications = (event: StreamEvent): NotificationJob[] => {
