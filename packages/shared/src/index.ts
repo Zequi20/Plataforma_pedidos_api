@@ -15,3 +15,4 @@ export * from './couriers/presence';
 export * from './order-status-contract';
 export * from './catalog/fulfillment-modes';
 export * from './money/currency';
+export * from './logistics/contract';
