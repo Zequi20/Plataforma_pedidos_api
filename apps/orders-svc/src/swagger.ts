@@ -2,6 +2,7 @@ import swaggerJsdoc from 'swagger-jsdoc';
 import { applyRfc9457ToOpenApi, ORDER_STATUS_VALUES } from '@apipedidos/shared';
 
 import { env } from './env';
+import { logisticsOpenApiPaths, logisticsOpenApiSchemas } from './logistics-swagger';
 
 export type OpenApiSpecification = Record<string, unknown>;
 
@@ -826,9 +827,11 @@ export const buildOpenApiSpecification = (): OpenApiSpecification => {
             },
             required: ['data', 'nextCursor', 'hasMore', 'cursor'],
           },
+          ...logisticsOpenApiSchemas,
         },
       },
       paths: {
+        ...logisticsOpenApiPaths,
         '/orders/status-contract': {
           get: {
             summary: 'Get the versioned order status contract',
