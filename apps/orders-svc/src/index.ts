@@ -11,6 +11,10 @@ import {
   loadOperationalCourierCandidates,
 } from './modules/orders/automatic-assignment-context';
 import { OrderService } from './modules/orders/order-service';
+import {
+  LogisticsDataEraser,
+  startLogisticsDataEraser,
+} from './modules/logistics/logistics-data-eraser';
 import { CustomerDataEraser } from './modules/privacy/customer-data-eraser';
 import { createApp } from './server';
 import { OrdersGateway } from './ws/orders-gateway';
@@ -89,6 +93,14 @@ const bootstrap = async (): Promise<void> => {
     reconcileIntervalMs: env.AUTO_ASSIGNMENT_RECONCILE_INTERVAL_MS,
   });
 
+  const logisticsEraser = env.LOGISTICS_ENABLED
+    ? startLogisticsDataEraser(
+        new LogisticsDataEraser(prisma, logger, env.LOGISTICS_PII_RETENTION_DAYS),
+        logger,
+        env.LOGISTICS_PII_SWEEP_INTERVAL_MS,
+      )
+    : undefined;
+
   // Blocking stream reads get their own connection so they never delay the
   // commands the rest of the service sends to Redis.
   const userDeletionRedis = redis.duplicate();
@@ -111,6 +123,7 @@ const bootstrap = async (): Promise<void> => {
   const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
     logger.info({ signal }, 'Shutting down orders service');
     dispatcher.stop();
+    logisticsEraser?.stop();
     userDeletionConsumer.stop();
     await automaticAssignmentWorker.stop();
 

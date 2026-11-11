@@ -233,6 +233,25 @@ Este último punto amplía el grupo de destinatarios: no solo ve los datos el re
 - Se guarda el tipo de usuario, la fecha informada por el cliente y una clave de idempotencia opcional.
 - No existe en este backend un endpoint público para listar, editar o eliminar una valoración individual.
 
+### 5.14 bis Distribución logística (módulo en desarrollo, apagado por defecto)
+
+> Se agrega con `LOGISTICS_ENABLED=true` en `orders-svc`. Mientras está apagado no se registran sus
+> rutas ni corre su borrado periódico.
+
+- Un administrador carga planillas de recorrido de una empresa de logística (primer caso: Fixy). Cada
+  fila es una guía de un paquete vendido por terceros (por ejemplo, Dropi), con destinatario,
+  dirección, localidad, bultos, peso e importe a cobrar contra entrega.
+- **Los destinatarios no tienen cuenta en Y4pido** ni aceptaron sus términos: sus datos llegan de la
+  empresa de logística para que un repartidor entregue el paquete.
+- El repartidor asignado ve el recorrido completo con nombre, dirección, coordenadas y teléfono (si la
+  planilla lo trae), registra intentos (resultado, motivo, nota libre, hora y ubicación opcional) y
+  cobros en efectivo (importe y nota).
+- Al cerrar el recorrido se congela una rendición con números de guía, remitentes, bultos e importes,
+  **sin datos de destinatarios**.
+- Todo cambio queda en un historial permanente (`LogisticsAuditLog`) con responsable, rol y fecha; ese
+  historial guarda ids, estados e importes, no datos de destinatarios.
+- Los eventos `orders.logistics.*` llevan ids y cantidades, nunca datos de destinatarios.
+
 ### 5.15 Páginas legales y solicitud web de eliminación
 
 - Página pública de política de privacidad en `/legal/privacidad`.
@@ -264,6 +283,7 @@ Este último punto amplía el grupo de destinatarios: no solo ve los datos el re
 | Datos técnicos | IP, método, ruta, headers, user-agent, request id, estado, tiempo de respuesta, errores y métricas agregadas. | HTTP, WebSocket e infraestructura. | Seguridad, diagnóstico, rate limiting y observabilidad. | Logs de aplicación/plataforma, Redis y métricas en memoria. |
 | Catálogo y metadatos | Contenido comercial y objetos JSON libres de comercios, repartidores y productos. | Comercio/administrador. | Mostrar y operar el catálogo. | PostgreSQL `auth` y `products`. |
 | Solicitud de derechos | Email, motivo, cuenta coincidente, estado, fechas y administrador que resolvió. | Formulario público y administrador. | Gestionar y demostrar una solicitud de eliminación. | PostgreSQL `auth`. |
+| Destinatarios de envíos de terceros (logística) | Nombre, teléfono si viene en la planilla, dirección, localidad, plus code, coordenadas, notas de entrega; fila original de la planilla. | Planilla de la empresa de logística cargada por un administrador. | Entregar el paquete y cobrar contra entrega. | PostgreSQL `orders` (`Shipment`, `RouteStop`, `ShipmentImportRow`, notas de `DeliveryAttempt` y `Collection`). |
 
 ### Campos libres que requieren especial cuidado
 
@@ -370,6 +390,8 @@ No se observa scoring personal, evaluación crediticia, fijación individual de 
 | Catálogo, comercio y perfiles | Sin vencimiento general. | Hasta edición o borrado manual. |
 | Logs HTTP/infraestructura | No definido en el repositorio. | Depende de Pino, Railway/Render y cualquier plataforma de observabilidad. |
 | Backups | No definido en el repositorio. | Debe acordarse y documentarse con el proveedor cloud. |
+| Datos de destinatarios de logística | `LOGISTICS_PII_RETENTION_DAYS` días después del cierre del recorrido (90 por defecto, **valor pendiente de definir con el negocio**). | Un barrido cada hora borra nombre, teléfono, dirección, plus code, coordenadas, notas de intentos y cobros, y la fila original de la planilla. Se conservan guía, remitente, bultos, importes, estados y fechas para la rendición. Los borradores nunca confirmados se borran y descartan con el mismo plazo desde su carga. |
+| Rendición y historial de logística | Sin vencimiento. | No contienen datos de destinatarios. |
 
 ## 11. Eliminación de cuenta y datos
 
