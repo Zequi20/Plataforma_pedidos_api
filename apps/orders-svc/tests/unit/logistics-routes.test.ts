@@ -312,3 +312,49 @@ describe('logistics execution', () => {
     expect(response.status).toBe(400);
   });
 });
+
+describe('logistics list pages', () => {
+  it('passes numbered pages, search and attention filters to the routes list', async () => {
+    const { app, services } = buildApp('admin');
+    await request(app)
+      .get('/api/v1/logistics/routes')
+      .query({
+        page: '2',
+        pageSize: '25',
+        search: ' 165 ',
+        status: 'IN_PROGRESS',
+        finished: 'true',
+        closedSince: '2026-11-05T00:00:00.000Z',
+      })
+      .expect(200);
+    expect(services.routes.listRoutes).toHaveBeenCalledWith(
+      { userId: 1, role: 'ADMIN', courierId: null },
+      expect.objectContaining({
+        page: 2,
+        pageSize: 25,
+        search: '165',
+        status: 'IN_PROGRESS',
+        finished: true,
+        closedSince: '2026-11-05T00:00:00.000Z',
+      }),
+    );
+  });
+
+  it('rejects page sizes and flags it does not understand', async () => {
+    const { app, services } = buildApp('admin');
+    for (const query of [{ pageSize: '500' }, { page: '0' }, { finished: 'yes' }, { closedSince: 'ayer' }]) {
+      const response = await request(app).get('/api/v1/logistics/routes').query(query);
+      expect(response.status).toBe(400);
+    }
+    expect(services.routes.listRoutes).not.toHaveBeenCalled();
+  });
+
+  it('passes numbered pages and search to the imports list', async () => {
+    const { app, services } = buildApp('admin');
+    await request(app).get('/api/v1/logistics/imports').query({ page: '3', pageSize: '10', search: '16523' }).expect(200);
+    expect(services.imports.listImports).toHaveBeenCalledWith(
+      { userId: 1, role: 'ADMIN', courierId: null },
+      expect.objectContaining({ page: 3, pageSize: 10, search: '16523' }),
+    );
+  });
+});

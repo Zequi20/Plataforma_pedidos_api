@@ -13,6 +13,12 @@ const json = (schema: unknown): Record<string, unknown> => ({
   content: { 'application/json': { schema } },
 });
 const integer = { type: 'integer', format: 'int32' };
+
+/** Numbered pages with a total (portal tables); without `page` the list pages by cursor. */
+const pageParams = [
+  { name: 'page', in: 'query', description: 'Page number, from 1', schema: { type: 'integer', minimum: 1 } },
+  { name: 'pageSize', in: 'query', description: 'Rows per page (max 100)', schema: { type: 'integer', minimum: 1, maximum: 100 } },
+] as const;
 const money = { type: 'string', description: 'Whole guaraníes as a decimal string', example: '180000' };
 const nullableString = { type: 'string', nullable: true };
 const dateTime = { type: 'string', format: 'date-time' };
@@ -383,10 +389,17 @@ export const logisticsOpenApiPaths: Record<string, unknown> = {
     get: operation('List carrier sheet imports (admin)', {
       params: [
         { name: 'status', in: 'query', schema: { type: 'string' } },
+        { name: 'search', in: 'query', description: 'Sheet number fragment', schema: { type: 'string', maxLength: 60 } },
         { name: 'limit', in: 'query', schema: integer },
         { name: 'cursor', in: 'query', schema: integer },
+        ...pageParams,
       ],
-      responses: { '200': { description: 'Page of imports', ...json({ type: 'object' }) } },
+      responses: {
+        '200': {
+          description: 'Page of imports: `{ data, nextCursor }`, or `{ data, total, page, pageSize }` when `page` is sent',
+          ...json({ type: 'object' }),
+        },
+      },
     }),
     post: operation('Upload a sheet as a reviewed draft (admin)', {
       body: 'CreateShipmentImportRequest',
@@ -437,10 +450,34 @@ export const logisticsOpenApiPaths: Record<string, unknown> = {
         { name: 'status', in: 'query', schema: { type: 'string', enum: [...DELIVERY_ROUTE_STATUS_VALUES] } },
         { name: 'businessDate', in: 'query', schema: civilDate },
         { name: 'courierId', in: 'query', schema: integer },
+        {
+          name: 'search',
+          in: 'query',
+          description: 'Sheet number fragment, or a route number ("31" or "#31")',
+          schema: { type: 'string', maxLength: 60 },
+        },
+        {
+          name: 'finished',
+          in: 'query',
+          description: 'true: in progress with every guide resolved; false: in progress with guides left',
+          schema: { type: 'string', enum: ['true', 'false'] },
+        },
+        {
+          name: 'closedSince',
+          in: 'query',
+          description: 'Only routes closed at or after this instant',
+          schema: { type: 'string', format: 'date-time' },
+        },
         { name: 'limit', in: 'query', schema: integer },
         { name: 'cursor', in: 'query', schema: integer },
+        ...pageParams,
       ],
-      responses: { '200': { description: 'Page of routes', ...json({ type: 'object' }) } },
+      responses: {
+        '200': {
+          description: 'Page of routes: `{ data, nextCursor }`, or `{ data, total, page, pageSize }` when `page` is sent',
+          ...json({ type: 'object' }),
+        },
+      },
     }),
   },
   '/logistics/routes/current': {

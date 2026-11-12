@@ -29,9 +29,43 @@ export interface ListRoutesFilters {
   status?: DeliveryRouteStatus;
   businessDate?: string;
   courierId?: number;
+  /** Sheet number fragment, or a route number ("31" or "#31"). */
+  search?: string;
+  /** In progress with every guide resolved (true) or with guides still to do (false). */
+  finished?: boolean;
+  /** Only routes closed at or after this instant. */
+  closedSince?: string;
   limit: number;
   cursor?: number;
+  /** Numbered pages with a total, for tables; when absent the cursor is used. */
+  page?: number;
+  pageSize?: number;
 }
+
+/** Guides that still need work; a route without any of them has finished its deliveries. */
+const UNRESOLVED_SHIPMENT_STATUSES = [
+  ShipmentStatus.PENDING_RECEIPT,
+  ShipmentStatus.RECEIVED,
+  ShipmentStatus.FAILED,
+];
+
+const MAX_INT = 2_147_483_647;
+
+/** Matches the sheet number, or the route id when the text is a number ("31" or "#31"). */
+export const routeSearchWhere = (search: string): Prisma.DeliveryRouteWhereInput => {
+  const text = search.trim();
+  const asId = /^#?\d+$/.test(text) ? Number(text.replace('#', '')) : null;
+  return {
+    OR: [
+      { import: { sheetNumber: { contains: text, mode: 'insensitive' } } },
+      ...(asId !== null && asId > 0 && asId <= MAX_INT ? [{ id: asId }] : []),
+    ],
+  };
+};
+
+export type ListPage<T> =
+  | { data: T[]; nextCursor: number | null }
+  | { data: T[]; nextCursor: null; total: number; page: number; pageSize: number };
 
 export interface ReceiveRouteInput {
   missingShipmentIds: number[];
@@ -107,19 +141,46 @@ export class DeliveryRouteService {
   async listRoutes(
     actor: LogisticsActor,
     filters: ListRoutesFilters,
-  ): Promise<{ data: Record<string, unknown>[]; nextCursor: number | null }> {
+  ): Promise<ListPage<Record<string, unknown>>> {
     const where: Prisma.DeliveryRouteWhereInput = {
       ...(filters.status ? { status: filters.status } : {}),
       ...(filters.businessDate ? { businessDate: filters.businessDate } : {}),
-      ...(filters.cursor ? { id: { lt: filters.cursor } } : {}),
+      ...(filters.closedSince ? { closedAt: { gte: new Date(filters.closedSince) } } : {}),
+      ...(filters.finished === undefined
+        ? {}
+        : {
+            status: DeliveryRouteStatus.IN_PROGRESS,
+            shipments: filters.finished
+              ? { none: { status: { in: UNRESOLVED_SHIPMENT_STATUSES } } }
+              : { some: { status: { in: UNRESOLVED_SHIPMENT_STATUSES } } },
+          }),
     };
+    const and: Prisma.DeliveryRouteWhereInput[] = [];
+    if (filters.search) and.push(routeSearchWhere(filters.search));
     if (actor.role === 'ADMIN') {
       if (filters.courierId) where.courierId = filters.courierId;
     } else {
-      // The owner scope is part of every page, so a cursor cannot widen it.
+      // The owner scope is part of every page, so neither a cursor nor a page can widen it.
       where.courierId = actor.courierId ?? -1;
     }
+    if (and.length > 0) where.AND = and;
 
+    if (filters.page !== undefined) {
+      const pageSize = filters.pageSize ?? filters.limit;
+      const [routes, total] = await Promise.all([
+        this.prisma.deliveryRoute.findMany({
+          where,
+          orderBy: { id: 'desc' },
+          skip: (filters.page - 1) * pageSize,
+          take: pageSize,
+          include: routeInclude,
+        }),
+        this.prisma.deliveryRoute.count({ where }),
+      ]);
+      return { data: routes.map(presentRouteListItem), nextCursor: null, total, page: filters.page, pageSize };
+    }
+
+    if (filters.cursor) where.id = { lt: filters.cursor };
     const routes = await this.prisma.deliveryRoute.findMany({
       where,
       orderBy: { id: 'desc' },

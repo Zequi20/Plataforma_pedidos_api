@@ -217,24 +217,56 @@ export class ShipmentImportService {
 
   async listImports(
     actor: LogisticsActor,
-    filters: { status?: ShipmentImportStatus; limit: number; cursor?: number },
-  ): Promise<{ data: Omit<ImportDetail, 'rows'>[]; nextCursor: number | null }> {
+    filters: {
+      status?: ShipmentImportStatus;
+      /** Sheet number fragment. */
+      search?: string;
+      limit: number;
+      cursor?: number;
+      /** Numbered pages with a total, for tables; when absent the cursor is used. */
+      page?: number;
+      pageSize?: number;
+    },
+  ): Promise<
+    | { data: Omit<ImportDetail, 'rows'>[]; nextCursor: number | null }
+    | { data: Omit<ImportDetail, 'rows'>[]; nextCursor: null; total: number; page: number; pageSize: number }
+  > {
     requireAdmin(actor);
+    const where = {
+      ...(filters.status ? { status: filters.status } : {}),
+      ...(filters.search
+        ? { sheetNumber: { contains: filters.search.trim(), mode: 'insensitive' as const } }
+        : {}),
+    };
+    const withoutRows = (record: Parameters<typeof toDetail>[0]): Omit<ImportDetail, 'rows'> => {
+      const { rows: _rows, ...detail } = toDetail(record);
+      return detail;
+    };
+
+    if (filters.page !== undefined) {
+      const pageSize = filters.pageSize ?? filters.limit;
+      const [records, total] = await Promise.all([
+        this.prisma.shipmentImport.findMany({
+          where,
+          orderBy: { id: 'desc' },
+          skip: (filters.page - 1) * pageSize,
+          take: pageSize,
+          include: importWithRows,
+        }),
+        this.prisma.shipmentImport.count({ where }),
+      ]);
+      return { data: records.map(withoutRows), nextCursor: null, total, page: filters.page, pageSize };
+    }
+
     const records = await this.prisma.shipmentImport.findMany({
-      where: {
-        ...(filters.status ? { status: filters.status } : {}),
-        ...(filters.cursor ? { id: { lt: filters.cursor } } : {}),
-      },
+      where: { ...where, ...(filters.cursor ? { id: { lt: filters.cursor } } : {}) },
       orderBy: { id: 'desc' },
       take: filters.limit + 1,
       include: importWithRows,
     });
     const page = records.slice(0, filters.limit);
     return {
-      data: page.map(record => {
-        const { rows: _rows, ...detail } = toDetail(record);
-        return detail;
-      }),
+      data: page.map(withoutRows),
       nextCursor: records.length > filters.limit ? (page[page.length - 1]?.id ?? null) : null,
     };
   }

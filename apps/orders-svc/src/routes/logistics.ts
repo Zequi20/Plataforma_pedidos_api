@@ -120,10 +120,23 @@ const createImportSchema = z.object({
     }),
 });
 
+// Numbered pages (page + pageSize, with a total) for the portal tables; the cursor stays for clients
+// that page forward only.
+const pageSchema = z.coerce.number().int().positive().max(100_000).optional();
+const pageSizeSchema = z.coerce.number().int().positive().max(100).optional();
+const searchSchema = z.string().trim().min(1).max(60).optional();
+const booleanQuerySchema = z
+  .enum(['true', 'false'])
+  .transform(value => value === 'true')
+  .optional();
+
 const listImportsQuerySchema = z.object({
   status: z.nativeEnum(ShipmentImportStatus).optional(),
+  search: searchSchema,
   limit: z.coerce.number().int().positive().max(50).default(20),
   cursor: idSchema.optional(),
+  page: pageSchema,
+  pageSize: pageSizeSchema,
 });
 
 const setRowExcludedSchema = z.object({ excluded: z.boolean() });
@@ -139,8 +152,13 @@ const listRoutesQuerySchema = z.object({
   status: z.nativeEnum(DeliveryRouteStatus).optional(),
   businessDate: civilDateSchema.optional(),
   courierId: idSchema.optional(),
+  search: searchSchema,
+  finished: booleanQuerySchema,
+  closedSince: z.string().datetime({ offset: true }).optional(),
   limit: z.coerce.number().int().positive().max(50).default(20),
   cursor: idSchema.optional(),
+  page: pageSchema,
+  pageSize: pageSizeSchema,
 });
 
 const reassignRouteSchema = z.object({
