@@ -12,6 +12,7 @@ import {
   logisticsError,
   notFound,
   requireAdmin,
+  runInTransaction,
   writeAudit,
   type LogisticsActor,
 } from './logistics-common';
@@ -303,7 +304,7 @@ export class ShipmentImportService {
     const rawByRow = new Map(input.rows.map(row => [row.rowNumber, row]));
 
     try {
-      const importId = await this.prisma.$transaction(async tx => {
+      const importId = await runInTransaction(this.prisma, async tx => {
         const created = await tx.shipmentImport.create({
           data: {
             carrierId: carrier.id,
@@ -371,7 +372,7 @@ export class ShipmentImportService {
     actor: LogisticsActor,
   ): Promise<ImportDetail> {
     requireAdmin(actor);
-    await this.prisma.$transaction(async tx => {
+    await runInTransaction(this.prisma, async tx => {
       await lockFor(tx, 'logistics-import', importId);
       const record = await tx.shipmentImport.findUnique({ where: { id: importId } });
       if (!record) throw notFound('Import');
@@ -409,7 +410,7 @@ export class ShipmentImportService {
 
   async discard(importId: number, actor: LogisticsActor): Promise<ImportDetail> {
     requireAdmin(actor);
-    await this.prisma.$transaction(async tx => {
+    await runInTransaction(this.prisma, async tx => {
       await lockFor(tx, 'logistics-import', importId);
       const record = await tx.shipmentImport.findUnique({ where: { id: importId } });
       if (!record) throw notFound('Import');
@@ -457,7 +458,7 @@ export class ShipmentImportService {
   ): Promise<{ routeId: number }> {
     requireAdmin(actor);
     try {
-      return await this.prisma.$transaction(async tx => {
+      return await runInTransaction(this.prisma, async tx => {
         await lockFor(tx, 'logistics-import', importId);
         const record = await tx.shipmentImport.findUnique({
           where: { id: importId },

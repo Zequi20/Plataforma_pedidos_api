@@ -22,6 +22,7 @@ import {
   logisticsError,
   notFound,
   operationHash,
+  runInTransaction,
   writeAudit,
   type AuditEntry,
   type LogisticsActor,
@@ -226,7 +227,7 @@ export class ShipmentExecutionService {
     const routeId = await this.routeIdOfShipment(shipmentId);
 
     try {
-      const replayed = await this.prisma.$transaction(async tx => {
+      const replayed = await runInTransaction(this.prisma, async tx => {
         await lockFor(tx, 'logistics-route', routeId);
 
         const previous = await tx.deliveryAttempt.findUnique({
@@ -358,7 +359,7 @@ export class ShipmentExecutionService {
     const routeId = await this.routeIdOfShipment(shipmentId);
 
     try {
-      const replayed = await this.prisma.$transaction(async tx => {
+      const replayed = await runInTransaction(this.prisma, async tx => {
         await lockFor(tx, 'logistics-route', routeId);
         const previous = await tx.collection.findUnique({
           where: { clientOperationId: input.clientOperationId },
@@ -430,7 +431,7 @@ export class ShipmentExecutionService {
     });
     if (!existing) throw notFound('Collection');
 
-    await this.prisma.$transaction(async tx => {
+    await runInTransaction(this.prisma, async tx => {
       await lockFor(tx, 'logistics-route', existing.routeId);
       const collection = await tx.collection.findUnique({
         where: { id: collectionId },

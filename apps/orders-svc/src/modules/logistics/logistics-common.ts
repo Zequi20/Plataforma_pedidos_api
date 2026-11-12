@@ -1,9 +1,21 @@
 import { createHash } from 'node:crypto';
 
-import { Prisma } from '#prisma/client';
+import { Prisma, type PrismaClient } from '#prisma/client';
 import { HttpError, type AuthenticatedUser } from '@apipedidos/shared';
 
 export type LogisticsTransaction = Prisma.TransactionClient;
+
+/**
+ * Interactive transactions of the logistics module. Confirming a sheet writes every guide, stop and
+ * audit entry at once, so Prisma's 5 s default is too tight for a large sheet or a slow database;
+ * the advisory locks still serialize concurrent writers.
+ */
+export const LOGISTICS_TRANSACTION_OPTIONS = { maxWait: 10_000, timeout: 60_000 } as const;
+
+export const runInTransaction = <T>(
+  prisma: PrismaClient,
+  work: (tx: LogisticsTransaction) => Promise<T>,
+): Promise<T> => prisma.$transaction(work, LOGISTICS_TRANSACTION_OPTIONS);
 
 export interface LogisticsActor {
   userId: number;

@@ -11,6 +11,7 @@ import {
   logisticsError,
   notFound,
   requireAdmin,
+  runInTransaction,
   writeAudit,
   type LogisticsActor,
   type LogisticsTransaction,
@@ -162,7 +163,7 @@ export class DeliveryRouteService {
     actor: LogisticsActor,
   ): Promise<Record<string, unknown>> {
     requireAdmin(actor);
-    await this.prisma.$transaction(async tx => {
+    await runInTransaction(this.prisma, async tx => {
       await lockFor(tx, 'logistics-route', routeId);
       const route = await tx.deliveryRoute.findUnique({
         where: { id: routeId },
@@ -220,7 +221,7 @@ export class DeliveryRouteService {
     actor: LogisticsActor,
   ): Promise<Record<string, unknown>> {
     const missing = new Set(input.missingShipmentIds);
-    await this.prisma.$transaction(async tx => {
+    await runInTransaction(this.prisma, async tx => {
       await lockFor(tx, 'logistics-route', routeId);
       const route = await tx.deliveryRoute.findUnique({
         where: { id: routeId },
@@ -315,7 +316,7 @@ export class DeliveryRouteService {
    * collection either commits before the close and is counted, or is rejected afterwards.
    */
   async close(routeId: number, actor: LogisticsActor): Promise<SettlementView> {
-    await this.prisma.$transaction(async tx => {
+    await runInTransaction(this.prisma, async tx => {
       await lockFor(tx, 'logistics-route', routeId);
       const route = await tx.deliveryRoute.findUnique({
         where: { id: routeId },
