@@ -261,6 +261,61 @@ describe.skipIf(!databaseUrl)('logistics phase 1 · PostgreSQL + HTTP', () => {
     expect(again.body.generatedAt).toBe(closed.body.generatedAt);
   });
 
+  it('pages, searches and filters the route and import lists in the database', async () => {
+    const { routeId } = await startRoute();
+    const sheet = fixture.sheet.sheetNumber as string;
+    const routes = (query: Record<string, string | number>, headers = admin) =>
+      request(app).get('/api/v1/logistics/routes').query(query).set(headers);
+    const totalOf = async (query: Record<string, string | number>, headers = admin) => {
+      const response = await routes({ page: 1, pageSize: 10, ...query }, headers);
+      expect(response.status).toBe(200);
+      return response.body.total as number;
+    };
+
+    const first = await routes({ page: 1, pageSize: 1 });
+    expect(first.body).toMatchObject({ total: 1, page: 1, pageSize: 1, nextCursor: null });
+    expect(first.body.data[0].id).toBe(routeId);
+    const beyond = await routes({ page: 2, pageSize: 1 });
+    expect(beyond.body).toMatchObject({ total: 1, data: [] });
+
+    // Search by a fragment of the sheet number, by route number, and a miss.
+    expect(await totalOf({ search: sheet.slice(1, 4) })).toBe(1);
+    expect(await totalOf({ search: `#${routeId}` })).toBe(1);
+    expect(await totalOf({ search: 'no-existe' })).toBe(0);
+
+    // A courier only ever sees their own routes, whatever courierId they send.
+    expect(await totalOf({}, courier)).toBe(1);
+    expect(await totalOf({ courierId: 501 }, otherCourier)).toBe(0);
+
+    await request(app)
+      .post(`/api/v1/logistics/routes/${routeId}/receipt`)
+      .set(courier)
+      .send({ missingShipmentIds: [] })
+      .expect(200);
+    expect(await totalOf({ status: 'IN_PROGRESS', finished: 'false' })).toBe(1);
+    expect(await totalOf({ finished: 'true' })).toBe(0);
+
+    // Every guide resolved: the route is waiting to be closed.
+    await prisma.shipment.updateMany({ where: { routeId }, data: { status: 'DELIVERED' } });
+    expect(await totalOf({ finished: 'true' })).toBe(1);
+    expect(await totalOf({ status: 'IN_PROGRESS', finished: 'false' })).toBe(0);
+
+    await request(app).post(`/api/v1/logistics/routes/${routeId}/close`).set(admin).send({}).expect(200);
+    const hourAgo = new Date(Date.now() - 60 * 60_000).toISOString();
+    const inAnHour = new Date(Date.now() + 60 * 60_000).toISOString();
+    expect(await totalOf({ status: 'CLOSED', closedSince: hourAgo })).toBe(1);
+    expect(await totalOf({ status: 'CLOSED', closedSince: inAnHour })).toBe(0);
+
+    const imports = await request(app)
+      .get('/api/v1/logistics/imports')
+      .query({ page: 1, pageSize: 5, search: sheet })
+      .set(admin);
+    expect(imports.body).toMatchObject({ total: 1, page: 1, pageSize: 5 });
+    expect(imports.body.data[0]).not.toHaveProperty('rows');
+    const drafts = await request(app).get('/api/v1/logistics/imports').query({ page: 1, status: 'DRAFT' }).set(admin);
+    expect(drafts.body.total).toBe(0);
+  });
+
   it('counts a collection racing the close or rejects it, never loses it', async () => {
     const { routeId, shipments } = await startRoute();
     await request(app).post(`/api/v1/logistics/routes/${routeId}/receipt`).set(courier).send({}).expect(200);
