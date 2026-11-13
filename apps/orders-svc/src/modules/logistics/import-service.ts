@@ -45,12 +45,35 @@ export interface CreateImportInput {
   rows: ImportRowInput[];
 }
 
-export interface ConfirmImportInput {
+/** Which stops a courier takes. `stopKeys: null` means every stop (a single courier). */
+export interface StopAssignment {
   courierId: number;
   courierUserId: number | null;
+  stopKeys: string[] | null;
+}
+
+export interface ConfirmImportInput {
+  /** One route per assignment; the stops of the sheet are split among them. */
+  assignments: StopAssignment[];
   businessDate: string;
   acceptTotalsMismatch: boolean;
   expectedVersion?: number;
+}
+
+/**
+ * A stop of the draft (rows sharing an address), the unit the sheet is split by so an address is
+ * never shared by two couriers. `key` is stable while the included rows do not change.
+ */
+export interface DraftStop {
+  key: string;
+  sequence: number;
+  addressText: string | null;
+  locality: string | null;
+  hasCoordinates: boolean;
+  rowNumbers: number[];
+  shipments: number;
+  packages: number;
+  amountToCollect: number;
 }
 
 export interface ImportRowView {
@@ -77,7 +100,10 @@ export interface ImportDetail {
   confirmedBy: number | null;
   confirmedAt: Date | null;
   discardedAt: Date | null;
+  /** First route of the sheet; kept for clients that expect a single one. */
   routeId: number | null;
+  /** Every route created from the sheet, one per courier. */
+  routeIds: number[];
   piiErased: boolean;
   summary: {
     totalRows: number;
@@ -94,6 +120,8 @@ export interface ImportDetail {
   };
   importWarnings: RowIssue[];
   canConfirm: boolean;
+  /** Stops of the included rows without errors, in sheet order. */
+  stops: DraftStop[];
   rows: ImportRowView[];
 }
 
@@ -112,7 +140,7 @@ const asDeclared = (value: Prisma.JsonValue | null): DeclaredTotals | null =>
 
 const importWithRows = {
   carrier: true,
-  route: { select: { id: true } },
+  routes: { select: { id: true }, orderBy: { id: 'asc' as const } },
   rows: { orderBy: { rowNumber: 'asc' as const } },
 } satisfies Prisma.ShipmentImportInclude;
 
@@ -168,7 +196,8 @@ const toDetail = (record: ImportWithRows): ImportDetail => {
     confirmedBy: record.confirmedBy,
     confirmedAt: record.confirmedAt,
     discardedAt: record.discardedAt,
-    routeId: record.route?.id ?? null,
+    routeId: record.routes[0]?.id ?? null,
+    routeIds: record.routes.map(route => route.id),
     piiErased: record.piiErasedAt !== null,
     summary: {
       totalRows: rows.length,
@@ -188,8 +217,75 @@ const toDetail = (record: ImportWithRows): ImportDetail => {
       record.status === ShipmentImportStatus.DRAFT &&
       includedRows.length > 0 &&
       includedWithErrors === 0,
+    stops: groupStops(
+      includedRows.flatMap(row =>
+        row.normalized && row.errors.length === 0
+          ? [{ rowNumber: row.rowNumber, normalized: row.normalized }]
+          : [],
+      ),
+    ).map(group => ({
+      key: group.addressKey,
+      sequence: group.sequence,
+      addressText: group.addressText,
+      locality: group.locality,
+      hasCoordinates: group.latitude !== null,
+      rowNumbers: group.items.map(item => item.rowNumber),
+      shipments: group.items.length,
+      packages: group.items.reduce((sum, item) => sum + item.normalized.packages, 0),
+      amountToCollect: group.items.reduce((sum, item) => sum + item.normalized.amountToCollect, 0),
+    })),
     rows,
   };
+};
+
+/**
+ * Splits the stops among the assignments. Every stop goes to exactly one courier, no stop is
+ * unknown or repeated and every courier gets at least one; otherwise nothing is created.
+ */
+export const planRoutes = <G extends { addressKey: string }>(
+  groups: readonly G[],
+  assignments: readonly StopAssignment[],
+): { assignment: StopAssignment; groups: G[] }[] => {
+  if (assignments.length === 1 && assignments[0].stopKeys === null) {
+    return [{ assignment: assignments[0], groups: [...groups] }];
+  }
+  const known = new Set(groups.map(group => group.addressKey));
+  const owner = new Map<string, number>();
+  const unknownStops: string[] = [];
+  const duplicatedStops: string[] = [];
+  assignments.forEach((assignment, index) => {
+    for (const key of assignment.stopKeys ?? []) {
+      if (!known.has(key)) unknownStops.push(key);
+      else if (owner.has(key)) duplicatedStops.push(key);
+      else owner.set(key, index);
+    }
+  });
+  const unassignedStops = groups.filter(group => !owner.has(group.addressKey)).map(group => group.addressKey);
+  const plan = assignments.map((assignment, index) => ({
+    assignment,
+    groups: groups.filter(group => owner.get(group.addressKey) === index),
+  }));
+  const emptyCouriers = plan.filter(item => item.groups.length === 0).map(item => item.assignment.courierId);
+  if (
+    assignments.some(assignment => assignment.stopKeys === null) ||
+    unknownStops.length > 0 ||
+    duplicatedStops.length > 0 ||
+    unassignedStops.length > 0 ||
+    emptyCouriers.length > 0
+  ) {
+    throw logisticsError(
+      409,
+      'ASSIGNMENT_INVALID',
+      'Invalid stop assignment',
+      unassignedStops.length > 0
+        ? unassignedStops.length === 1
+          ? 'Queda 1 parada sin repartidor. Asignala antes de crear los recorridos.'
+          : `Quedan ${unassignedStops.length} paradas sin repartidor. Asignalas antes de crear los recorridos.`
+        : 'El reparto no coincide con las paradas de la planilla. Recargá la importación y volvé a repartir.',
+      { unknownStops, duplicatedStops, unassignedStops, emptyCouriers },
+    );
+  }
+  return plan;
 };
 
 const sheetAlreadyExists = (importId: number, status: ShipmentImportStatus): Error =>
@@ -228,8 +324,8 @@ export class ShipmentImportService {
       pageSize?: number;
     },
   ): Promise<
-    | { data: Omit<ImportDetail, 'rows'>[]; nextCursor: number | null }
-    | { data: Omit<ImportDetail, 'rows'>[]; nextCursor: null; total: number; page: number; pageSize: number }
+    | { data: Omit<ImportDetail, 'rows' | 'stops'>[]; nextCursor: number | null }
+    | { data: Omit<ImportDetail, 'rows' | 'stops'>[]; nextCursor: null; total: number; page: number; pageSize: number }
   > {
     requireAdmin(actor);
     const where = {
@@ -238,8 +334,8 @@ export class ShipmentImportService {
         ? { sheetNumber: { contains: filters.search.trim(), mode: 'insensitive' as const } }
         : {}),
     };
-    const withoutRows = (record: Parameters<typeof toDetail>[0]): Omit<ImportDetail, 'rows'> => {
-      const { rows: _rows, ...detail } = toDetail(record);
+    const withoutRows = (record: Parameters<typeof toDetail>[0]): Omit<ImportDetail, 'rows' | 'stops'> => {
+      const { rows: _rows, stops: _stops, ...detail } = toDetail(record);
       return detail;
     };
 
@@ -487,7 +583,7 @@ export class ShipmentImportService {
     importId: number,
     input: ConfirmImportInput,
     actor: LogisticsActor,
-  ): Promise<{ routeId: number }> {
+  ): Promise<{ routeIds: number[] }> {
     requireAdmin(actor);
     try {
       return await runInTransaction(this.prisma, async tx => {
@@ -503,7 +599,7 @@ export class ShipmentImportService {
             'IMPORT_ALREADY_CONFIRMED',
             'Import already confirmed',
             'Esta planilla ya fue confirmada.',
-            { routeId: record.route?.id ?? null },
+            { routeId: record.routes[0]?.id ?? null, routeIds: record.routes.map(route => route.id) },
           );
         }
         if (record.status !== ShipmentImportStatus.DRAFT) {
@@ -568,67 +664,80 @@ export class ShipmentImportService {
           );
         }
 
-        const route = await tx.deliveryRoute.create({
-          data: {
-            importId,
-            carrierId: record.carrierId,
-            courierId: input.courierId,
-            businessDate: input.businessDate,
-            assignedBy: actor.userId,
-          },
-        });
+        const plan = planRoutes(groupStops(rows), input.assignments);
+        const assignedAt = new Date().toISOString();
+        const created: {
+          routeId: number;
+          assignment: StopAssignment;
+          stops: number;
+          shipments: { id: number; trackingNumber: string }[];
+          status: string;
+        }[] = [];
 
-        const groups = groupStops(rows);
-        const stops = await tx.routeStop.createManyAndReturn({
-          data: groups.map(group => ({
-            routeId: route.id,
-            sequence: group.sequence,
-            addressKey: group.addressKey,
-            addressText: group.addressText,
-            locality: group.locality,
-            latitude: group.latitude,
-            longitude: group.longitude,
-            plusCode: group.plusCode,
-          })),
-          select: { id: true, sequence: true },
-        });
-        const stopIdBySequence = new Map(stops.map(stop => [stop.sequence, stop.id]));
-
-        const shipments = await tx.shipment.createManyAndReturn({
-          data: groups.flatMap(group =>
-            group.items.map(({ rowNumber, normalized }) => ({
-              carrierId: record.carrierId,
+        for (const { assignment, groups } of plan) {
+          const route = await tx.deliveryRoute.create({
+            data: {
               importId,
-              importRowNumber: rowNumber,
-              trackingNumber: normalized.trackingNumber,
-              sourceOrder: normalized.sourceOrder,
-              senderName: normalized.senderName,
-              serviceName: normalized.serviceName,
-              remito: normalized.remito,
-              recipientName: normalized.recipientName,
-              recipientPhone: normalized.recipientPhone,
-              addressText: normalized.addressText,
-              locality: normalized.locality,
-              plusCode: normalized.plusCode,
-              latitude: normalized.latitude,
-              longitude: normalized.longitude,
-              locationSource: normalized.locationSource,
-              notes: normalized.notes,
-              packages: normalized.packages,
-              weightRaw: normalized.weightRaw,
-              amountToCollect: new Prisma.Decimal(normalized.amountToCollect),
-              currency: record.carrier.currency,
-              status: ShipmentStatus.PENDING_RECEIPT,
-              collectionStatus:
-                normalized.amountToCollect > 0
-                  ? ShipmentCollectionStatus.PENDING
-                  : ShipmentCollectionStatus.NOT_REQUIRED,
+              carrierId: record.carrierId,
+              courierId: assignment.courierId,
+              businessDate: input.businessDate,
+              assignedBy: actor.userId,
+            },
+          });
+
+          // Stops are numbered again within each route, keeping the order of the sheet.
+          const stops = await tx.routeStop.createManyAndReturn({
+            data: groups.map((group, index) => ({
               routeId: route.id,
-              stopId: stopIdBySequence.get(group.sequence) ?? null,
+              sequence: index + 1,
+              addressKey: group.addressKey,
+              addressText: group.addressText,
+              locality: group.locality,
+              latitude: group.latitude,
+              longitude: group.longitude,
+              plusCode: group.plusCode,
             })),
-          ),
-          select: { id: true, trackingNumber: true },
-        });
+            select: { id: true, sequence: true },
+          });
+          const stopIdBySequence = new Map(stops.map(stop => [stop.sequence, stop.id]));
+
+          const shipments = await tx.shipment.createManyAndReturn({
+            data: groups.flatMap((group, index) =>
+              group.items.map(({ rowNumber, normalized }) => ({
+                carrierId: record.carrierId,
+                importId,
+                importRowNumber: rowNumber,
+                trackingNumber: normalized.trackingNumber,
+                sourceOrder: normalized.sourceOrder,
+                senderName: normalized.senderName,
+                serviceName: normalized.serviceName,
+                remito: normalized.remito,
+                recipientName: normalized.recipientName,
+                recipientPhone: normalized.recipientPhone,
+                addressText: normalized.addressText,
+                locality: normalized.locality,
+                plusCode: normalized.plusCode,
+                latitude: normalized.latitude,
+                longitude: normalized.longitude,
+                locationSource: normalized.locationSource,
+                notes: normalized.notes,
+                packages: normalized.packages,
+                weightRaw: normalized.weightRaw,
+                amountToCollect: new Prisma.Decimal(normalized.amountToCollect),
+                currency: record.carrier.currency,
+                status: ShipmentStatus.PENDING_RECEIPT,
+                collectionStatus:
+                  normalized.amountToCollect > 0
+                    ? ShipmentCollectionStatus.PENDING
+                    : ShipmentCollectionStatus.NOT_REQUIRED,
+                routeId: route.id,
+                stopId: stopIdBySequence.get(index + 1) ?? null,
+              })),
+            ),
+            select: { id: true, trackingNumber: true },
+          });
+          created.push({ routeId: route.id, assignment, stops: stops.length, shipments, status: route.status });
+        }
 
         await tx.shipmentImport.update({
           where: { id: importId },
@@ -641,11 +750,12 @@ export class ShipmentImportService {
         });
 
         const totals = computeTotals(rows.map(row => row.normalized));
+        const routeIds = created.map(route => route.routeId);
         await writeAudit(tx, actor, [
           {
             entityType: 'IMPORT',
             entityId: importId,
-            routeId: route.id,
+            routeId: routeIds[0],
             action: 'IMPORT_CONFIRMED',
             fromStatus: ShipmentImportStatus.DRAFT,
             toStatus: ShipmentImportStatus.CONFIRMED,
@@ -655,39 +765,50 @@ export class ShipmentImportService {
               amount: totals.amount,
               excludedRows: detail.summary.excludedRows,
               acceptedTotalsMismatch: detail.totals.mismatches.length > 0,
+              routeIds,
             },
           },
-          {
-            entityType: 'ROUTE',
-            entityId: route.id,
-            routeId: route.id,
-            action: 'ROUTE_CREATED',
-            toStatus: route.status,
-            data: { courierId: input.courierId, businessDate: input.businessDate, stops: stops.length },
-          },
-          ...shipments.map(shipment => ({
-            entityType: 'SHIPMENT' as const,
-            entityId: shipment.id,
-            routeId: route.id,
-            action: 'SHIPMENT_CREATED',
-            toStatus: ShipmentStatus.PENDING_RECEIPT,
-            data: { importId, sheetNumber: record.sheetNumber },
-          })),
+          ...created.flatMap(route => [
+            {
+              entityType: 'ROUTE' as const,
+              entityId: route.routeId,
+              routeId: route.routeId,
+              action: 'ROUTE_CREATED',
+              toStatus: route.status,
+              data: {
+                courierId: route.assignment.courierId,
+                businessDate: input.businessDate,
+                stops: route.stops,
+                splitOf: routeIds.length > 1 ? routeIds.length : undefined,
+              },
+            },
+            ...route.shipments.map(shipment => ({
+              entityType: 'SHIPMENT' as const,
+              entityId: shipment.id,
+              routeId: route.routeId,
+              action: 'SHIPMENT_CREATED',
+              toStatus: ShipmentStatus.PENDING_RECEIPT,
+              data: { importId, sheetNumber: record.sheetNumber },
+            })),
+          ]),
         ]);
 
-        await persistRouteAssignedEvent(tx, {
-          routeId: route.id,
-          courierId: input.courierId,
-          courierUserId: input.courierUserId,
-          carrierName: record.carrier.name,
-          businessDate: input.businessDate,
-          shipmentCount: shipments.length,
-          stopCount: stops.length,
-          assignedBy: actor.userId,
-          assignedAt: new Date().toISOString(),
-        });
+        // Each courier is told about their own part of the sheet.
+        for (const route of created) {
+          await persistRouteAssignedEvent(tx, {
+            routeId: route.routeId,
+            courierId: route.assignment.courierId,
+            courierUserId: route.assignment.courierUserId,
+            carrierName: record.carrier.name,
+            businessDate: input.businessDate,
+            shipmentCount: route.shipments.length,
+            stopCount: route.stops,
+            assignedBy: actor.userId,
+            assignedAt,
+          });
+        }
 
-        return { routeId: route.id };
+        return { routeIds };
       });
     } catch (error) {
       if (isUniqueViolation(error)) {

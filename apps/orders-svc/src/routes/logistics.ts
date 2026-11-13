@@ -141,12 +141,29 @@ const listImportsQuerySchema = z.object({
 
 const setRowExcludedSchema = z.object({ excluded: z.boolean() });
 
-const confirmImportSchema = z.object({
+// A sheet goes to one courier (`courierId`) or is split among several (`assignments`, one route
+// per courier, each with the keys of the stops it takes).
+const MAX_COURIERS_PER_SHEET = 20;
+const stopAssignmentSchema = z.object({
   courierId: idSchema,
-  businessDate: civilDateSchema.optional(),
-  acceptTotalsMismatch: z.boolean().default(false),
-  expectedVersion: z.number().int().nonnegative().optional(),
+  stopKeys: z.array(z.string().min(1).max(1000)).min(1).max(2000),
 });
+const confirmImportSchema = z
+  .object({
+    courierId: idSchema.optional(),
+    assignments: z.array(stopAssignmentSchema).min(1).max(MAX_COURIERS_PER_SHEET).optional(),
+    businessDate: civilDateSchema.optional(),
+    acceptTotalsMismatch: z.boolean().default(false),
+    expectedVersion: z.number().int().nonnegative().optional(),
+  })
+  .refine(body => (body.courierId === undefined) !== (body.assignments === undefined), {
+    message: 'Send either courierId or assignments',
+    path: ['assignments'],
+  })
+  .refine(
+    body => !body.assignments || new Set(body.assignments.map(item => item.courierId)).size === body.assignments.length,
+    { message: 'Each courier can appear only once', path: ['assignments'] },
+  );
 
 const listRoutesQuerySchema = z.object({
   status: z.nativeEnum(DeliveryRouteStatus).optional(),
@@ -245,6 +262,25 @@ const resolveBusinessDate = (requested: string | undefined, sheetDate: string | 
 };
 
 /** The courier must exist in auth-svc; its user id lets notify-svc push the assignment. */
+/** Resolves several couriers at once; any unknown one rejects the whole request. */
+const resolveCouriers = async (
+  authClient: AuthClient,
+  courierIds: number[],
+): Promise<Map<number, number | null>> => {
+  const references = await authClient.lookupReferences({ courierIds });
+  const users = new Map<number, number | null>();
+  for (const courierId of courierIds) {
+    const courier = references.couriers.find(candidate => candidate.id === courierId);
+    if (!courier) {
+      throw logisticsError(404, 'COURIER_NOT_FOUND', 'Courier not found', 'El repartidor no existe.', {
+        courierId,
+      });
+    }
+    users.set(courierId, courier.user?.id ?? null);
+  }
+  return users;
+};
+
 const resolveCourier = async (
   authClient: AuthClient,
   courierId: number,
@@ -346,6 +382,15 @@ export const registerLogisticsRoutes = (app: Express, deps: LogisticsDependencie
     }),
   );
 
+  router.get(
+    '/logistics/imports/:importId/settlement',
+    ...manage,
+    wrapAsync(async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).json(await services.routes.getImportSettlement(param(req, 'importId'), actorOf(req)));
+    }),
+  );
+
   router.patch(
     '/logistics/imports/:importId/rows/:rowNumber',
     ...manage,
@@ -383,19 +428,27 @@ export const registerLogisticsRoutes = (app: Express, deps: LogisticsDependencie
       const importId = param(req, 'importId');
       const body = confirmImportSchema.parse(req.body);
       const draft = await services.imports.getImport(importId, actor);
-      const { courierUserId } = await resolveCourier(deps.authClient, body.courierId);
-      const { routeId } = await services.imports.confirm(
+      const requested = body.assignments ?? [{ courierId: body.courierId!, stopKeys: null }];
+      const users = await resolveCouriers(
+        deps.authClient,
+        requested.map(item => item.courierId),
+      );
+      const { routeIds } = await services.imports.confirm(
         importId,
         {
-          courierId: body.courierId,
-          courierUserId,
+          assignments: requested.map(item => ({
+            courierId: item.courierId,
+            courierUserId: users.get(item.courierId) ?? null,
+            stopKeys: item.stopKeys,
+          })),
           businessDate: resolveBusinessDate(body.businessDate, draft.sheetDate),
           acceptTotalsMismatch: body.acceptTotalsMismatch,
           expectedVersion: body.expectedVersion,
         },
         actor,
       );
-      res.status(201).json(await services.routes.getRoute(routeId, actor));
+      // The first route, as before, plus every route of the sheet for split confirmations.
+      res.status(201).json({ ...(await services.routes.getRoute(routeIds[0], actor)), routeIds });
     }),
   );
 

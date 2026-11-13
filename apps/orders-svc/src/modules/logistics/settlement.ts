@@ -76,6 +76,54 @@ export interface SettlementSnapshot {
 
 const UNKNOWN_SENDER = 'Sin remitente';
 
+/**
+ * Adds up the settlements of the routes a sheet was split into, as the carrier settles the sheet as
+ * a whole: amounts, counts and packages are summed, senders merged by name and lines joined.
+ */
+export const mergeSettlements = (
+  snapshots: readonly SettlementSnapshot[],
+  currency: string,
+): SettlementSnapshot => {
+  const senders = new Map<string, SettlementSenderLine>();
+  const merged: SettlementSnapshot = {
+    currency,
+    expectedAmount: 0,
+    collectedAmount: 0,
+    differenceAmount: 0,
+    counts: { shipments: 0, delivered: 0, returnPending: 0, missing: 0, deliveredWithCollectionDifference: 0 },
+    packages: { total: 0, delivered: 0, returnPending: 0, missing: 0 },
+    bySender: [],
+    delivered: [],
+    toReturn: [],
+    missing: [],
+  };
+  for (const snapshot of snapshots) {
+    merged.expectedAmount += snapshot.expectedAmount;
+    merged.collectedAmount += snapshot.collectedAmount;
+    for (const key of Object.keys(merged.counts) as (keyof SettlementSnapshot['counts'])[]) {
+      merged.counts[key] += snapshot.counts[key];
+    }
+    for (const key of Object.keys(merged.packages) as (keyof SettlementSnapshot['packages'])[]) {
+      merged.packages[key] += snapshot.packages[key];
+    }
+    for (const line of snapshot.bySender) {
+      const sender = senders.get(line.senderName) ?? { ...line, delivered: 0, returnPending: 0, missing: 0, expectedAmount: 0, collectedAmount: 0 };
+      sender.delivered += line.delivered;
+      sender.returnPending += line.returnPending;
+      sender.missing += line.missing;
+      sender.expectedAmount += line.expectedAmount;
+      sender.collectedAmount += line.collectedAmount;
+      senders.set(line.senderName, sender);
+    }
+    merged.delivered.push(...snapshot.delivered);
+    merged.toReturn.push(...snapshot.toReturn);
+    merged.missing.push(...snapshot.missing);
+  }
+  merged.differenceAmount = merged.collectedAmount - merged.expectedAmount;
+  merged.bySender = Array.from(senders.values()).sort((a, b) => a.senderName.localeCompare(b.senderName));
+  return merged;
+};
+
 /** Final status of a shipment when its route closes: whatever was not delivered goes back. */
 export const closingStatusOf = (status: SettlementShipmentStatus): SettlementShipmentStatus =>
   status === 'RECEIVED' || status === 'FAILED' || status === 'PENDING_RECEIPT'

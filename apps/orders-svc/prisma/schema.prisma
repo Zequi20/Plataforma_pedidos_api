@@ -337,7 +337,7 @@ model ShipmentImport {
 
   carrier   LogisticsCarrier    @relation(fields: [carrierId], references: [id])
   rows      ShipmentImportRow[]
-  route     DeliveryRoute?
+  routes    DeliveryRoute[]
   shipments Shipment[]
 
   @@index([carrierId, sheetNumber])
@@ -364,7 +364,8 @@ model ShipmentImportRow {
 
 model DeliveryRoute {
   id           Int                 @id @default(autoincrement())
-  importId     Int                 @unique
+  // One sheet can be split among several couriers: one route per courier.
+  importId     Int
   carrierId    Int
   courierId    Int
   businessDate String              @db.VarChar(10)
@@ -386,6 +387,7 @@ model DeliveryRoute {
   collections Collection[]
   settlement  RouteSettlement?
 
+  @@index([importId])
   @@index([courierId, status])
   @@index([businessDate, status])
   @@index([status, closedAt])

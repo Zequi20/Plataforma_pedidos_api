@@ -351,6 +351,79 @@ describe.skipIf(!databaseUrl)('logistics phase 1 · PostgreSQL + HTTP', () => {
     expect(summary.body.deliveredCount).toBe(0);
   });
 
+  it('splits a sheet among two couriers, each with their own route, and settles the sheet as a whole', async () => {
+    const draft = await createDraft();
+    expect(draft.status).toBe(201);
+    const stops = draft.body.stops as { key: string; shipments: number }[];
+    expect(stops.length).toBe(113);
+    const half = Math.ceil(stops.length / 2);
+    const firstKeys = stops.slice(0, half).map(stop => stop.key);
+    const secondKeys = stops.slice(half).map(stop => stop.key);
+
+    // A stop left out is refused and nothing is created.
+    const incomplete = await request(app)
+      .post(`/api/v1/logistics/imports/${draft.body.id}/confirm`)
+      .set(admin)
+      .send({ assignments: [{ courierId: 501, stopKeys: firstKeys }] });
+    expect(incomplete.status).toBe(409);
+    expect(incomplete.body.code).toBe('ASSIGNMENT_INVALID');
+    expect(await prisma.deliveryRoute.count()).toBe(0);
+
+    const split = await request(app)
+      .post(`/api/v1/logistics/imports/${draft.body.id}/confirm`)
+      .set(admin)
+      .send({
+        assignments: [
+          { courierId: 501, stopKeys: firstKeys },
+          { courierId: 502, stopKeys: secondKeys },
+        ],
+      });
+    expect(split.status).toBe(201);
+    const routeIds = split.body.routeIds as number[];
+    expect(routeIds).toHaveLength(2);
+
+    const [mine, theirs] = await Promise.all(
+      routeIds.map(id => prisma.deliveryRoute.findUniqueOrThrow({ where: { id }, include: { stops: true, shipments: true } })),
+    );
+    expect(mine!.courierId).toBe(501);
+    expect(theirs!.courierId).toBe(502);
+    expect(mine!.stops.map(stop => stop.sequence).sort((a, b) => a - b)[0]).toBe(1);
+    expect(theirs!.stops.map(stop => stop.sequence).sort((a, b) => a - b)[0]).toBe(1);
+    expect(mine!.shipments.length + theirs!.shipments.length).toBe(115);
+    expect(new Set(mine!.stops.map(stop => stop.addressKey))).toEqual(new Set(firstKeys));
+
+    // Each courier only sees and works their own part.
+    const current = await request(app).get('/api/v1/logistics/routes/current').set(courier);
+    expect(current.body.data.id).toBe(routeIds[0]);
+    await request(app).get(`/api/v1/logistics/routes/${routeIds[1]}`).set(courier).expect(403);
+    const otherCurrent = await request(app).get('/api/v1/logistics/routes/current').set(otherCourier);
+    expect(otherCurrent.body.data.id).toBe(routeIds[1]);
+
+    const sheet = await request(app).get(`/api/v1/logistics/imports/${draft.body.id}`).set(admin);
+    expect(sheet.body).toMatchObject({ status: 'CONFIRMED', routeId: routeIds[0], routeIds });
+
+    // Close only the first part: the sheet settlement adds both and is not final yet.
+    await request(app).post(`/api/v1/logistics/routes/${routeIds[0]}/receipt`).set(courier).send({}).expect(200);
+    await request(app).post(`/api/v1/logistics/routes/${routeIds[0]}/close`).set(courier).expect(200);
+    const partial = await request(app).get(`/api/v1/logistics/imports/${draft.body.id}/settlement`).set(admin);
+    expect(partial.status).toBe(200);
+    expect(partial.body.closed).toBe(false);
+    expect(partial.body.routes.map((part: { final: boolean }) => part.final)).toEqual([true, false]);
+    expect(partial.body.snapshot.counts.shipments).toBe(115);
+
+    // Recipient data is erased per sheet only once every part has expired.
+    const eraser = new LogisticsDataEraser(prisma, logger, 1);
+    const later = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
+    expect((await eraser.sweep(later)).routes).toBe(0);
+    await request(app).post(`/api/v1/logistics/routes/${routeIds[1]}/receipt`).set(otherCourier).send({}).expect(200);
+    await request(app).post(`/api/v1/logistics/routes/${routeIds[1]}/close`).set(otherCourier).expect(200);
+    const settled = await request(app).get(`/api/v1/logistics/imports/${draft.body.id}/settlement`).set(admin);
+    expect(settled.body.closed).toBe(true);
+    expect(settled.body.snapshot.counts.returnPending).toBe(115);
+    expect((await eraser.sweep(later)).routes).toBe(2);
+    expect(await prisma.shipment.count({ where: { recipientName: { not: null } } })).toBe(0);
+  });
+
   it('erases recipient data after the retention period and keeps the settlement', async () => {
     const { routeId } = await startRoute();
     await request(app).post(`/api/v1/logistics/routes/${routeId}/receipt`).set(courier).send({}).expect(200);

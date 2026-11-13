@@ -125,7 +125,9 @@ export const logisticsOpenApiSchemas: Record<string, unknown> = {
       sourceFormat: { type: 'string' },
       status: { type: 'string', enum: ['DRAFT', 'CONFIRMED', 'DISCARDED'] },
       version: integer,
-      routeId: { ...integer, nullable: true },
+      routeId: { ...integer, nullable: true, description: 'First route of the sheet' },
+      routeIds: { type: 'array', items: integer, description: 'Every route created from the sheet' },
+      stops: { type: 'array', items: ref('DraftStop') },
       summary: { type: 'object', additionalProperties: integer },
       totals: {
         type: 'object',
@@ -157,13 +159,43 @@ export const logisticsOpenApiSchemas: Record<string, unknown> = {
   },
   ConfirmShipmentImportRequest: {
     type: 'object',
+    description:
+      'Send `courierId` (the whole sheet to one courier) or `assignments` (the sheet split among couriers: ' +
+      'one route each). Every stop of the draft (`stops[].key`) must go to exactly one courier.',
     properties: {
       courierId: integer,
+      assignments: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 20,
+        items: {
+          type: 'object',
+          properties: {
+            courierId: integer,
+            stopKeys: { type: 'array', minItems: 1, items: { type: 'string' } },
+          },
+          required: ['courierId', 'stopKeys'],
+        },
+      },
       businessDate: { ...civilDate, description: 'Defaults to the sheet date, else today' },
       acceptTotalsMismatch: { type: 'boolean', default: false },
       expectedVersion: integer,
     },
-    required: ['courierId'],
+  },
+  DraftStop: {
+    type: 'object',
+    description: 'Rows sharing an address; the unit a sheet is split by.',
+    properties: {
+      key: { type: 'string' },
+      sequence: integer,
+      addressText: nullableString,
+      locality: nullableString,
+      hasCoordinates: { type: 'boolean' },
+      rowNumbers: { type: 'array', items: integer },
+      shipments: integer,
+      packages: integer,
+      amountToCollect: { type: 'number' },
+    },
   },
   DeliveryAttempt: {
     type: 'object',
@@ -431,15 +463,27 @@ export const logisticsOpenApiPaths: Record<string, unknown> = {
     }),
   },
   '/logistics/imports/{importId}/confirm': {
-    post: operation('Create shipments, route and stops from a draft (admin)', {
+    post: operation('Create shipments, routes and stops from a draft, one route per courier (admin)', {
       params: [pathId('importId')],
       body: 'ConfirmShipmentImportRequest',
       mutation: true,
       responses: {
-        '201': { description: 'Route created', ...json(ref('DeliveryRoute')) },
+        '201': { description: 'The first route, plus `routeIds` with every route created', ...json(ref('DeliveryRoute')) },
         '409': {
           description:
-            'IMPORT_HAS_ERRORS, TOTALS_MISMATCH, TRACKING_ALREADY_IMPORTED, IMPORT_ALREADY_CONFIRMED, VERSION_CONFLICT',
+            'IMPORT_HAS_ERRORS, TOTALS_MISMATCH, TRACKING_ALREADY_IMPORTED, IMPORT_ALREADY_CONFIRMED, VERSION_CONFLICT, ' +
+            'ASSIGNMENT_INVALID (stops unassigned, repeated or unknown, or a courier without stops)',
+        },
+      },
+    }),
+  },
+  '/logistics/imports/{importId}/settlement': {
+    get: operation('Settlement of a whole sheet, adding up every route it was split into (admin)', {
+      params: [pathId('importId')],
+      responses: {
+        '200': {
+          description: '`routes` (one per courier, `final` when closed) and the merged `snapshot`; `closed` when every route is',
+          ...json({ type: 'object' }),
         },
       },
     }),

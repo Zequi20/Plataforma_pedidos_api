@@ -23,7 +23,39 @@ import {
   routeInclude,
   type RouteRecord,
 } from './logistics-presenter';
-import { calculateSettlement, closingStatusOf, type SettlementSnapshot } from './settlement';
+import {
+  calculateSettlement,
+  closingStatusOf,
+  mergeSettlements,
+  type SettlementSnapshot,
+} from './settlement';
+
+/** One courier's part of a split sheet, inside the sheet's settlement. */
+export interface ImportSettlementPart {
+  routeId: number;
+  courierId: number;
+  status: DeliveryRouteStatus;
+  closedAt: string | null;
+  /** True when the route is closed and its figures are frozen; false while they still change. */
+  final: boolean;
+  expectedAmount: number;
+  collectedAmount: number;
+  differenceAmount: number;
+  counts: SettlementSnapshot['counts'];
+}
+
+/** The sheet as the carrier settles it: every route of the sheet added up. */
+export interface ImportSettlementView {
+  importId: number;
+  sheetNumber: string;
+  sheetDate: string | null;
+  carrierName: string;
+  currency: string;
+  /** Every route closed: the totals no longer change. */
+  closed: boolean;
+  routes: ImportSettlementPart[];
+  snapshot: SettlementSnapshot;
+}
 
 export interface ListRoutesFilters {
   status?: DeliveryRouteStatus;
@@ -530,6 +562,70 @@ export class DeliveryRouteService {
   async previewSettlement(routeId: number, actor: LogisticsActor): Promise<SettlementSnapshot> {
     const route = await this.loadRoute(routeId);
     assertRouteAccess(actor, route);
+    return this.liveSnapshot(route);
+  }
+
+  /**
+   * Settlement of a whole sheet, adding up the routes it was split into: closed routes count with
+   * their frozen settlement and open ones with their live figures, so the merchant can reconcile
+   * with the carrier, which settles per sheet.
+   */
+  async getImportSettlement(importId: number, actor: LogisticsActor): Promise<ImportSettlementView> {
+    requireAdmin(actor);
+    const record = await this.prisma.shipmentImport.findUnique({
+      where: { id: importId },
+      select: {
+        id: true,
+        sheetNumber: true,
+        sheetDate: true,
+        carrier: { select: { name: true, currency: true } },
+        routes: { select: { id: true }, orderBy: { id: 'asc' } },
+      },
+    });
+    if (!record) throw notFound('Import');
+
+    const parts: (ImportSettlementPart & { snapshot: SettlementSnapshot })[] = [];
+    for (const { id } of record.routes) {
+      const route = await this.loadRoute(id);
+      const stored = route.settlement
+        ? await this.prisma.deliveryRoute.findUnique({
+            where: { id },
+            select: { settlement: { select: { snapshot: true } } },
+          })
+        : null;
+      const frozen = stored?.settlement?.snapshot as unknown as SettlementSnapshot | undefined;
+      const snapshot = frozen ?? this.liveSnapshot(route);
+      parts.push({
+        routeId: id,
+        courierId: route.courierId,
+        status: route.status,
+        closedAt: route.closedAt ? route.closedAt.toISOString() : null,
+        final: frozen !== undefined,
+        expectedAmount: snapshot.expectedAmount,
+        collectedAmount: snapshot.collectedAmount,
+        differenceAmount: snapshot.differenceAmount,
+        counts: snapshot.counts,
+        snapshot,
+      });
+    }
+
+    return {
+      importId: record.id,
+      sheetNumber: record.sheetNumber,
+      sheetDate: record.sheetDate,
+      carrierName: record.carrier.name,
+      currency: record.carrier.currency,
+      closed: parts.length > 0 && parts.every(part => part.final),
+      routes: parts.map(({ snapshot: _snapshot, ...part }) => part),
+      snapshot: mergeSettlements(
+        parts.map(part => part.snapshot),
+        record.carrier.currency,
+      ),
+    };
+  }
+
+  /** The settlement calculation over a loaded route, exactly what closing it would freeze. */
+  private liveSnapshot(route: RouteRecord): SettlementSnapshot {
     return calculateSettlement(
       route.shipments.map(shipment => ({
         id: shipment.id,

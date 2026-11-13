@@ -32,7 +32,7 @@ const buildServices = () => ({
     createDraft: vi.fn().mockResolvedValue({ id: 7, status: 'DRAFT' }),
     setRowExcluded: vi.fn().mockResolvedValue({ id: 7 }),
     discard: vi.fn().mockResolvedValue({ id: 7, status: 'DISCARDED' }),
-    confirm: vi.fn().mockResolvedValue({ routeId: 9 }),
+    confirm: vi.fn().mockResolvedValue({ routeIds: [9] }),
   },
   routes: {
     getRoute: vi.fn().mockResolvedValue({ id: 9, status: 'ASSIGNED' }),
@@ -203,14 +203,58 @@ describe('logistics imports', () => {
     expect(services.imports.confirm).toHaveBeenCalledWith(
       7,
       expect.objectContaining({
-        courierId: 501,
-        courierUserId: 401,
+        assignments: [{ courierId: 501, courierUserId: 401, stopKeys: null }],
         businessDate: '2026-10-29',
         acceptTotalsMismatch: true,
       }),
       expect.objectContaining({ role: 'ADMIN' }),
     );
     expect(services.routes.getRoute).toHaveBeenCalledWith(9, expect.anything());
+    expect(response.body.routeIds).toEqual([9]);
+  });
+
+  it('splits the sheet among several couriers, one route each', async () => {
+    const { app, services } = buildApp('admin');
+    services.imports.confirm.mockResolvedValueOnce({ routeIds: [9, 10] });
+    const response = await request(app)
+      .post('/api/v1/logistics/imports/7/confirm')
+      .send({
+        assignments: [
+          { courierId: 501, stopKeys: ['a', 'b'] },
+          { courierId: 502, stopKeys: ['c'] },
+        ],
+      });
+    expect(response.status).toBe(201);
+    expect(response.body.routeIds).toEqual([9, 10]);
+    expect(services.imports.confirm).toHaveBeenCalledWith(
+      7,
+      expect.objectContaining({
+        assignments: [
+          { courierId: 501, courierUserId: 401, stopKeys: ['a', 'b'] },
+          { courierId: 502, courierUserId: 402, stopKeys: ['c'] },
+        ],
+      }),
+      expect.anything(),
+    );
+  });
+
+  it('rejects ambiguous or repeated assignments before touching the import', async () => {
+    const { app, services } = buildApp('admin');
+    for (const body of [
+      {},
+      { courierId: 501, assignments: [{ courierId: 501, stopKeys: ['a'] }] },
+      {
+        assignments: [
+          { courierId: 501, stopKeys: ['a'] },
+          { courierId: 501, stopKeys: ['b'] },
+        ],
+      },
+      { assignments: [{ courierId: 501, stopKeys: [] }] },
+    ]) {
+      const response = await request(app).post('/api/v1/logistics/imports/7/confirm').send(body);
+      expect(response.status).toBe(400);
+    }
+    expect(services.imports.confirm).not.toHaveBeenCalled();
   });
 
   it('rejects an unknown courier before touching the import', async () => {
