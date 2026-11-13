@@ -33,7 +33,7 @@ import {
 
 export const MAX_IMPORT_ROWS = 800;
 
-export type ImportSourceFormat = 'XLSX' | 'CSV' | 'PDF' | 'JSON';
+export type ImportSourceFormat = 'XLSX' | 'XLS' | 'CSV' | 'PDF' | 'JSON';
 
 export interface CreateImportInput {
   carrierId: number;

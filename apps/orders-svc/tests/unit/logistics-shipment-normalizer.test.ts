@@ -12,6 +12,7 @@ import {
   groupStops,
   normalizeImportRow,
   normalizeLocality,
+  normalizePhone,
   parseCoordinate,
   parseGuaraniAmount,
   stripPostalSuffix,
@@ -92,6 +93,14 @@ describe('parseCoordinate', () => {
 
 describe('address helpers', () => {
   it('strips the "0 - (501)" suffix in every variant seen in Fixy sheets', () => {
+    // Spreadsheet export: "0 (LOCALIDAD)" at the end; a parenthesis inside the address stays.
+    expect(stripPostalSuffix('Tacuary 0 (CORONEL OVIEDO)')).toEqual({ address: 'Tacuary', postalCode: null });
+    expect(stripPostalSuffix('Calle San Francisco alado de la capilla - 0 (CORONEL OVIEDO)')).toEqual({
+      address: 'Calle San Francisco alado de la capilla',
+      postalCode: null,
+    });
+    expect(stripPostalSuffix('Peluquería yessi (36 m) 0 (CORONEL OVIEDO)').address).toBe('Peluquería yessi (36 m)');
+    expect(stripPostalSuffix('Frente al colegio (ver foto)').address).toBe('Frente al colegio (ver foto)');
     expect(stripPostalSuffix('Calle A casi B 0 - (501)')).toEqual({
       address: 'Calle A casi B',
       postalCode: '501',
@@ -280,5 +289,15 @@ describe('sheet 16523 (anonymized)', () => {
       { field: 'shipments', declared: 115, parsed: 114 },
       { field: 'packages', declared: 139, parsed: 138 },
     ]);
+  });
+});
+
+describe('recipient phones', () => {
+  it('keeps a Paraguayan number with the country code international, with or without "+"', () => {
+    expect(normalizePhone('595981343973')).toBe('+595981343973');
+    expect(normalizePhone('+595 981 343 973')).toBe('+595981343973');
+    expect(normalizePhone('0981343973')).toBe('0981343973');
+    expect(normalizePhone('981343973')).toBe('981343973');
+    expect(normalizePhone('12')).toBeNull();
   });
 });

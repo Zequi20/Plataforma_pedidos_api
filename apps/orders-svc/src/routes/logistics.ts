@@ -85,7 +85,7 @@ const createImportSchema = z.object({
   carrierId: idSchema,
   sheetNumber: z.string().trim().min(1).max(60),
   sheetDate: civilDateSchema.nullable().optional(),
-  sourceFormat: z.enum(['XLSX', 'CSV', 'PDF', 'JSON']),
+  sourceFormat: z.enum(['XLSX', 'XLS', 'CSV', 'PDF', 'JSON']),
   fileSha256: z
     .string()
     .regex(/^[a-f0-9]{64}$/i)

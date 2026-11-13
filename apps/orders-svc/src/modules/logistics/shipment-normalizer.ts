@@ -133,6 +133,8 @@ const COORDINATES_IN_TEXT_PATTERN =
   /coordenadas\s*:?\s*\(\s*(-?\d+(?:[.,]\d+)?)\s*[,;\s]\s*(-?\d+(?:[.,]\d+)?)\s*\)/i;
 // Fixy appends "0 - (501)" (number and postal code) to every address, sometimes as "- (5002)".
 const POSTAL_SUFFIX_PATTERN = /\s*-?\s*(?:\b0\s*)?-\s*\((\d{3,5})\)\s*$/;
+// The carrier's spreadsheet export appends "0 (CORONEL OVIEDO)" (number and locality) instead.
+const LOCALITY_SUFFIX_PATTERN = /\s*-?\s*\b0\s*\(\s*([^()\d][^()]*)\)\s*$/;
 
 export const cleanText = (value: unknown): string | null => {
   if (value === null || value === undefined) return null;
@@ -248,7 +250,12 @@ export const stripPostalSuffix = (
 ): { address: string | null; postalCode: string | null } => {
   if (!address) return { address: null, postalCode: null };
   const match = POSTAL_SUFFIX_PATTERN.exec(address);
-  if (!match) return { address, postalCode: null };
+  if (!match) {
+    const locality = LOCALITY_SUFFIX_PATTERN.exec(address);
+    if (!locality) return { address, postalCode: null };
+    const stripped = address.slice(0, locality.index).replace(/[\s\-–]+$/, '').trim();
+    return { address: stripped.length > 0 ? stripped : null, postalCode: null };
+  }
   const stripped = address
     .slice(0, match.index)
     .replace(/[\s\-–]+$/, '')
@@ -290,7 +297,10 @@ export const normalizePhone = (value: unknown): string | null => {
   if (!text) return null;
   const digits = text.replace(/\D/g, '');
   if (digits.length < 6 || digits.length > 15) return null;
-  return text.trim().startsWith('+') ? `+${digits}` : digits;
+  // A Paraguayan number with the country code but no "+" (595 9xx xxx xxx) cannot be dialled as
+  // is from Paraguay: keep it international.
+  if (text.trim().startsWith('+') || /^595\d{9}$/.test(digits)) return `+${digits}`;
+  return digits;
 };
 
 const tooLong = (field: keyof typeof FIELD_LIMITS, value: string | null): RowIssue | null =>

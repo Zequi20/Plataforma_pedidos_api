@@ -104,7 +104,7 @@ export const logisticsOpenApiSchemas: Record<string, unknown> = {
       carrierId: integer,
       sheetNumber: { type: 'string', maxLength: 60, example: '16523' },
       sheetDate: { ...civilDate, nullable: true },
-      sourceFormat: { type: 'string', enum: ['XLSX', 'CSV', 'PDF', 'JSON'] },
+      sourceFormat: { type: 'string', enum: ['XLSX', 'XLS', 'CSV', 'PDF', 'JSON'] },
       fileSha256: { type: 'string', pattern: '^[a-fA-F0-9]{64}$', nullable: true },
       declaredTotals: { ...ref('DeclaredTotals'), nullable: true },
       rows: { type: 'array', minItems: 1, maxItems: 800, items: ref('ShipmentImportRowInput') },
