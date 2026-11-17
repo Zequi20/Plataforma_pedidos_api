@@ -1,4 +1,7 @@
+import { LOGISTICS_CONTRACT } from '@apipedidos/shared';
 import {
+  DeliveryAttemptResult,
+  DeliveryRouteStatus,
   Prisma,
   ShipmentCollectionStatus,
   ShipmentImportStatus,
@@ -22,6 +25,7 @@ import {
   compareTotals,
   computeTotals,
   groupStops,
+  previousShipmentIssue,
   type DeclaredTotals,
   type ExistingShipmentReference,
   type ImportRowInput,
@@ -383,16 +387,44 @@ export class ShipmentImportService {
     trackingNumbers: string[],
   ): Promise<Map<string, ExistingShipmentReference>> {
     if (trackingNumbers.length === 0) return new Map();
-    const existing = await client.shipment.findMany({
+    // Newest first: only the last try of each guide matters to decide what a new sheet may do.
+    const shipments = await client.shipment.findMany({
       where: { carrierId, trackingNumber: { in: trackingNumbers } },
-      select: { trackingNumber: true, import: { select: { id: true, sheetNumber: true } } },
+      orderBy: { id: 'desc' },
+      select: {
+        id: true,
+        trackingNumber: true,
+        status: true,
+        retryNumber: true,
+        import: { select: { id: true, sheetNumber: true } },
+        route: { select: { status: true } },
+        attempts: {
+          where: { result: DeliveryAttemptResult.FAILED },
+          orderBy: { occurredAt: 'desc' },
+          take: 1,
+          select: { reason: true },
+        },
+      },
     });
-    return new Map(
-      existing.map(shipment => [
-        shipment.trackingNumber,
-        { importId: shipment.import.id, sheetNumber: shipment.import.sheetNumber },
-      ]),
-    );
+    const latest = new Map<string, ExistingShipmentReference>();
+    for (const shipment of shipments) {
+      if (latest.has(shipment.trackingNumber)) continue;
+      const reason = shipment.attempts[0]?.reason ?? null;
+      latest.set(shipment.trackingNumber, {
+        shipmentId: shipment.id,
+        importId: shipment.import.id,
+        sheetNumber: shipment.import.sheetNumber,
+        status: shipment.status,
+        routeOpen:
+          shipment.route?.status === DeliveryRouteStatus.ASSIGNED ||
+          shipment.route?.status === DeliveryRouteStatus.IN_PROGRESS,
+        retryNumber: shipment.retryNumber,
+        lastFailureLabel: reason
+          ? (LOGISTICS_CONTRACT.failureReasons.find(item => item.code === reason)?.label ?? null)
+          : null,
+      });
+    }
+    return latest;
   }
 
   async createDraft(input: CreateImportInput, actor: LogisticsActor): Promise<ImportDetail> {
@@ -644,21 +676,29 @@ export class ShipmentImportService {
           rowNumber: row.rowNumber,
           normalized: row.normalized as NormalizedShipmentRow,
         }));
-        const duplicates = await this.findExistingShipments(
+        // One confirmation per carrier at a time, so two sheets cannot both take the same guide.
+        await lockFor(tx, 'logistics-carrier', record.carrierId);
+        const previous = await this.findExistingShipments(
           tx,
           record.carrierId,
           rows.map(row => row.normalized.trackingNumber),
         );
-        if (duplicates.size > 0) {
+        // Checked again here: since the draft was analysed another sheet may have taken a guide.
+        const blocked = Array.from(previous.entries()).filter(
+          ([, reference]) => previousShipmentIssue(reference).blocking,
+        );
+        if (blocked.length > 0) {
           throw logisticsError(
             409,
             'TRACKING_ALREADY_IMPORTED',
-            'Guides already imported',
-            'Algunas guías ya fueron importadas en otra planilla.',
+            'Guides already taken',
+            'Algunas guías ya se entregaron o siguen en un recorrido abierto de otra planilla. Recargá la importación.',
             {
-              shipments: Array.from(duplicates.entries()).map(([trackingNumber, reference]) => ({
+              shipments: blocked.map(([trackingNumber, reference]) => ({
                 trackingNumber,
-                ...reference,
+                importId: reference.importId,
+                sheetNumber: reference.sheetNumber,
+                status: reference.status,
               })),
             },
           );
@@ -732,6 +772,9 @@ export class ShipmentImportService {
                     : ShipmentCollectionStatus.NOT_REQUIRED,
                 routeId: route.id,
                 stopId: stopIdBySequence.get(index + 1) ?? null,
+                // A guide the carrier sent again: link it to its last try.
+                retryOfShipmentId: previous.get(normalized.trackingNumber)?.shipmentId ?? null,
+                retryNumber: (previous.get(normalized.trackingNumber)?.retryNumber ?? 0) + 1,
               })),
             ),
             select: { id: true, trackingNumber: true },

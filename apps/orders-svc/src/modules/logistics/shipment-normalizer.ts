@@ -65,10 +65,73 @@ export interface RowAnalysis {
   warnings: RowIssue[];
 }
 
+/** The latest shipment of a guide on an earlier sheet: how it ended decides whether it may come again. */
 export interface ExistingShipmentReference {
+  shipmentId: number;
   importId: number;
   sheetNumber: string;
+  status: string;
+  /** Its route is still assigned or in progress. */
+  routeOpen: boolean;
+  retryNumber: number;
+  /** Label of the last failed attempt, when there was one. */
+  lastFailureLabel: string | null;
 }
+
+/** Carriers give up on a guide after about this many tries and report it as rejected. */
+export const CARRIER_RETRY_LIMIT = 3;
+
+/**
+ * What a guide already seen on an earlier sheet means for the new one. The carrier sends an
+ * undelivered guide again on the next sheets, so that is a retry (a warning). Two cases still block:
+ * the guide was delivered, or it is still on an open route (it cannot go out twice at once).
+ */
+export const previousShipmentIssue = (
+  previous: ExistingShipmentReference,
+): { blocking: boolean; issue: RowIssue } => {
+  const where = { importId: previous.importId, sheetNumber: previous.sheetNumber, shipmentId: previous.shipmentId };
+  if (previous.status === 'DELIVERED') {
+    return {
+      blocking: true,
+      issue: {
+        code: 'TRACKING_ALREADY_DELIVERED',
+        field: 'trackingNumber',
+        message: `La guía ya fue entregada en la planilla ${previous.sheetNumber}.`,
+        details: where,
+      },
+    };
+  }
+  // Not received: the courier never had it, so it can come back even while that route is open.
+  if (previous.status !== 'MISSING' && previous.routeOpen) {
+    return {
+      blocking: true,
+      issue: {
+        code: 'TRACKING_IN_OPEN_ROUTE',
+        field: 'trackingNumber',
+        message: `La guía sigue en curso en la planilla ${previous.sheetNumber}: ese recorrido no está cerrado. Cerralo antes de volver a cargarla.`,
+        details: where,
+      },
+    };
+  }
+  const retryNumber = previous.retryNumber + 1;
+  const outcome =
+    previous.status === 'MISSING'
+      ? 'no llegó al repartidor'
+      : `no se entregó${previous.lastFailureLabel ? ` (${previous.lastFailureLabel.toLowerCase()})` : ''}`;
+  const lastTry =
+    retryNumber >= CARRIER_RETRY_LIMIT
+      ? ' Si tampoco se entrega esta vez, la empresa la da por rechazada.'
+      : '';
+  return {
+    blocking: false,
+    issue: {
+      code: 'TRACKING_RETRY',
+      field: 'trackingNumber',
+      message: `Reintento: es el ${retryNumber}.º intento. En la planilla ${previous.sheetNumber} ${outcome}.${lastTry}`,
+      details: { ...where, retryNumber },
+    },
+  };
+};
 
 export interface ShipmentTotals {
   shipments: number;
@@ -451,8 +514,9 @@ export const normalizeImportRow = (input: ImportRowInput): RowAnalysis => {
 };
 
 /**
- * Validates a whole sheet: each row, guides repeated inside the file, guides already imported, and
- * repeated carrier order numbers (informative: Fixy repeats them).
+ * Validates a whole sheet: each row, guides repeated inside the file, guides seen on earlier sheets
+ * (a retry, or blocking when delivered or still on an open route), and repeated carrier order
+ * numbers (informative: Fixy repeats them).
  */
 export const analyzeImportRows = (
   rows: ImportRowInput[],
@@ -483,12 +547,8 @@ export const analyzeImportRows = (
 
     const previous = existing.get(normalized.trackingNumber);
     if (previous) {
-      analysis.errors.push({
-        code: 'TRACKING_ALREADY_IMPORTED',
-        field: 'trackingNumber',
-        message: `La guía ya fue importada en la planilla ${previous.sheetNumber}.`,
-        details: { importId: previous.importId, sheetNumber: previous.sheetNumber },
-      });
+      const { blocking, issue } = previousShipmentIssue(previous);
+      (blocking ? analysis.errors : analysis.warnings).push(issue);
     }
 
     if (normalized.sourceOrder) {

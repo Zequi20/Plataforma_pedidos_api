@@ -15,7 +15,9 @@ import {
   normalizePhone,
   parseCoordinate,
   parseGuaraniAmount,
+  previousShipmentIssue,
   stripPostalSuffix,
+  type ExistingShipmentReference,
   type ImportRowInput,
   type NormalizedShipmentRow,
 } from '../../src/modules/logistics/shipment-normalizer';
@@ -206,24 +208,69 @@ describe('normalizeImportRow', () => {
 });
 
 describe('analyzeImportRows', () => {
-  it('rejects guides repeated in the file or already imported', () => {
-    const analyses = analyzeImportRows(
-      [
-        validRow({ rowNumber: 1, trackingNumber: '1001' }),
-        validRow({ rowNumber: 2, trackingNumber: '1001' }),
-        validRow({ rowNumber: 3, trackingNumber: '1002' }),
-      ],
-      new Map([['1002', { importId: 9, sheetNumber: '16000' }]]),
-    );
+  const previous = (overrides: Partial<ExistingShipmentReference> = {}): ExistingShipmentReference => ({
+    shipmentId: 50,
+    importId: 9,
+    sheetNumber: '16000',
+    status: 'RETURN_PENDING',
+    routeOpen: false,
+    retryNumber: 1,
+    lastFailureLabel: 'Destinatario ausente',
+    ...overrides,
+  });
+
+  it('rejects guides repeated in the file', () => {
+    const analyses = analyzeImportRows([
+      validRow({ rowNumber: 1, trackingNumber: '1001' }),
+      validRow({ rowNumber: 2, trackingNumber: '1001' }),
+    ]);
     expect(analyses[0]?.errors).toEqual([]);
     expect(analyses[1]?.errors[0]).toMatchObject({
       code: 'TRACKING_DUPLICATED_IN_FILE',
       details: { firstRow: 1 },
     });
-    expect(analyses[2]?.errors[0]).toMatchObject({
-      code: 'TRACKING_ALREADY_IMPORTED',
-      details: { importId: 9, sheetNumber: '16000' },
-    });
+  });
+
+  it('takes a guide the carrier sends again after a failed day as a retry', () => {
+    const [retry] = analyzeImportRows(
+      [validRow({ rowNumber: 1, trackingNumber: '1002' })],
+      new Map([['1002', previous()]]),
+    );
+    expect(retry?.errors).toEqual([]);
+    expect(retry?.warnings).toContainEqual(
+      expect.objectContaining({
+        code: 'TRACKING_RETRY',
+        message: 'Reintento: es el 2.º intento. En la planilla 16000 no se entregó (destinatario ausente).',
+        details: { importId: 9, sheetNumber: '16000', shipmentId: 50, retryNumber: 2 },
+      }),
+    );
+  });
+
+  it('warns on the last try the carrier allows', () => {
+    const { blocking, issue } = previousShipmentIssue(previous({ retryNumber: 2 }));
+    expect(blocking).toBe(false);
+    expect(issue.message).toContain('es el 3.º intento');
+    expect(issue.message).toContain('Si tampoco se entrega esta vez, la empresa la da por rechazada.');
+  });
+
+  it('lets a guide that never reached the courier come back, even while that route is open', () => {
+    const { blocking, issue } = previousShipmentIssue(previous({ status: 'MISSING', routeOpen: true }));
+    expect(blocking).toBe(false);
+    expect(issue.message).toContain('no llegó al repartidor');
+  });
+
+  it('blocks a guide already delivered or still on an open route', () => {
+    const delivered = previousShipmentIssue(previous({ status: 'DELIVERED' }));
+    expect(delivered).toMatchObject({ blocking: true, issue: { code: 'TRACKING_ALREADY_DELIVERED' } });
+    for (const status of ['PENDING_RECEIPT', 'RECEIVED', 'FAILED']) {
+      const open = previousShipmentIssue(previous({ status, routeOpen: true }));
+      expect(open).toMatchObject({ blocking: true, issue: { code: 'TRACKING_IN_OPEN_ROUTE' } });
+    }
+    const [row] = analyzeImportRows(
+      [validRow({ rowNumber: 1, trackingNumber: '1003' })],
+      new Map([['1003', previous({ status: 'DELIVERED' })]]),
+    );
+    expect(row?.errors[0]).toMatchObject({ code: 'TRACKING_ALREADY_DELIVERED' });
   });
 });
 

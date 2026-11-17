@@ -84,7 +84,7 @@ export const advisoryKey = (namespace: string, id: number | string): bigint => {
 
 export const lockFor = async (
   tx: LogisticsTransaction,
-  namespace: 'logistics-import' | 'logistics-route' | 'logistics-shipment',
+  namespace: 'logistics-import' | 'logistics-route' | 'logistics-shipment' | 'logistics-carrier',
   id: number,
 ): Promise<void> => {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(${advisoryKey(namespace, id)})`;

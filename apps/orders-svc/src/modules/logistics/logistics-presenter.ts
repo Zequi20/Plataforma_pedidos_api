@@ -78,6 +78,8 @@ export const presentShipment = (shipment: ShipmentRecord): Record<string, unknow
     routeId: shipment.routeId,
     stopId: shipment.stopId,
     trackingNumber: shipment.trackingNumber,
+    // 1 the first time; 2 or more when the carrier sent the guide again after a failed day.
+    retryNumber: shipment.retryNumber,
     sourceOrder: shipment.sourceOrder,
     senderName: shipment.senderName,
     serviceName: shipment.serviceName,

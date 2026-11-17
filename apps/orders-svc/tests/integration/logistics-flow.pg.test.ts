@@ -147,7 +147,7 @@ describe.skipIf(!databaseUrl)('logistics phase 1 · PostgreSQL + HTTP', () => {
     expect(JSON.stringify(events[0]?.payload)).not.toMatch(/Destinatario|Calle/);
   });
 
-  it('never imports a guide twice, even after the idempotency window', async () => {
+  it('never puts a guide on two open routes, even after the idempotency window', async () => {
     const draft = await createDraft();
     await confirm(draft.body.id).expect(201);
 
@@ -161,11 +161,71 @@ describe.skipIf(!databaseUrl)('logistics phase 1 · PostgreSQL + HTTP', () => {
     const otherSheet = await createDraft({ sheetNumber: '16524' });
     expect(otherSheet.status).toBe(201);
     expect(otherSheet.body.summary.rowsWithErrors).toBe(115);
-    expect(otherSheet.body.rows[0].errors[0]).toMatchObject({ code: 'TRACKING_ALREADY_IMPORTED' });
+    expect(otherSheet.body.rows[0].errors[0]).toMatchObject({ code: 'TRACKING_IN_OPEN_ROUTE' });
     const rejected = await confirm(otherSheet.body.id);
     expect(rejected.status).toBe(409);
     expect(rejected.body.code).toBe('IMPORT_HAS_ERRORS');
     expect(await prisma.shipment.count()).toBe(115);
+  });
+
+  it('takes guides the carrier sends again after a failed day as retries', async () => {
+    const { routeId, shipments } = await startRoute();
+    const [delivered, failed, missing] = shipments as [
+      (typeof shipments)[number],
+      (typeof shipments)[number],
+      (typeof shipments)[number],
+    ];
+    await request(app)
+      .post(`/api/v1/logistics/routes/${routeId}/receipt`)
+      .set(courier)
+      .send({ missingShipmentIds: [missing.id] })
+      .expect(200);
+    await attempt(delivered.id, {
+      clientOperationId: 'op-retry-deliver',
+      result: 'DELIVERED',
+      collection: { amount: Number(delivered.amountToCollect) },
+    }).expect(201);
+    await attempt(failed.id, { clientOperationId: 'op-retry-fail', result: 'FAILED', reason: 'RECIPIENT_ABSENT' }).expect(201);
+    await request(app).post(`/api/v1/logistics/routes/${routeId}/close`).set(courier).expect(200);
+
+    // The next sheet carries the same guides again.
+    await prisma.idempotencyKey.deleteMany();
+    await redis.flushall();
+    const next = await createDraft({ sheetNumber: '16524' });
+    expect(next.status).toBe(201);
+    const rowOf = (trackingNumber: string) =>
+      (next.body.rows as { rowNumber: number; normalized: { trackingNumber: string } | null; errors: { code: string }[]; warnings: { code: string; message: string }[] }[])
+        .find(row => row.normalized?.trackingNumber === trackingNumber)!;
+    expect(rowOf(delivered.trackingNumber).errors[0]).toMatchObject({ code: 'TRACKING_ALREADY_DELIVERED' });
+    expect(rowOf(failed.trackingNumber).errors).toEqual([]);
+    expect(rowOf(failed.trackingNumber).warnings).toContainEqual(
+      expect.objectContaining({ code: 'TRACKING_RETRY', message: expect.stringContaining('destinatario ausente') }),
+    );
+    expect(rowOf(missing.trackingNumber).warnings).toContainEqual(
+      expect.objectContaining({ code: 'TRACKING_RETRY', message: expect.stringContaining('no llegó al repartidor') }),
+    );
+    expect(next.body.summary.rowsWithErrors).toBe(1);
+
+    // Only the delivered guide blocks; without it, the retries go out on a new route.
+    await request(app)
+      .patch(`/api/v1/logistics/imports/${next.body.id}/rows/${rowOf(delivered.trackingNumber).rowNumber}`)
+      .set(admin)
+      .send({ excluded: true })
+      .expect(200);
+    const retried = await confirm(next.body.id, { acceptTotalsMismatch: true });
+    expect(retried.status).toBe(201);
+    const again = await prisma.shipment.findFirstOrThrow({
+      where: { trackingNumber: failed.trackingNumber, routeId: retried.body.id },
+    });
+    expect(again).toMatchObject({ retryNumber: 2, retryOfShipmentId: failed.id });
+    expect(await prisma.shipment.count({ where: { trackingNumber: failed.trackingNumber } })).toBe(2);
+
+    // While that new route is open, a third sheet cannot take the guide.
+    const third = await createDraft({ sheetNumber: '16525' });
+    expect(third.status).toBe(201);
+    const thirdRow = (third.body.rows as { normalized: { trackingNumber: string } | null; errors: { code: string }[] }[])
+      .find(row => row.normalized?.trackingNumber === failed.trackingNumber)!;
+    expect(thirdRow.errors[0]).toMatchObject({ code: 'TRACKING_IN_OPEN_ROUTE' });
   });
 
   it('lets only one of two simultaneous confirmations create the route', async () => {

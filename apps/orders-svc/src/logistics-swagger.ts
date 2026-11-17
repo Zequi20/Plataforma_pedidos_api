@@ -59,7 +59,13 @@ export const logisticsOpenApiSchemas: Record<string, unknown> = {
   LogisticsRowIssue: {
     type: 'object',
     properties: {
-      code: { type: 'string', example: 'TRACKING_ALREADY_IMPORTED' },
+      code: {
+        type: 'string',
+        example: 'TRACKING_RETRY',
+        description:
+          'Errors: TRACKING_DUPLICATED_IN_FILE, TRACKING_ALREADY_DELIVERED, TRACKING_IN_OPEN_ROUTE, among others. ' +
+          'Warnings: TRACKING_RETRY (the guide failed on an earlier sheet and comes back; details carry retryNumber), among others.',
+      },
       field: { type: 'string' },
       message: { type: 'string' },
       details: { type: 'object', additionalProperties: true },
@@ -236,6 +242,7 @@ export const logisticsOpenApiSchemas: Record<string, unknown> = {
       routeId: { ...integer, nullable: true },
       stopId: { ...integer, nullable: true },
       trackingNumber: { type: 'string' },
+      retryNumber: { ...integer, description: 'Which try of this guide it is: 1 the first time, 2 when it comes back after failing, and so on.' },
       sourceOrder: nullableString,
       senderName: nullableString,
       remito: nullableString,
@@ -471,7 +478,8 @@ export const logisticsOpenApiPaths: Record<string, unknown> = {
         '201': { description: 'The first route, plus `routeIds` with every route created', ...json(ref('DeliveryRoute')) },
         '409': {
           description:
-            'IMPORT_HAS_ERRORS, TOTALS_MISMATCH, TRACKING_ALREADY_IMPORTED, IMPORT_ALREADY_CONFIRMED, VERSION_CONFLICT, ' +
+            'IMPORT_HAS_ERRORS, TOTALS_MISMATCH, TRACKING_ALREADY_IMPORTED (a guide was delivered or put on an open route meanwhile), ' +
+            'IMPORT_ALREADY_CONFIRMED, VERSION_CONFLICT, ' +
             'ASSIGNMENT_INVALID (stops unassigned, repeated or unknown, or a courier without stops)',
         },
       },

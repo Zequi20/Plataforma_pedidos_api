@@ -411,48 +411,55 @@ model RouteStop {
 }
 
 model Shipment {
-  id               Int                      @id @default(autoincrement())
-  carrierId        Int
-  importId         Int
-  importRowNumber  Int
-  // Carrier guide number; unique per carrier forever, so a guide can never be imported twice.
-  trackingNumber   String                   @db.VarChar(60)
-  sourceOrder      String?                  @db.VarChar(20)
-  senderName       String?                  @db.VarChar(160)
-  serviceName      String?                  @db.VarChar(80)
-  remito           String?                  @db.VarChar(80)
-  recipientName    String?                  @db.VarChar(160)
-  recipientPhone   String?                  @db.VarChar(30)
-  addressText      String?
-  locality         String?                  @db.VarChar(120)
-  plusCode         String?                  @db.VarChar(40)
-  latitude         Float?
-  longitude        Float?
-  locationSource   ShipmentLocationSource
-  notes            String?                  @db.VarChar(500)
-  packages         Int
+  id                Int                      @id @default(autoincrement())
+  carrierId         Int
+  importId          Int
+  importRowNumber   Int
+  // Carrier guide number. The carrier sends a guide again on a later sheet when it was not
+  // delivered (up to about three tries), so each try is its own shipment, linked to the previous one.
+  trackingNumber    String                   @db.VarChar(60)
+  sourceOrder       String?                  @db.VarChar(20)
+  senderName        String?                  @db.VarChar(160)
+  serviceName       String?                  @db.VarChar(80)
+  remito            String?                  @db.VarChar(80)
+  recipientName     String?                  @db.VarChar(160)
+  recipientPhone    String?                  @db.VarChar(30)
+  addressText       String?
+  locality          String?                  @db.VarChar(120)
+  plusCode          String?                  @db.VarChar(40)
+  latitude          Float?
+  longitude         Float?
+  locationSource    ShipmentLocationSource
+  notes             String?                  @db.VarChar(500)
+  packages          Int
   // Weight exactly as the sheet prints it: the unit is not stated.
-  weightRaw        String?                  @db.VarChar(30)
-  amountToCollect  Decimal                  @db.Decimal(12, 2)
-  currency         String                   @db.VarChar(3)
-  status           ShipmentStatus           @default(PENDING_RECEIPT)
-  collectionStatus ShipmentCollectionStatus
-  routeId          Int?
-  stopId           Int?
-  deliveredAt      DateTime?                @db.Timestamptz(3)
-  piiErasedAt      DateTime?                @db.Timestamptz(3)
-  version          Int                      @default(0)
-  createdAt        DateTime                 @default(now()) @db.Timestamptz(3)
-  updatedAt        DateTime                 @updatedAt @db.Timestamptz(3)
+  weightRaw         String?                  @db.VarChar(30)
+  amountToCollect   Decimal                  @db.Decimal(12, 2)
+  currency          String                   @db.VarChar(3)
+  status            ShipmentStatus           @default(PENDING_RECEIPT)
+  collectionStatus  ShipmentCollectionStatus
+  routeId           Int?
+  stopId            Int?
+  deliveredAt       DateTime?                @db.Timestamptz(3)
+  piiErasedAt       DateTime?                @db.Timestamptz(3)
+  // Shipment of the same guide on the previous sheet, and which try this is (1 = first time).
+  retryOfShipmentId Int?
+  retryNumber       Int                      @default(1)
+  version           Int                      @default(0)
+  createdAt         DateTime                 @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime                 @updatedAt @db.Timestamptz(3)
 
   carrier     LogisticsCarrier  @relation(fields: [carrierId], references: [id])
   import      ShipmentImport    @relation(fields: [importId], references: [id])
   route       DeliveryRoute?    @relation(fields: [routeId], references: [id])
   stop        RouteStop?        @relation(fields: [stopId], references: [id])
+  retryOf     Shipment?         @relation("ShipmentRetries", fields: [retryOfShipmentId], references: [id], onDelete: SetNull)
+  retries     Shipment[]        @relation("ShipmentRetries")
   attempts    DeliveryAttempt[]
   collections Collection[]
 
-  @@unique([carrierId, trackingNumber])
+  @@index([carrierId, trackingNumber])
+  @@index([retryOfShipmentId])
   @@index([routeId, status])
   @@index([stopId])
   @@index([importId])
